@@ -14,6 +14,11 @@ ESTADO = '''local f=game.forces.player local s=game.surfaces.nauvis local P=defi
  o.tec={} o.hacer={} for _,t in pairs(f.technologies) do if t.enabled and not t.researched then local ok=true for _,r in pairs(t.prerequisites) do if not r.researched then ok=false end end if ok then local g=t.prototype.research_trigger if g then local q=g.item or g.entity or g.fluid if type(q)=="table" then q=q.name end o.hacer[#o.hacer+1]=t.name.." ("..g.type.." "..(g.count or 1).." "..tostring(q or "?")..")" else local c={} for _,i in pairs(t.research_unit_ingredients) do c[#c+1]=corto(i.name) end table.sort(c) local k=table.concat(c,"+") o.tec[k]=o.tec[k] or {} table.insert(o.tec[k],t.name.." x"..t.research_unit_count) end end end end
  o.gasta={} for _,t in pairs(f.research_queue) do for _,i in pairs(t.research_unit_ingredients) do o.gasta[corto(i.name)]=1 end end
  o.tope=0 local ct=f.current_research if ct then for _,e in pairs(s.find_entities_filtered{force=f,type="lab"}) do o.tope=o.tope+e.prototype.get_researching_speed(e.quality)*(1+(e.speed_bonus or 0))*3600/ct.research_unit_energy end end
+ o.plan={} for k,t in pairs(f.research_queue) do local c={} for _,i in pairs(t.research_unit_ingredients) do c[corto(i.name)]=i.amount end o.plan[k]={t.name,t.research_unit_count*(1-(k==1 and f.research_progress or t.saved_progress or 0)),t.research_unit_energy/3600,c} end
+ o.vel=0 o.hay={} local function suma(i,c) if i:find("science%-pack$") then local k=corto(i) o.hay[k]=(o.hay[k] or 0)+c end end
+ for _,e in pairs(s.find_entities_filtered{force=f,type="lab"}) do o.vel=o.vel+e.prototype.get_researching_speed(e.quality)*(1+(e.speed_bonus or 0)) for _,i in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do suma(i.name,i.count) end end
+ for _,e in pairs(s.find_entities_filtered{force=f,type={"transport-belt","underground-belt","splitter"}}) do for l=1,e.get_max_transport_line_index() do for _,i in pairs(e.get_transport_line(l).get_contents()) do suma(i.name,i.count) end end end
+ for _,e in pairs(s.find_entities_filtered{force=f,type={"container","logistic-container"}}) do for _,i in pairs(e.get_inventory(defines.inventory.chest).get_contents()) do suma(i.name,i.count) end end
  o.labs={} o.packs={} for _,e in pairs(s.find_entities_filtered{force=f,type="lab"}) do local k=n[e.status] o.labs[k]=(o.labs[k] or 0)+1 for _,i in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do o.packs[corto(i.name)]=(o.packs[corto(i.name)] or 0)+1 end end
  local st=f.get_item_production_statistics(s) o.flujo={} local vis={} for k in pairs(st.input_counts) do vis[k]=1 end for k in pairs(st.output_counts) do vis[k]=1 end for k in pairs(vis) do local a=st.get_flow_count{name=k,category="input",precision_index=P} local b=st.get_flow_count{name=k,category="output",precision_index=P} if a>=.5 or b>=.5 then o.flujo[#o.flujo+1]={k,math.floor(a+.5),math.floor(b+.5)} end end table.sort(o.flujo,function(a,b) return a[2]+a[3]>b[2]+b[3] end)
  local r={} for _,e in pairs(s.find_entities_filtered{force=f,type={"assembling-machine","furnace"}}) do local q=e.get_recipe() if q then local k=q.name r[k]=r[k] or {n=0,w=0,falta=0,llena=0} r[k].n=r[k].n+1 local z=n[e.status] if z=="working" then r[k].w=r[k].w+1 elseif z=="full_output" then r[k].llena=r[k].llena+1 else r[k].falta=r[k].falta+1 end end end o.maq=r
@@ -26,6 +31,7 @@ DENTRO = '''local n={} for k,v in pairs(defines.entity_status) do n[v]=k end loc
 d_ = lambda x: x if isinstance(x, dict) else {}
 l_ = lambda x: x if isinstance(x, list) else []
 
+PREVISION = 60       # minutos de investigación que tiene que quedar encaminada al terminar
 PRUEBA = 15          # minutos de juego que una obra tiene que seguir funcionando antes de darla por buena
 class Partida:
     def __init__(self):
@@ -52,12 +58,29 @@ class Partida:
             elif f["clase"] in ("mine", "power", "labs") and D and not any(m["w"] or m["llena"] for m in D.values()):
                 r[n] = "none of its machines works: " + ", ".join({k for m in D.values() for k in d_(m["otros"])})
         return r
+    @staticmethod
+    def prevision(d):
+        """Qué pasará con la cola de investigación: (texto para la IA, problemas, minutos que dura)."""
+        P = l_(d.get("plan")); vel = d.get("vel") or 0
+        if not P: return "", ["the research queue is empty, so the labs do nothing"], 0
+        if not vel: return "", [], 0
+        hecho = {a.replace("-science-pack", ""): b for a, b, _ in l_(d["flujo"]) if a.endswith("-science-pack")}; hay = d_(d.get("hay")); t = 0; pide = Counter(); antes = {}; filas = []
+        for n, u, e, c in P:
+            m = u * e / vel; t += m; pide.update({k: u * v for k, v in c.items()}); filas.append(f"{n} {m:.0f} min ({', '.join(f'{u * v:.0f} {k}' for k, v in c.items())})")
+            for k in c:
+                if k not in antes and pide[k] > hay.get(k, 0) + hecho.get(k, 0) * t: antes[k] = (n, t)
+        s = "Forecast of the queue at the full speed of the labs you have: " + "; ".join(filas) + f". Total {t:.0f} min, then research stops unless you queue more.\nPacks for the whole queue: " + "; ".join(f"{k} needs {v:.0f}, there are {hay.get(k, 0)} on belts, in chests and in labs, made {hecho.get(k, 0)}/min" + (f" -> NOT ENOUGH, it slows down or stops at {antes[k][0]}" if k in antes else "") for k, v in pide.items()) + "."
+        mal = [f"the research queue lasts only {t:.0f} minutes, then the labs stop: queue more technologies"] if t < PREVISION else []
+        # una ciencia que frena algo que empieza dentro de la previsión
+        mal += [f"{k} science is not enough for {n} ({hay.get(k, 0)} left, {hecho.get(k, 0)}/min made), so the labs will slow down or stop there: make more of it, or queue first technologies that do not need it" for k, (n, m) in antes.items() if m - next(u * e / vel for q, u, e, _ in P if q == n) < PREVISION]
+        return s, mal, t
     def estado(self):
         self.C.refresca(); d = self.W.J(ESTADO); l = [f"Game time {d['hora']} h."]
         l.append(f"Research: {d['inv'][0]} at {d['inv'][1]}%; queue: {', '.join(l_(d['cola'])) or 'empty'}." if d.get("inv") else "Research: NOTHING is being researched; the queue is empty.")
         labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else "Labs: none.")
         if d.get("inv") and tot: l.append(f"Speed limit of the labs: all of them working can use only about {d['tope']:.0f} packs/min of each science that the current research needs." + (" All of them are working now, so the science that arrives is enough: only more labs would make this research faster, as long as the science made per minute keeps up with them." if labs.get("working") == tot else f" Only {labs.get('working', 0)} of {tot} are working now.") + " A science that no lab receives blocks every technology that needs it.")
         if d.get("inv"): l.append(f"Sciences that the queued research uses: {', '.join(d_(d['gasta']))}.")
+        if tot and (pre := self.prevision(d)[0]): l += pre.split("\n")
         l.append("Technologies available now, by the science they need:"); l += [f"- {k}: {', '.join(v)}" for k, v in d_(d["tec"]).items()] or ["- none"]
         if l_(d["hacer"]): l.append("Technologies unlocked by doing something: " + ", ".join(d["hacer"]))
         l.append("Production (made / used per minute, last 10 min): " + ("; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:38]) or "nothing"))
@@ -154,10 +177,12 @@ class Partida:
         if k == "research":
             r = W.L('''local f=game.forces.player local o={} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table([==[%s]==])) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then o[#o+1]=n..": it is not researched with science, it is unlocked by doing something" elseif not f.add_research(n) then o[#o+1]=n..": refused, its prerequisites are missing or the queue is full" else o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % json.dumps(a["names"])); return "Research: " + r
         if k == "answer":
-            mal, m = self.comprueba()
-            if mal and not self.avisado: self.avisado = True; return "REPORT NOT SENT YET." + (f" The game ran {m:.0f} more minutes to check that your constructions keep working." if m else "") + " Some of them do not work: " + "; ".join(f"{n}: {t}" for n, t in mal.items()) + ". If an input ran out, the belt it was taken from held only leftovers or does not get enough. Fix them, dismantle them, or send answer again saying clearly which ones do not work."
+            mal, m = self.comprueba(); d = self.W.J(ESTADO); cola = self.prevision(d)[1] if d_(d.get("labs")) else []
+            if cola and not mal and not self.avisado: self.avisado = True; return "REPORT NOT SENT YET. Your constructions work, but the research will not keep going while the user is away: " + "; ".join(cola) + ". Fix it, or send answer again saying it clearly."
+            if mal and not self.avisado: self.avisado = True; return "REPORT NOT SENT YET." + (f" The game ran {m:.0f} more minutes to check that your constructions keep working." if m else "") + " Some of them do not work: " + "; ".join(f"{n}: {t}" for n, t in mal.items()) + ". If an input ran out, the belt it was taken from held only leftovers or does not get enough. Fix them, dismantle them, or send answer again saying clearly which ones do not work." + (" Also about the research: " + "; ".join(cola) + "." if cola else "")
             # lo comprobado va siempre con el informe, diga lo que diga la IA
             if W.F: a["text"] += f"\n\n[Comprobado por el programa tras {PRUEBA} minutos de juego: " + ("no funcionan " + "; ".join(f"{n}: {t}" for n, t in mal.items()) if mal else "todas las construcciones funcionan") + ".]"
+            if cola: a["text"] += "\n[Aviso del programa sobre la investigación: " + "; ".join(cola) + ".]"
             return ""
         t, r = self.H.ejecuta(a)
         if k == "requirements" and "From the final product down" in t:

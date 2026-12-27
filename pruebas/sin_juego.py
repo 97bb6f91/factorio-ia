@@ -58,11 +58,22 @@ def pasa(mira):
     from types import SimpleNamespace as N
     from factorio_ia.jugador import Partida
     def finge(ritmo):
-        J = Partida.__new__(Partida); J.reloj = 1000.0; J.obra = 1000; J.avisado = False; J.C = N(receta=lambda i: i); J.W = N(F={"F1": {"clase": "factory", "item": "x", "conectado": ["power"]}}, entradas=lambda f: [], L=lambda s: str(int(J.reloj)))
+        J = Partida.__new__(Partida); J.reloj = 1000.0; J.obra = 1000; J.avisado = False; J.estado_ = {}; J.C = N(receta=lambda i: i); J.W = N(F={"F1": {"clase": "factory", "item": "x", "conectado": ["power"]}}, entradas=lambda f: [], L=lambda s: str(int(J.reloj)), J=lambda s: J.estado_)
         J.corre = lambda m: setattr(J, "reloj", J.reloj + m * 3600) or m; J.dentro = lambda: {"F1": {"x": {"w": 0 if ritmo != "bien" else 1, "llena": 0, "otros": {"parada": 1}, "falta": {"y": 1}, "hecho": 5 + (J.reloj / 3600 if ritmo == "lenta" else 0)}}}; return J
     J = finge("parada"); a = {"action": "answer", "text": "Todo va bien."}; r = J._hace(a); mira("informe: espera y rechaza lo que se para", "NOT SENT" in r and "F1" in r and J.reloj >= 1000 + 15 * 3600, r)
     r = J._hace(a); mira("informe: si insiste, el programa añade la verdad", r == "" and "no funcionan F1" in a["text"], a)
     for q, t_ in (("lenta", "una máquina que va a ratos sí funciona"), ("bien", "lo que funciona pasa")): J = finge(q); a = {"action": "answer", "text": "Hecho."}; r = J._hace(a); mira("informe: " + t_, r == "" and "todas las construcciones funcionan" in a["text"], (r, a))
+    # la investigación tiene que seguir cuando la IA se va
+    tec = lambda n, u, **c: [n, u, 1, c]; base = {"labs": {"working": 10}, "vel": 10, "hay": {"rojo": 50, "gris": 100}, "flujo": [["rojo-science-pack", 10, 10]]}
+    p = lambda *t: Partida.prevision({**base, "plan": list(t)})
+    mira("previsión: cola larga con ciencia de sobra", p(tec("a", 700, rojo=1))[1:] == ([], 70), p(tec("a", 700, rojo=1))); mira("previsión: cola corta", "lasts only 20 minutes" in p(tec("a", 200, rojo=1))[1][0]); mira("previsión: cola vacía", "empty" in p()[1][0])
+    r = p(tec("a", 100, rojo=1), tec("b", 600, rojo=1, gris=6)); mira("previsión: ciencia que se agota", len(r[1]) == 1 and "gris science is not enough for b" in r[1][0] and "NOT ENOUGH" in r[0], r); r = p(tec("a", 700, rojo=1), tec("b", 100, gris=6)); mira("previsión: lo que queda lejos no estorba", not r[1] and "NOT ENOUGH" in r[0], r)
+    J = finge("bien"); J.estado_ = {**base, "plan": [tec("a", 200, rojo=1)]}; a = {"action": "answer", "text": "Hecho."}; r = J._hace(a); mira("informe: avisa si la investigación se va a parar", "NOT SENT" in r and "lasts only 20" in r, r); r = J._hace(a); mira("informe: y lo añade si insiste", r == "" and "Aviso del programa" in a["text"], a)
+    # Factorio corta el fluido de una red de tuberías demasiado larga
+    from factorio_ia.mundo import Mundo, NoSePuede
+    W = Mundo.__new__(Mundo); W.F = {"F1": {"caja": [100, 0, 110, 10]}}; W.J = lambda s: {"t": [[50, 0, "7"]], "redes": {"7": [-240, 0, 50, 5]}, "tope": 320}
+    try: W._fluido("crude-oil", "F1", [{"c": (100, 5)}]); mira("tuberías: red demasiado larga", False)
+    except NoSePuede as e: mira("tuberías: red demasiado larga", "longer than 320" in str(e), e)
     # limpieza del repositorio
     try: L = subprocess.run(["git", "ls-files"], cwd=config.RAIZ, capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     except (OSError, subprocess.CalledProcessError): L = []

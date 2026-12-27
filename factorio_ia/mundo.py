@@ -267,8 +267,14 @@ class Mundo:
         return f"CONNECTED: {item} now goes from the belt at {p[0]},{p[1]} to {len(metas)} input(s) of {a}, with {len(ents)} pieces." + self.espera(a), g
 
     def _fluido(self, item, a, flu):
-        T = self.J('''local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",type="pipe"}) do local x=e.get_fluid(1) if x and x.name=="%s" and x.amount>20 then o[#o+1]={math.floor(e.position.x),math.floor(e.position.y)} end end rcon.print(helpers.table_to_json(o))''' % item)
-        x0, y0, x1, y1 = self.F[a]["caja"]; T = [tuple(c) for c in T if not (x0 <= c[0] <= x1 and y0 <= c[1] <= y1)]; g = Counter(); ps = []
+        # Factorio corta el fluido de una red entera si mide más de 'tope' casillas: no se alarga ninguna por encima
+        d = self.J('''local o,r={},{} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",type="pipe"}) do local x=e.get_fluid(1) if x and x.name=="%s" and x.amount>20 then local k=tostring(e.get_fluid_segment_id(1) or 0) if not r[k] then local ok,b=pcall(function() return e.get_fluid_segment_extent_bounding_box(1) end) r[k]=ok and b and {b.left_top.x,b.left_top.y,b.right_bottom.x,b.right_bottom.y} or {e.position.x,e.position.y,e.position.x,e.position.y} end o[#o+1]={math.floor(e.position.x),math.floor(e.position.y),k} end end rcon.print(helpers.table_to_json{t=o,redes=r,tope=prototypes.utility_constants.default_pipeline_extent})''' % item)
+        x0, y0, x1, y1 = self.F[a]["caja"]; tope = d.get("tope") or 320; red = {(c[0], c[1]): c[2] for c in d["t"] or [] if not (x0 <= c[0] <= x1 and y0 <= c[1] <= y1)}; T = list(red); g = Counter(); ps = []
+        def larga(q, puntos): b = d["redes"][red[q]]; X, Y = [b[0], b[2], *(p[0] for p in puntos)], [b[1], b[3], *(p[1] for p in puntos)]; return max(max(X) - min(X), max(Y) - min(Y)) + 1
+        if T:
+            cerca = [q for q in T if larga(q, [x["c"] for x in flu]) <= tope]
+            if not cerca: raise NoSePuede(f"the pipe network of {item} would become longer than {tope} tiles, and then the game stops the fluid in the whole network. {a} is too far from it")
+            T = cerca
         if not T:
             if item != "water": raise NoSePuede(f"no pipe of the base carries {item}")
             for x in flu: ents = self._agua(tuple(x["c"])); g.update(self.construye(ents, de=a)); ps.append(len(ents))
@@ -276,6 +282,7 @@ class Mundo:
             c = tuple(x["c"]); T.sort(key=lambda q: abs(q[0] - c[0]) + abs(q[1] - c[1])); ult = T[0]; M = self.mapa(self._caja(c, ult, m=35)); M.lleno |= M.puertos - set(M.tubos); M.tubos[c] = item
             try: M.tubo(item, {c}, {q for q in T if M.dentro(q)}, item)
             except NoSeUne: raise NoSePuede(f"no free path for a pipe of {item}")
+            if larga(ult, [(e["x"], e["y"]) for e in M.ents]) > tope: raise NoSePuede(f"the pipe network of {item} would become longer than {tope} tiles, and then the game stops the fluid in the whole network")
             g.update(self.construye(M.ents, de=a)); ps.append(len(M.ents))
         self.F[a]["conectado"].append(item); self.guarda()
         return f"CONNECTED: {item} pipe laid from the base network to {a}, {sum(ps)} pieces." + self.espera(a), g
