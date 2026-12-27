@@ -507,14 +507,14 @@ class Mundo:
     def _bloque_labs(self, cuantos, nom):
         k = math.ceil(cuantos / 2); largo = self.C.d["recetas"].get("long-handed-inserter", {}).get("ok") or self.mod("materiales").get("long-handed-inserter", 0) >= cuantos
         for X, Y in self.sitios(3 * k + 1, 10, izq=26)[:4]:
-            ents = [{"name": "transport-belt", "x": x + .5, "y": Y + b + .5, "dir": E} for b in (4, 5) for x in range(X - 16, X + 3 * k)]
+            ents = [{"name": "transport-belt", "x": x + .5, "y": Y + b + .5, "dir": E} for b in ((4, 5) if largo else (4,)) for x in range(X - 16, X + 3 * k)]
             for j in range(cuantos):
-                x, s = X + 3 * (j // 2), j % 2; fila, lab, d = (Y + 6.5, Y + 8.5, N) if s else (Y + 3.5, Y + 1.5, S)
+                x, s = X + 3 * (j // 2), j % 2; fila, lab, d = (Y + 5.5 + bool(largo), Y + 7.5 + bool(largo), N) if s else (Y + 3.5, Y + 1.5, S)
                 ents += [{"name": "lab", "x": x + 1.5, "y": lab, "dir": 0}, {"name": "inserter", "x": x + .5, "y": fila, "dir": d}, {"name": "small-electric-pole", "x": x + 2.5, "y": fila, "dir": 0}] + ([{"name": "long-handed-inserter", "x": x + 1.5, "y": fila, "dir": d}] if largo else [])
             try: g = self.construye(ents)
             except NoSePuede as e: ult = e; continue
             n = self.nueva(clase="labs", item="research", por_min=cuantos, caja=self._caja_de(ents), piezas=self._lista(ents))
-            return f"PLACED: {n} is a block of {cuantos} labs at ({X},{Y}) with two belts for up to 4 sciences. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
+            return f"PLACED: {n} is a block of {cuantos} labs at ({X},{Y}) with {'two belts for up to 4 sciences' if largo else 'one belt for up to 2 sciences (long-handed-inserter is not unlocked)'}. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
         raise NoSePuede(str(ult) if "ult" in locals() else "no free ground for the labs")
 
     def desmonta(self, n):
