@@ -179,26 +179,32 @@ class Mundo:
         """Lleva 'item' a cada meta (casilla, dirección de llegada). origen: (casilla, dirección) de una cinta que ya acaba ahí; si no, se busca una cinta de la base."""
         nom = f"{item}"; prox = metas[0][0]; ult = "no belt carries it alone with room beside it for a splitter"
         cands = [None] if origen else self.tomas(item, prox)
-        usados = []
-        for t in cands:
-            p = origen[0] if origen else (t[0], t[1])
-            if any(abs(p[0] - u[0]) + abs(p[1] - u[1]) < 25 for u in usados): continue
-            if len(usados) >= 5: break
-            if t and not self._pura(t, item): continue
+        usados = []; rapidas = list(SALTO); hay = self.C.cintas()
+        def intentos():
+            for t in cands:
+                p = origen[0] if origen else (t[0], t[1])
+                if any(abs(p[0] - u[0]) + abs(p[1] - u[1]) < 25 for u in usados): continue
+                if len(usados) >= 5: return
+                if t and not self._pura(t, item): continue
+                base = t[4] if t and t[4] in SALTO else tipo
+                # si no hay camino, otra vez con la cinta siguiente: sus tramos subterráneos son más largos
+                for tp in [base] + [c for c in rapidas[rapidas.index(base) + 1:] if c in hay]:
+                    yield t, p, tp
+        for t, p, tp in intentos():
             M = self.mapa(self._caja(p, *[m[0] for m in metas])); M.lleno -= {tuple(c) for c in quita}; 
             for e in extra: M.pon(dict(e))
             for m, _ in metas:
                 if tuple(m) in M.fijo: raise NoSePuede(f"something was built on the tile {m[0]},{m[1]} that this input needs")
             M.lleno |= {tuple(m[0]) for m in metas}
             if origen:
-                a, d = tuple(origen[0]), origen[1]; tp = tipo; z = (a[0] + PASO[d][0], a[1] + PASO[d][1])
+                a, d = tuple(origen[0]), origen[1]; z = (a[0] + PASO[d][0], a[1] + PASO[d][1])
                 if z not in M.fijo: M.lleno.discard(z)
             else:
                 z = self._toma(M, t, nom)
                 if not z: continue
                 for e in z[0]: M.ents.append(e)
-                M.lleno.update(z[1]); a, d, tp = z[1][1], z[2], t[4] if t[4] in SALTO else tipo
-            usados.append(p); hechas = []
+                M.lleno.update(z[1]); a, d = z[1][1], z[2]
+            if p not in usados: usados.append(p)
             try:
                 for i, (m, dm) in enumerate(metas):
                     m = tuple(m); n0 = len(M.ents)
