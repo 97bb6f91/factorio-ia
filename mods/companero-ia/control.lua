@@ -163,6 +163,16 @@ remote.add_interface("companero_ia", {
     bolsa(); if #game.players > 0 or storage.explorado then return { ok = true } end
     storage.explorado = true; s.request_to_generate_chunks({ 0, 0 }, 9); s.force_generate_chunk_requests(); f.chart(s, { { -280, -280 }, { 280, 280 } }); return { ok = true, nuevo = true }
   end),
+  -- Para comparar partidas: trabajo de laboratorio hecho (minutos de un laboratorio normal) y frascos gastados en total.
+  medida = con(function(s, f)
+    local t = 0
+    for _, x in pairs(f.technologies) do if not x.prototype.research_trigger then
+      local p = x.researched and 1 or (f.current_research and f.current_research.name == x.name and f.research_progress or x.saved_progress or 0)
+      t = t + p * x.research_unit_count * x.research_unit_energy / 3600
+    end end
+    local q = {}; for n, c in pairs(f.get_item_production_statistics(s).output_counts) do if n:find("science%-pack$") then q[n] = c end end
+    return { tick = game.tick, trabajo = t, frascos = q }
+  end),
   explorado = function() return storage.explorado or false end,
   -- El registro de fábricas viaja dentro de la propia partida guardada.
   registro = function(j) if j then storage.registro = j end return storage.registro or "{}" end,

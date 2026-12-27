@@ -15,7 +15,7 @@ def jugar(a):
     nombre = a.registro or time.strftime("partida-%Y%m%d-%H%M")
     try: juega(J, M, a.turnos, nombre, lambda t: print(t, flush=True))
     except KeyboardInterrupt: print("Parado por ti.")
-    finally: J.pausa(); print("Copia guardada en", juego.guarda())
+    finally: J.pausa(); juego.guarda(nombre); print("Copia guardada en", juego.guarda())
 
 def main():
     p = argparse.ArgumentParser(prog="ia.py", description="Un modelo de IA juega contigo a Factorio, siempre sobre una copia de tu partida."); s = p.add_subparsers(dest="comando", metavar="COMANDO")

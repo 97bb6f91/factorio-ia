@@ -1,5 +1,5 @@
 """Junta los ojos y las manos: ejecuta cada acción de la IA en la copia de la partida y le cuenta el resultado."""
-import json, math, time
+import json, math, re, time
 from collections import Counter
 from . import config
 from .consulta import Consulta
@@ -146,6 +146,9 @@ class Partida:
             if mal and not self.avisado: self.avisado = True; return "REPORT NOT SENT YET. Some of your constructions do not work: " + "; ".join(f"{n}: {t}" for n, t in mal.items()) + ". Fix them, dismantle them, or send answer again saying clearly which ones do not work."
             return ""
         t, r = self.H.ejecuta(a)
+        if k == "requirements" and "From the final product down" in t:
+            dado = {self.C.id(x) for x in a.get("available") or []}; hay = {i for i in W.llevan() if i not in dado and i != self.C.id(a["item"]) and re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", t)}
+            if hay: t += f"\nThe base already carries on its own belts or pipes: {', '.join(sorted(hay))}. Put in \"available\" those that you want to bring with connect, and you will not have to build them. Check in the status that the base makes enough."
         if k == "build" and r and r["ok"] and self.H.hecho:
             self.H.hecho = False; t = t.split(' Now send "answer"')[0].replace("ORDER COMPLETE. The factory is built and works: it can deliver", "DESIGN READY: in the simulator it delivers") + " " + self.coloca()
         return t

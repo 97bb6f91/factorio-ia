@@ -18,6 +18,12 @@ def _ini(c):
     (c / "server.json").write_text(json.dumps({"name": "Compañero IA", "description": "", "tags": [], "max_players": 4, "visibility": {"public": False, "lan": False}, "require_user_verification": False,
         "auto_pause": False, "allow_commands": "true", "autosave_interval": 600, "autosave_slots": 1}), encoding="utf-8")
 
+def _nuestros(d):
+    """Pone nuestros mods al día con los del repositorio."""
+    for n in NUESTROS:
+        for v in d.glob(n + "_*"): shutil.rmtree(v)
+        shutil.copytree(RAIZ / "mods" / n, d / f"{n}_{json.loads((RAIZ / 'mods' / n / 'info.json').read_text(encoding='utf-8'))['version']}")
+
 def _mods(de):
     """Prepara las dos carpetas de mods. 'de': carpeta de mods de la persona, o None para jugar sin mods."""
     lista = {"base": True}
@@ -35,7 +41,7 @@ def _mods(de):
                 if p.is_dir() and (p / "info.json").exists(): shutil.copytree(p, d / p.name)
                 elif p.name == "mod-settings.dat": shutil.copy2(p, d)
                 elif p.suffix == ".zip": _copia(p if q == "partida" else almacen / p.name, d / p.name)
-        for n in NUESTROS: shutil.copytree(RAIZ / "mods" / n, d / f"{n}_{json.loads((RAIZ / 'mods' / n / 'info.json').read_text(encoding='utf-8'))['version']}")
+        _nuestros(d)
         (d / "mod-list.json").write_text(json.dumps({"mods": [{"name": n, "enabled": v} for n, v in {**lista, **{n: True for n in NUESTROS}}.items()]}, indent=1), encoding="utf-8")
 
 def _factorio(q, *args, espera=300):
@@ -76,7 +82,7 @@ def arranca(q, guardado=None):
     if vivo(q): raise Falta(f"El puerto {config.puerto(q + '_rcon')} ya está en uso. Para lo que haya con 'python ia.py parar' o cambia los puertos en config.toml.")
     c = CARPETA[q]; f = guardado or (c / "simulador.zip" if q == "simulador" else next((x for x in (c / "saves/actual.zip", c / "saves/inicio.zip") if x.exists()), None))
     if not f or not pathlib.Path(f).exists(): raise Falta("No hay ninguna partida preparada. Usa primero 'python ia.py jugar NOMBRE'.")
-    reg = open(c / "servidor.log", "w", encoding="utf-8")
+    _nuestros(c / "mods"); reg = open(c / "servidor.log", "w", encoding="utf-8")
     p = subprocess.Popen([str(config.ejecutable()), "-c", str(c / "config.ini"), "--mod-directory", str(c / "mods"), "--start-server", str(f), "--server-settings", str(c / "server.json"), "--bind", "127.0.0.1", "--port", str(config.puerto(q)),
                           "--rcon-bind", f"127.0.0.1:{config.puerto(q + '_rcon')}", "--rcon-password", config.clave_rcon()], stdin=subprocess.DEVNULL, stdout=reg, stderr=subprocess.STDOUT, cwd=c, creationflags=0x08000200 if sys.platform == "win32" else 0, start_new_session=sys.platform != "win32")
     _pid(q).write_text(str(p.pid)); t0 = time.time()
