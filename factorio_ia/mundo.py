@@ -147,10 +147,10 @@ class Mundo:
 
     # --- de dónde se saca una cosa
     def tomas(self, item, cerca):
-        """Cintas rectas y puras con ese objeto y con sitio al lado para un divisor, de la mejor a la peor."""
+        """Cintas rectas y puras con ese objeto y con sitio al lado para un divisor, de la mejor a la peor. Si a la cinta le entra otra de lado no vale: a un divisor no le puede entrar nada de lado y se cortaría la línea."""
         t = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local V={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local it,cx,cy="%s",%d,%d local o={}
          for _,b in pairs(s.find_entities_filtered{force=f,type="transport-belt",name={%s}}) do local v=V[b.direction] local n=0 local puro=true for l=1,2 do local t=b.get_transport_line(l) local k=t.get_item_count(it) n=n+k if k<#t then puro=false end end
-          if puro and (n>0 or %s) and b.belt_shape=="straight" then local function c(k) local z=s.find_entities_filtered{position={b.position.x+k*v[1],b.position.y+k*v[2]},radius=0.3,type="transport-belt",force=f}[1] return z and z.direction==b.direction and z end
+          if puro and (n>0 or %s) and b.belt_shape=="straight" and #b.belt_neighbours.inputs==1 then local function c(k) local z=s.find_entities_filtered{position={b.position.x+k*v[1],b.position.y+k*v[2]},radius=0.3,type="transport-belt",force=f}[1] return z and z.direction==b.direction and z end
            if c(-1) and c(1) then o[#o+1]={math.floor(b.position.x),math.floor(b.position.y),b.direction,n,b.name,math.abs(b.position.x-cx)+math.abs(b.position.y-cy)} end end end
          table.sort(o,function(p,q) return p[6]-(p[4]>=7 and 60 or 0)<q[6]-(q[4]>=7 and 60 or 0) end) local z={} for i=1,math.min(1500,#o) do z[i]=o[i] end rcon.print(helpers.table_to_json(z))''' % (item, *cerca, ",".join(f'"{x}"' for x in SALTO), "false"))
         t = t if isinstance(t, list) else []; C = [f["caja"] for f in self.F.values()]      # lo que llevan mis fábricas no es de la base
