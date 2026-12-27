@@ -5,8 +5,8 @@ local LIQUIDO = {}
 for _, n in pairs { "water_tile", "lava_tile", "empty_space", "out_of_map" } do if prototypes.collision_layer[n] then LIQUIDO[#LIQUIDO + 1] = n end end
 local DURO, MENA, BLANDO = 2, 1, 0   -- 2: no se puede construir; 1: se puede, pero taparía mineral
 
--- 'todo' es solo para pruebas en servidores sin jugadores, donde Factorio no revela el mapa.
-local function conoce(s, f, c, todo) if todo then return s.is_chunk_generated(c) end return f.is_chunk_charted(s, c) end
+-- Factorio no revela el mapa hasta que entra un jugador. En un mapa nuevo ('storage.explorado') se da por visto el trozo generado al empezar.
+local function conoce(s, f, c, todo) if todo or storage.explorado then return s.is_chunk_generated(c) end return f.is_chunk_charted(s, c) end
 
 local function lee(s, f, cx, cy, r, todo)
   local x0, y0, n = math.floor(cx) - r, math.floor(cy) - r, 2 * r

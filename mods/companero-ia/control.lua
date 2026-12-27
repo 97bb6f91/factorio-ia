@@ -109,7 +109,7 @@ local function recoge(s, f, d)
   local l = {}
   for _, e in pairs(s.find_entities_filtered(filtro)) do
     local m = e.prototype.mineable_properties
-    if f.is_chunk_charted(s, { FL(e.position.x / 32), FL(e.position.y / 32) }) and not m.required_fluid and e.prototype.resource_category ~= "basic-fluid" then
+    if (storage.explorado or f.is_chunk_charted(s, { FL(e.position.x / 32), FL(e.position.y / 32) })) and not m.required_fluid and e.prototype.resource_category ~= "basic-fluid" then
       for _, p in pairs(m.products or {}) do if p.name == d.objeto then l[#l + 1] = { e = e, n = p.amount or p.amount_max or 1, t = m.mining_time, d = (e.position.x - d.x) ^ 2 + (e.position.y - d.y) ^ 2 } end end
     end
   end
@@ -126,12 +126,17 @@ local function recoge(s, f, d)
   return { n = n, segundos = seg, sitio = sitio }
 end
 
+-- Lo fabricado a mano cuenta en las estadísticas y para las tecnologías.
+local function apunta(s, f, q)
+  local nuevas = {}
+  for i, n in pairs(q) do f.get_item_production_statistics(s).on_flow(i, n); for _, t in pairs(cuenta(f, "craft-item", i, n)) do nuevas[#nuevas + 1] = t end end
+  return nuevas
+end
+
 -- Fabricar a mano. El programa ya ha comprobado la receta y los materiales.
 local function fabrica(s, f, d)
-  cobra(s, f, d.gasta); local nuevas = {}
-  for i, n in pairs(d.sale) do bolsa().insert{ name = i, count = n } end
-  for i, n in pairs(d.cuenta) do f.get_item_production_statistics(s).on_flow(i, n); for _, t in pairs(cuenta(f, "craft-item", i, n)) do nuevas[#nuevas + 1] = t end end
-  return { nuevas = nuevas }
+  cobra(s, f, d.gasta); for i, n in pairs(d.sale) do bolsa().insert{ name = i, count = n } end
+  return { nuevas = apunta(s, f, d.cuenta) }
 end
 
 -- Meter objetos a mano en laboratorios, calderas u hornos.
@@ -152,12 +157,13 @@ end end
 remote.add_interface("companero_ia", {
   zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), fabrica = con(fabrica), mete = con(mete),
   materiales = con(function(s, f) return materiales(s, f) end),
-  cobra = con(function(s, f, d) return cobra(s, f, d.q) end),
+  cobra = con(function(s, f, d) cobra(s, f, d.q); return { nuevas = apunta(s, f, d.cuenta or {}) } end),
   -- En un mapa recién creado, sin jugadores, se explora el principio como haría uno al llegar.
   empieza = con(function(s, f)
     bolsa(); if #game.players > 0 or storage.explorado then return { ok = true } end
     storage.explorado = true; s.request_to_generate_chunks({ 0, 0 }, 9); s.force_generate_chunk_requests(); f.chart(s, { { -280, -280 }, { 280, 280 } }); return { ok = true, nuevo = true }
   end),
+  explorado = function() return storage.explorado or false end,
   -- El registro de fábricas viaja dentro de la propia partida guardada.
   registro = function(j) if j then storage.registro = j end return storage.registro or "{}" end,
   -- Segunda opinión sobre las cuentas, si está instalado el mod de la calculadora.

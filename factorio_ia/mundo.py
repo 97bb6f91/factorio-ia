@@ -132,7 +132,7 @@ class Mundo:
     def paga(self, cuenta):
         g, hecho, seg, falta = self.cuentas(cuenta)
         if falta: raise NoSePuede("not enough materials: missing " + ", ".join(f"{n:g} {i}" for i, n in falta.items()) + " (not in the chests and it cannot be made by hand from what there is)")
-        def cobra(): self.mod("cobra", q=g); self.segundos += seg
+        def cobra(): r = self.mod("cobra", q=g, cuenta=hecho); self.nuevas += r["nuevas"] or []; self.segundos += seg
         return g, cobra
     segundos = 0.0      # trabajo a mano pendiente de cobrar en tiempo de juego
 
@@ -392,8 +392,8 @@ class Mundo:
         if item not in self.C.d["crudos"] or item in self.C.d["fluidos"]: raise NoSePuede(f"{item} is not an ore that drills can mine")
         if not R.get("ok") and self.mod("materiales").get(T, 0) < 2: raise NoSePuede(f"{T} is not researched yet; gather by hand meanwhile")
         cx, cy = self.centro()
-        d = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local it="%s" local o={v={},x={},r=0} local p=prototypes.entity["electric-mining-drill"] local mt=1
-         for _,e in pairs(s.find_entities_filtered{type="resource",position={%d,%d},radius=450}) do local c={math.floor(e.position.x/32),math.floor(e.position.y/32)} if f.is_chunk_charted(s,c) then local m=e.prototype.mineable_properties local es=false for _,q in pairs(m.products or {}) do if q.name==it then es=true end end
+        d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local it="%s" local o={v={},x={},r=0} local p=prototypes.entity["electric-mining-drill"] local mt=1
+         for _,e in pairs(s.find_entities_filtered{type="resource",position={%d,%d},radius=450}) do local c={math.floor(e.position.x/32),math.floor(e.position.y/32)} if (todo or f.is_chunk_charted(s,c)) then local m=e.prototype.mineable_properties local es=false for _,q in pairs(m.products or {}) do if q.name==it then es=true end end
           if es and not m.required_fluid then mt=m.mining_time o.v[#o.v+1]={math.floor(e.position.x),math.floor(e.position.y),e.amount} else o.x[#o.x+1]={math.floor(e.position.x),math.floor(e.position.y)} end end end
          o.r=60*p.mining_speed/mt*(1+f.mining_drill_productivity_bonus) rcon.print(helpers.table_to_json(o))''' % (item, cx, cy))
         V = [v for v in (d["v"] or []) if v[2] >= 100]
@@ -428,9 +428,9 @@ class Mundo:
     def _bombas(self, cerca):
         """Orillas donde cabe una bomba: [x, y, dirección, casilla del tubo], de cerca a lejos."""
         for radio in (70, 160, 320):
-            t = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local cx,cy=%d,%d local l=s.find_tiles_filtered{position={cx,cy},radius=%d,collision_mask="water_tile"} table.sort(l,function(a,b) return (a.position.x-cx)^2+(a.position.y-cy)^2<(b.position.x-cx)^2+(b.position.y-cy)^2 end) local o={}
+            t = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local cx,cy=%d,%d local l=s.find_tiles_filtered{position={cx,cy},radius=%d,collision_mask="water_tile"} table.sort(l,function(a,b) return (a.position.x-cx)^2+(a.position.y-cy)^2<(b.position.x-cx)^2+(b.position.y-cy)^2 end) local o={}
              for _,t in ipairs(l) do if #o>=10 then break end local x,y=t.position.x+.5,t.position.y+.5 local lejos=true for _,q in pairs(o) do if math.abs(q[1]-x)+math.abs(q[2]-y)<14 then lejos=false end end
-              if lejos and f.is_chunk_charted(s,{math.floor(x/32),math.floor(y/32)}) then for _,q in pairs{{0,1},{-1,0},{0,-1},{1,0}} do for d=0,12,4 do local p={x+q[1],y+q[2]}
+              if lejos and (todo or f.is_chunk_charted(s,{math.floor(x/32),math.floor(y/32)})) then for _,q in pairs{{0,1},{-1,0},{0,-1},{1,0}} do for d=0,12,4 do local p={x+q[1],y+q[2]}
                if lejos and not s.get_tile(p[1],p[2]).collides_with("water_tile") and s.can_place_entity{name="offshore-pump",position=p,direction=d,force=f,build_check_type=defines.build_check_type.manual} then
                 local e=s.create_entity{name="offshore-pump",position=p,direction=d,force=f} if e then local k=e.get_fluid_box_pipe_connections(1)[1] if k then local c=k.target_position if s.can_place_entity{name="pipe",position=c,force=f} then lejos=false o[#o+1]={e.position.x,e.position.y,d,{math.floor(c.x),math.floor(c.y)}} end end e.destroy() end end end end end end
              rcon.print(helpers.table_to_json(o))''' % (*cerca, radio))
@@ -519,7 +519,7 @@ class Mundo:
 
     def desmonta(self, n):
         """Quita una construcción nuestra con todas sus cintas y postes, y recupera los materiales."""
-        f = self.F.pop(n); r = self.mod("desmonta", piezas=f["piezas"])
+        self.C.d["ultima"] = max(int(self.C.d.get("ultima", 0)), *(int(k[1:]) for k in self.F)); f = self.F.pop(n); r = self.mod("desmonta", piezas=f["piezas"])
         for q in self.F.values():
             if q.get("destino") == n: q.pop("destino")
             if f["item"] in q["conectado"] and f.get("destino") and self.F.get(f["destino"]) is q: q["conectado"].remove(f["item"])

@@ -28,8 +28,9 @@ l_ = lambda x: x if isinstance(x, list) else []
 
 class Partida:
     def __init__(self):
-        p = config.puerto("partida_rcon"); self.C = Consulta(p); self.T = Terreno(p); self.W = Mundo(self.C, self.T); self.W.mod("empieza")
+        p = config.puerto("partida_rcon"); self.C = Consulta(p); self.T = Terreno(p); self.W = Mundo(self.C, self.T); nuevo = self.W.mod("empieza").get("nuevo")
         self.H = Herramientas(self.C); self.vel = config.lee()["partida"]["velocidad"]; self.avisado = False; self.pausa()
+        if nuevo: self.corre(.05)          # el mapa explorado no aparece hasta que pasa algún instante
     def pausa(self): self.W.L("game.tick_paused=true rcon.print(1)")
 
     # --- lo que ve
@@ -42,12 +43,12 @@ class Partida:
         for n, f in self.W.F.items():
             D = dentro[n]; fal = [i for i in self.W.entradas(f) if i not in f["conectado"]]
             if "power" not in f["conectado"]: r[n] = "it has no power"
-            elif fal: r[n] = "not connected: " + ", ".join(fal)
+            elif fal and not (f["clase"] == "power" and any(m["w"] for m in D.values())): r[n] = "not connected: " + ", ".join(fal)
             elif f["clase"] == "factory":
                 m = D.get(self.C.receta(f["item"]) or f["item"]) or D.get(f["item"])
                 if m and not m["hecho"]: r[n] = f"it has made no {f['item']} yet"
                 elif m and not m["w"] and not m["llena"]: r[n] = f"it is stopped now: {', '.join(d_(m['otros'])) or 'not working'}" + (f" (missing {', '.join(d_(m['falta']))})" if d_(m["falta"]) else "")
-            elif f["clase"] in ("mine", "power") and D and not any(m["w"] or m["llena"] for m in D.values()):
+            elif f["clase"] in ("mine", "power", "labs") and D and not any(m["w"] or m["llena"] for m in D.values()):
                 r[n] = "none of its machines works: " + ", ".join({k for m in D.values() for k in d_(m["otros"])})
         return r
     def estado(self):

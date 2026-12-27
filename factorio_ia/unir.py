@@ -70,13 +70,17 @@ class Plano:
             _, g, _, c = heapq.heappop(cola)
             if c in hasta: fin = c; break
             if g > coste[c]: continue
+            propias, z, i = set(), c, 0          # lo que el propio camino acaba de ocupar: no puede volver a pisarlo
+            while z in de and i < 14:
+                propias.add(z); z, b = de[z]; i += 1
+                if b: propias.update(b[:2])
             for d, (dx, dy) in PASO.items():
-                n = (c[0] + dx, c[1] + dy); ops = [(n, 1, None)] if n in hasta or libre(n) else []
-                if self.dentro(n) and n not in self.lleno:
+                n = (c[0] + dx, c[1] + dy); ops = [(n, 1, None)] if n not in propias and (n in hasta or libre(n)) else []
+                if self.dentro(n) and n not in self.lleno and n not in propias:
                     for j in range(2, SALTO_TUBO + 1):
                         if any((d % 8, (n[0] + dx * i, n[1] + dy * i)) in self.tubo_bajo for i in range(j + 1)): break
                         s = (n[0] + dx * j, n[1] + dy * j); z = (s[0] + dx, s[1] + dy)
-                        if self.dentro(s) and s not in self.lleno and (z in hasta or libre(z)): ops.append((z, 5 + j * .3, (n, s, d)))
+                        if self.dentro(s) and s not in self.lleno and s not in propias and z not in propias and (z in hasta or libre(z)): ops.append((z, 5 + j * .3, (n, s, d)))
                 for z, q, bajo in ops:
                     if g + q < coste.get(z, 1e9):
                         coste[z] = g + q; de[z] = (c, bajo); k += 1; heapq.heappush(cola, (g + q + h(z), g + q, k, z))
