@@ -147,8 +147,10 @@ class Partida:
             return ""
         t, r = self.H.ejecuta(a)
         if k == "requirements" and "From the final product down" in t:
-            dado = {self.C.id(x) for x in a.get("available") or []}; hay = {i for i in W.llevan() if i not in dado and i != self.C.id(a["item"]) and re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", t)}
-            if hay: t += f"\nThe base already carries on its own belts or pipes: {', '.join(sorted(hay))}. Put in \"available\" those that you want to bring with connect, and you will not have to build them. Check in the status that the base makes enough."
+            v = a.get("available") or []; dado = {i for x in ([v] if isinstance(v, str) else v) if (i := self.C.id(x))}; lleva = W.llevan() | {f["item"] for f in W.F.values() if f["sale"]}
+            hay = {i for i in lleva if i != self.C.id(a["item"]) and re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", t)}; faltan = {i for i in dado if i not in lleva}
+            if hay: t += f"\nReady to bring with connect, from belts or pipes that exist now: {', '.join(sorted(hay))}. What you put in \"available\" will not be built inside the factory. Check in the status that enough of it is made."
+            if faltan: t += f"\nNo belt or pipe carries only {', '.join(sorted(faltan))}, so connect cannot bring it: leave it out of \"available\" and the factory will make it inside."
         if k == "build" and r and r["ok"] and self.H.hecho:
             self.H.hecho = False; t = t.split(' Now send "answer"')[0].replace("ORDER COMPLETE. The factory is built and works: it can deliver", "DESIGN READY: in the simulator it delivers") + " " + self.coloca()
         return t
