@@ -1,0 +1,35 @@
+"""El modelo juega: mira, decide y actúa hasta que se acaban los turnos. Tras cada informe sigue con el contexto limpio."""
+import json, time
+from .acciones import ACCIONES, SISTEMA
+from .config import RESULTADOS
+from .herramientas import accion
+
+INICIO = "Take a look at the base, decide what comes next and try to move it forward. "
+
+def juega(J, M, turnos, nombre, di=print):
+    """J: Partida, M: Modelo. Devuelve la lista de jugadas."""
+    todo, informes, notas, tok, ia = [], [], [], 0, 0.0; RESULTADOS.mkdir(exist_ok=True); f = RESULTADOS / f"{nombre}.json"
+    def empieza():
+        t = INICIO
+        if informes: t += "The user is away and wants you to keep playing: choose the next goal, different from what is already done. Your earlier reports: " + " || ".join(informes[-3:]) + "\n"
+        if notas: t += "Your notes: " + " || ".join(notas[-3:]) + "\n"
+        return [{"role": "system", "content": SISTEMA}, {"role": "user", "content": t + "Current state:\n" + J.estado()}]
+    msgs = empieza()
+    for i in range(turnos):
+        t0 = time.time(); m, u = M.pregunta(msgs); ia += time.time() - t0; tok += u.get("completion_tokens") or 0; quedan = turnos - i - 1; fallo = None
+        a = accion(m)
+        if not a: res, a = "Invalid action. Send exactly one JSON action, for example {\"action\":\"status\"}.", {"action": "?"}
+        else:
+            try: res = J.ejecuta(a)
+            except Exception as e: fallo = f"{type(e).__name__}: {str(e)[:400]}"; res = f"TOOL ERROR (the program failed, not you): {fallo}"; J.pausa()
+            if "TOOL ERROR" in res: fallo = fallo or res[:400]
+        todo.append({"accion": a, "pensado": m["reasoning_content"], "resultado": res, "tokens": u, "fallo": fallo}); f.write_text(json.dumps(todo, ensure_ascii=False, indent=1), encoding="utf-8")
+        di(f"[{i+1}] {json.dumps(a, ensure_ascii=False)[:1500]}\n    -> {res[:600]!r}  ({u.get('completion_tokens')} tok, contexto {u.get('prompt_tokens')}, {time.time()-t0:.0f}s)")
+        if a["action"] == "note": notas.append(a["text"])
+        if a["action"] == "answer" and not res:
+            informes.append(a["text"])
+            if quedan < 6: break
+            msgs = empieza(); continue
+        msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}, {"role": "user", "content": "Result: " + res + (f"\n({quedan} turns left; finish what you have started and send answer.)" if quedan <= 6 else "")}]
+        if sum(len(x["content"]) for x in msgs) > 90000: msgs = [msgs[0], {"role": "user", "content": "Summary of your last moves: " + " | ".join(json.dumps(x["accion"], ensure_ascii=False)[:160] + " -> " + x["resultado"].split("\n")[0][:140] for x in todo[-14:]) + "\nCurrent state:\n" + J.estado()}]
+    di(f"FIN: {len(todo)} turnos, {tok} tokens, IA {ia:.0f}s, {sum(bool(x['fallo']) for x in todo)} errores de las herramientas"); return todo

@@ -1,0 +1,38 @@
+"""Detecta cuándo un modelo se repite. Mira solo el final del texto, así que sirve mientras escribe."""
+import re
+from collections import Counter
+
+def en_bucle(texto):
+    """Devuelve el motivo si está en bucle, o None."""
+    cola = texto[-6000:]
+    # 1) El mismo trozo pegado muchas veces seguidas ("la la la", o un párrafo idéntico en cadena).
+    m = re.search(r"(.{4,600}?)\1{5,}\s*\S{0,40}$", cola[-4200:], re.S)
+    if m and re.search(r"\w", m[1]):
+        return f"repite seguido: {m[1].strip()[:60]!r}"
+    # 2) La misma frase larga una y otra vez, aunque haya otras en medio. Con los números iguales basta con 6;
+    #    si solo cambia el número puede ser una lista ("Furnace 0:...", "Furnace 1:..."), así que se exige el doble.
+    trozos = re.split(r"[.!?\n]+", cola)
+    for quita, tope in ((r"[\W_]+", 6), (r"[\W\d_]+", 14)):
+        frases = [f for f in (re.sub(quita, " ", t).strip().lower() for t in trozos) if len(f) >= 30]
+        if frases:
+            f, n = Counter(frases).most_common(1)[0]
+            if n >= tope:
+                return f"misma frase {n} veces: {f[:60]!r}"
+    return None
+
+if __name__ == "__main__":
+    import json, pathlib, sys, time
+    sys.stdout.reconfigure(encoding="utf-8")
+    base = "Wait, the player cannot place iron plates onto the belt directly. They have to use a splitter for that. "
+    malos = {"parrafo en cadena": base * 8, "palabra": "iron plate " * 40,
+             "intercalada": "".join(f"So we need to use an assembling machine for the gears. Idea {i} about layer {'abcdefgh'[i]} differs here a bit. " for i in range(8)),
+             "numerada": "".join(f"Attempt {i}: let me reconsider the layout of the belts again.\n" for i in range(16))}
+    buenos = {"tabla": "| --- | --- | --- | --- | --- | --- | --- | --- |\n" * 3, "tres veces": base * 3, "separador": "=" * 300,
+              "lista de hornos (corte injusto real)": "".join(f"- Furnace {i % 4}: North lane: Iron-ore, South lane: Coal.\n" + ("Wait, inserters connect with the adjacent layer.\n" if i % 4 == 3 else "") for i in range(12))}
+    # Textos reales: respuestas válidas y sus JSON, donde se repiten campos sin ser un bucle.
+    for p in pathlib.Path("resultados").glob("qwen.json"):
+        for r in json.load(open(p, encoding="utf-8")):
+            for i, h in enumerate(r["historial"]): buenos[f"qwen {r['reto']} {r['rep']}.{i}"] = h["respuesta"] + json.dumps(h["diseno"], indent=1)
+    t = time.time()
+    fallos = [k for k, v in malos.items() if not en_bucle(v)] + [f"{k}: {en_bucle(v)}" for k, v in buenos.items() if en_bucle(v)]
+    print(len(malos), "bucles,", len(buenos), "textos normales; fallos:", fallos, f"{(time.time()-t)*1000/len(malos|buenos):.1f} ms por texto")

@@ -1,0 +1,1 @@
+{"name":"companero-ia","version":"0.1.0","title":"Compañero IA","author":"97bb6f91","factorio_version":"2.1","description":"Ojos y manos para que un modelo de IA juegue como segundo jugador. Necesita el programa que lo acompaña.","dependencies":["base >= 2.1.0","? factorio-calc-ingame >= 0.3.5"]}

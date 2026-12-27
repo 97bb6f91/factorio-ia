@@ -1,0 +1,5 @@
+config.toml
+datos/
+resultados/
+__pycache__/
+*.pyc

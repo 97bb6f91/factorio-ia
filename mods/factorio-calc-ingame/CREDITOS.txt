@@ -1,0 +1,8 @@
+Factorio Calculator In-Game (uso privado)
+
+Este mod es una adaptacion a Lua nativo de Factorio de la calculadora web
+"factorio-calculator" de anthfgreco (https://github.com/anthfgreco/factorio-calculator),
+que a su vez parte del calculador de Kirk McDonald
+(https://github.com/KirkMcDonald/kirkmcdonald.github.io).
+Ambos proyectos se distribuyen bajo la licencia Apache 2.0.
+Gracias a sus autores por las ideas y las formulas de calculo.

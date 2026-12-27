@@ -1,0 +1,40 @@
+"""Las acciones que puede hacer la IA: una sola lista para el prompt, para el esquema de respuesta y para el servidor MCP."""
+T, NUM, INT = {"type": "string"}, {"type": "number"}, {"type": "integer", "minimum": 1}
+L = {"type": "array", "items": T, "maxItems": 12}
+PASO = {"type": "object", "properties": {"make": T, "machine": T, "count": {"type": "integer", "minimum": 1, "maximum": 48}, "inputs": L}, "required": ["make", "machine", "count", "inputs"], "additionalProperties": False}
+
+# nombre: (campos, qué hace)
+ACCIONES = {
+ "status": ({}, "The whole base: research, labs, production, power, stock and your constructions."),
+ "look": ({"x": NUM, "y": NUM}, "Terrain, ores, water, enemies and buildings around a point."),
+ "search": ({"text": T}, "Finds the internal name of an item."),
+ "requirements": ({"item": T, "per_min": NUM, "available": L}, "Full chain for an item at a rate: machine counts, inputs, missing technologies and how to split it into factories. \"available\": items you will bring from outside with connect. Needed before build."),
+ "build": ({"steps": {"type": "array", "items": PASO, "minItems": 1, "maxItems": 20}}, "Designs a factory from the last requirements and tests it in a simulator. If the order has several factories, send one build for each; the last one joins them. The result is paid from the stock and placed on a free spot, without power or inputs until you connect them."),
+ "connect": ({"item": T, "to": T}, "Lays the belt or pipe that brings an item to one of your factories, for example \"F1\", from another of your constructions that makes it or, if there is none, from a belt of the base. \"to\":\"labs\" sends a science pack made by your factory to the labs."),
+ "power": ({"factory": T}, "Joins one of your constructions to the base electric network."),
+ "mine": ({"item": T, "per_min": NUM}, "Places electric drills on the nearest free ore with a belt that carries it out. It then works like a factory: give it power, and connect its ore where you want."),
+ "power_plant": ({"mw": NUM}, "Builds boilers and steam engines at the shore with their own water. They burn coal: connect coal to it or feed it by hand."),
+ "labs": ({"count": INT}, "Adds more labs, so that research can use more packs per minute."),
+ "gather": ({"item": T, "count": INT}, "Mines ore, stone or coal, or cuts wood, by hand. It takes game time."),
+ "craft": ({"item": T, "count": INT}, "Makes items by hand from the stock, smelting plates too if there are stone furnaces and coal. It takes game time."),
+ "feed": ({"item": T, "count": INT, "to": T}, "Puts items by hand into the labs (\"to\":\"labs\") or into the boilers or furnaces of one of your constructions (\"to\":\"F1\")."),
+ "research": ({"names": L}, "Replaces the research queue."),
+ "wait": ({"minutes": NUM}, "Lets the game run, 1 to 30 minutes, and returns the new status. Time only passes with wait and with hand work."),
+ "dismantle": ({"factory": T}, "Removes one of your constructions with its belts and gives the materials back."),
+ "note": ({"text": T}, "Writes down your goal and plan so that you remember them later."),
+ "report_issue": ({"problem": T, "evidence": T}, "Only if the tools contradict themselves."),
+ "answer": ({"text": T}, "Your report to the user, in Spanish: what you decided, what you did, what changed in the numbers and what you would do next. State only what the results show."),
+}
+def esquema(n):
+    p = ACCIONES[n][0]; return {"type": "object", "properties": p, "required": list(p), "additionalProperties": False}
+def _molde(n):
+    e = esquema(n); return {**e, "properties": {"action": {"const": n}, **e["properties"]}, "required": ["action", *e["required"]]}
+MOLDE = {"type": "json_schema", "json_schema": {"name": "action", "strict": True, "schema": {"anyOf": [_molde(n) for n in ACCIONES]}}}
+
+def _ej(n):
+    v = lambda t: "[...]" if t.get("type") == "array" else "N" if t.get("type") in ("number", "integer") else '"..."'
+    return "{" + ", ".join([f'"action":"{n}"'] + [f'"{k}":{v(t)}' for k, t in ACCIONES[n][0].items()]) + "}"
+
+REGLAS = """A program chooses paths, inserters, belts and positions; you decide what and why. Do not trust your memory for recipes or numbers: the tools read the running game. Everything you place is real and is paid from the stock; nothing runs on free supplies, so a new factory does nothing until it has power and every input connected. After acting, wait and check in the status that it works before you say so. If something fails, change the approach instead of repeating it. Do not leave useless constructions: connect them or dismantle them."""
+OBJETIVO = "You are the second player in the user's Factorio world (a safe copy). Look at the state, decide by yourself what moves the base forward most, and do it."
+SISTEMA = OBJETIVO + " Think briefly and in English. Every reply is exactly one JSON action; its result is the next message:\n" + "\n".join(f"{_ej(n)} {d}" for n, (_, d) in ACCIONES.items()) + '\nEach step of build is {"make":"item","machine":"machine","count":N,"inputs":["item"]}.\n' + REGLAS + " You have a limited number of turns."

@@ -1,0 +1,166 @@
+"""Junta los ojos y las manos: ejecuta cada acción de la IA en la copia de la partida y le cuenta el resultado."""
+import json, math, time
+from collections import Counter
+from . import config
+from .consulta import Consulta
+from .herramientas import Herramientas
+from .mundo import Mundo, NoSePuede
+from .sandbox import CINTAS, MAQUINAS, compilar
+from .terreno import Terreno
+
+ESTADO = '''local f=game.forces.player local s=game.surfaces.nauvis local P=defines.flow_precision_index.ten_minutes local n={} for k,v in pairs(defines.entity_status) do n[v]=k end local o={}
+ local function corto(x) return (x:gsub("%-science%-pack","")) end
+ o.hora=string.format("%.1f",game.tick/216000) o.inv=f.current_research and {corto(f.current_research.name),math.floor(100*f.research_progress)} o.cola={} for _,t in pairs(f.research_queue) do o.cola[#o.cola+1]=t.name end
+ o.tec={} o.hacer={} for _,t in pairs(f.technologies) do if t.enabled and not t.researched then local ok=true for _,r in pairs(t.prerequisites) do if not r.researched then ok=false end end if ok then local g=t.prototype.research_trigger if g then local q=g.item or g.entity or g.fluid if type(q)=="table" then q=q.name end o.hacer[#o.hacer+1]=t.name.." ("..g.type.." "..(g.count or 1).." "..tostring(q or "?")..")" else local c={} for _,i in pairs(t.research_unit_ingredients) do c[#c+1]=corto(i.name) end table.sort(c) local k=table.concat(c,"+") o.tec[k]=o.tec[k] or {} table.insert(o.tec[k],t.name.." x"..t.research_unit_count) end end end end
+ o.gasta={} for _,t in pairs(f.research_queue) do for _,i in pairs(t.research_unit_ingredients) do o.gasta[corto(i.name)]=1 end end
+ o.tope=0 local ct=f.current_research if ct then for _,e in pairs(s.find_entities_filtered{force=f,type="lab"}) do o.tope=o.tope+e.prototype.get_researching_speed(e.quality)*(1+f.laboratory_speed_modifier+(e.speed_bonus or 0))*3600/ct.research_unit_energy end end
+ o.labs={} o.packs={} for _,e in pairs(s.find_entities_filtered{force=f,type="lab"}) do local k=n[e.status] o.labs[k]=(o.labs[k] or 0)+1 for _,i in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do o.packs[corto(i.name)]=(o.packs[corto(i.name)] or 0)+1 end end
+ local st=f.get_item_production_statistics(s) o.flujo={} local vis={} for k in pairs(st.input_counts) do vis[k]=1 end for k in pairs(st.output_counts) do vis[k]=1 end for k in pairs(vis) do local a=st.get_flow_count{name=k,category="input",precision_index=P} local b=st.get_flow_count{name=k,category="output",precision_index=P} if a>=.5 or b>=.5 then o.flujo[#o.flujo+1]={k,math.floor(a+.5),math.floor(b+.5)} end end table.sort(o.flujo,function(a,b) return a[2]+a[3]>b[2]+b[3] end)
+ local r={} for _,e in pairs(s.find_entities_filtered{force=f,type={"assembling-machine","furnace"}}) do local q=e.get_recipe() if q then local k=q.name r[k]=r[k] or {n=0,w=0,falta=0,llena=0} r[k].n=r[k].n+1 local z=n[e.status] if z=="working" then r[k].w=r[k].w+1 elseif z=="full_output" then r[k].llena=r[k].llena+1 else r[k].falta=r[k].falta+1 end end end o.maq=r
+ local g=s.find_entities_filtered{force=f,type="generator"} local cap=0 for _,e in pairs(g) do local ok,x=pcall(function() return e.prototype.get_max_power_output(e.quality)*60/1e6 end) cap=cap+(ok and x or .9) end o.cap=cap local red for _,e in pairs(g) do red=e.electric_network_id break end for _,e in pairs(s.find_entities_filtered{force=f,type="electric-pole"}) do if e.electric_network_id==red then local z=e.electric_network_statistics local b=0 for k in pairs(z.output_counts) do b=b+z.get_flow_count{name=k,category="output",precision_index=defines.flow_precision_index.one_minute} end o.mw=b*60/1e6 break end end
+ o.menas={} local d=0 for _,e in pairs(s.find_entities_filtered{force=f,type="mining-drill"}) do local t=e.mining_target if t then local m=o.menas[t.name] or {0} m[1]=m[1]+1 o.menas[t.name]=m else d=d+1 end end o.secos=d
+ rcon.print(helpers.table_to_json(o))'''
+DENTRO = '''local n={} for k,v in pairs(defines.entity_status) do n[v]=k end local r={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",type={"assembling-machine","furnace","mining-drill","generator","lab"},area={{%d,%d},{%d,%d}}}) do local q=(e.type=="assembling-machine" or e.type=="furnace") and (e.get_recipe() or (e.type=="furnace" and e.previous_recipe and e.previous_recipe.name)) local k=q and (q.name or q) or (e.type=="furnace" and "idle furnace" or e.name) if type(k)~="string" then k=k.name end local z=r[k] or {n=0,w=0,llena=0,hecho=0,otros={},falta={}} r[k]=z z.n=z.n+1 local s=n[e.status]
+ if q then z.hecho=z.hecho+e.products_finished end
+ if s=="working" or s=="normal" or s=="low_power" then z.w=z.w+1 elseif s=="full_output" or s=="waiting_for_space_in_destination" or s=="not_plugged_in_electric_network_x" then z.llena=z.llena+1 else z.otros[s]=(z.otros[s] or 0)+1 local p=q and prototypes.recipe[k] if p then for _,i in pairs(p.ingredients) do local h=i.type=="fluid" and e.get_fluid_count(i.name) or e.get_item_count(i.name) if h<i.amount then z.falta[i.name]=(z.falta[i.name] or 0)+1 end end end end end rcon.print(helpers.table_to_json(r))'''
+d_ = lambda x: x if isinstance(x, dict) else {}
+l_ = lambda x: x if isinstance(x, list) else []
+
+class Partida:
+    def __init__(self):
+        p = config.puerto("partida_rcon"); self.C = Consulta(p); self.T = Terreno(p); self.W = Mundo(self.C, self.T); self.W.mod("empieza")
+        self.H = Herramientas(self.C); self.vel = config.lee()["partida"]["velocidad"]; self.avisado = False; self.pausa()
+    def pausa(self): self.W.L("game.tick_paused=true rcon.print(1)")
+
+    # --- lo que ve
+    def dentro(self):
+        """{fábrica: {receta: cuántas trabajan, cuántas están llenas, qué les falta y cuánto llevan hecho}}"""
+        return {n: d_(self.W.J(DENTRO % tuple(f["caja"]))) for n, f in self.W.F.items()}
+    def fallos(self, dentro=None):
+        """Construcciones nuestras que no funcionan, y por qué."""
+        dentro = dentro or self.dentro(); r = {}
+        for n, f in self.W.F.items():
+            D = dentro[n]; fal = [i for i in self.W.entradas(f) if i not in f["conectado"]]
+            if "power" not in f["conectado"]: r[n] = "it has no power"
+            elif fal: r[n] = "not connected: " + ", ".join(fal)
+            elif f["clase"] == "factory":
+                m = D.get(self.C.receta(f["item"]) or f["item"]) or D.get(f["item"])
+                if m and not m["hecho"]: r[n] = f"it has made no {f['item']} yet"
+                elif m and not m["w"] and not m["llena"]: r[n] = f"it is stopped now: {', '.join(d_(m['otros'])) or 'not working'}" + (f" (missing {', '.join(d_(m['falta']))})" if d_(m["falta"]) else "")
+            elif f["clase"] in ("mine", "power") and D and not any(m["w"] or m["llena"] for m in D.values()):
+                r[n] = "none of its machines works: " + ", ".join({k for m in D.values() for k in d_(m["otros"])})
+        return r
+    def estado(self):
+        self.C.refresca(); d = self.W.J(ESTADO); l = [f"Game time {d['hora']} h."]
+        l.append(f"Research: {d['inv'][0]} at {d['inv'][1]}%; queue: {', '.join(l_(d['cola'])) or 'empty'}." if d.get("inv") else "Research: NOTHING is being researched; the queue is empty.")
+        labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else "Labs: none.")
+        if d.get("inv") and tot: l.append(f"Speed limit of the labs: all of them working can use only about {d['tope']:.0f} packs/min of each science that the current research needs. Making more of a science than that does not speed it up unless you add labs; a science that no lab receives blocks every technology that needs it.")
+        if d.get("inv"): l.append(f"Sciences that the queued research uses: {', '.join(d_(d['gasta']))}.")
+        l.append("Technologies available now, by the science they need:"); l += [f"- {k}: {', '.join(v)}" for k, v in d_(d["tec"]).items()] or ["- none"]
+        if l_(d["hacer"]): l.append("Technologies unlocked by doing something: " + ", ".join(d["hacer"]))
+        l.append("Production (made / used per minute, last 10 min): " + ("; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:38]) or "nothing"))
+        l.append("Machines by recipe, base and your factories together (working/total): " + ("; ".join(f"{k} {v['w']}/{v['n']}" + (f" ({v['falta']} lack input)" if v["falta"] else "") + (f" ({v['llena']} full output)" if v["llena"] else "") for k, v in sorted(d_(d["maq"]).items(), key=lambda q: -q[1]["n"])) or "none"))
+        l.append(f"Power: {d.get('mw', 0):.1f} MW used of {d['cap']:.1f} MW capacity. Drills on ore: {', '.join(f'{k} {v[0]}' for k, v in d_(d['menas']).items()) or 'none'}; {d['secos']} drills with nothing left to mine.")
+        M = sorted(d_(self.W.mod("materiales")).items(), key=lambda q: -q[1]); l.append("Stock (chests and inventories): " + (", ".join(f"{a} {b}" for a, b in M[:40]) or "empty"))
+        l.append("Your constructions:" if self.W.F else "Your constructions: none yet."); D = self.dentro(); mal = self.fallos(D)
+        for n, f in self.W.F.items():
+            c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; caja = f["caja"]; sitio = f"around ({(caja[0]+caja[2])//2},{(caja[1]+caja[3])//2})"
+            t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {f['por_min']:g}/min", "power": f"power plant of {f['por_min']:g} MW", "labs": f"{f['por_min']} labs"}[f["clase"]]
+            l.append(f"- {n}: {t}, {sitio}. Power: {'connected' if 'power' in c else 'NOT connected'}." + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
+                     + ("" if f["clase"] in ("power", "labs") else " Output: goes to the labs." if "labs" in c else f" Output: goes to {f['destino']}." if f.get("destino") else " Output: not connected."))
+            if D[n]: l.append("  Inside: " + "; ".join(f"{k} {v['w']}/{v['n']} working" + (f", {v['llena']} full output" if v["llena"] else "") + (", " + ", ".join(f"{b} {a}" for a, b in d_(v["otros"]).items()) if d_(v["otros"]) else "") + (" (missing: " + ", ".join(d_(v["falta"])) + ")" if d_(v["falta"]) else "") + (f", {v['hecho']} made so far" if v["hecho"] else "") for k, v in D[n].items()) + ".")
+            suelta = f["clase"] in ("factory", "mine") and not f.get("destino") and "labs" not in c
+            l.append(f"  PROBLEM: {mal[n]}." if n in mal else "  It works, but nothing uses its output yet: connect it to something, or dismantle it." if suelta else "  Works.")
+        return "\n".join(l)
+
+    # --- el tiempo
+    def corre(self, m):
+        """Deja correr el juego 'm' minutos y lo vuelve a parar."""
+        fin = int(self.W.L(f"game.tick_paused=false game.speed={self.vel} rcon.print(game.tick)")) + round(m * 3600); a = fin - round(m * 3600); t0 = time.time()
+        try:
+            while int(self.W.L("rcon.print(game.tick)")) < fin and time.time() - t0 < 900: time.sleep(.1 if m < 1 else .5)
+        finally: b = int(self.W.L("game.tick_paused=true game.speed=1 rcon.print(game.tick)"))
+        return (b - a) / 3600
+    def _cobra_tiempo(self):
+        """El trabajo a mano pendiente pasa como tiempo de juego."""
+        s, self.W.segundos = self.W.segundos, 0.0
+        if s < 1: return ""
+        return f" The hand work took {self.corre(s / 60):.1f} minutes."
+
+    # --- lo que hace
+    def coloca(self):
+        """La fábrica que acaba de pasar la prueba se paga y se pone en el sitio libre mejor situado."""
+        H = self.H; u = H.union if len(H.hechas) > 1 else None
+        if len(H.lista) > 1 and not (u and u["ok"] and u["ents"]): return "NOT PLACED on the map: the factories are not joined."
+        ents = u["ents"] if u else compilar(H.ultimo["diseno"]); it, q = (H.lista[-1]["sale"], H.lista[-1]["por_min"]) if u else H.ultimo_pedido; m = lambda e: MAQUINAS.get(e["name"], 1)
+        E_ = [e for e in ents if e["name"] != "electric-energy-interface"]; x1, y1 = min(math.floor(e["x"] - m(e) / 2) for e in E_), min(math.floor(e["y"] - m(e) / 2) for e in E_); w, h = max(math.ceil(e["x"] + m(e) / 2) for e in E_) - x1, max(math.ceil(e["y"] + m(e) / 2) for e in E_) - y1
+        self.W.paga(Counter("pipe" if e["name"] == "infinity-pipe" else e["name"] for e in E_))          # si no se puede pagar, se dice antes de buscar sitio
+        S = self.W.sitios(w, h, self.W.fuentes(sorted({v for e in ents for v in (e.get("source") or {}).values()})))
+        if not S: return f"NOT PLACED: no free spot of {w + 26}x{h + 8} near the base."
+        for x, y in S[:6]:
+            try: n, g = self.W.fabrica(it, q, E_, x - x1, y - y1); break
+            except NoSePuede as e: ult = e
+        else: return f"NOT PLACED: {ult}"
+        return f"PLACED on the map as {n} at ({x},{y}), paid from the stock." + self.W.espera(n)
+
+    def ejecuta(self, a):
+        """Hace una acción y devuelve el texto para la IA. Un fallo del programa se cuenta como tal, sin tirar la partida."""
+        n0 = len(self.W.nuevas)
+        try: t = self._hace(a)
+        except NoSePuede as e: t = f"NOT DONE: {e}."
+        t += self._cobra_tiempo()
+        if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
+        return t
+    def _hace(self, a):
+        k, W = a.get("action"), self.W
+        if k in ("status", "wait") or k == "note": self.avisado = False if k == "wait" else self.avisado
+        if k == "status": return self.estado()
+        if k == "look": return self.T.zona(round(a["x"]), round(a["y"]), 64)[0]
+        if k == "note": return "Noted."
+        if k == "wait": return f"{self.corre(min(30, max(1, a['minutes']))):.0f} minutes passed.\n" + self.estado()
+        if k == "power": return self._g(W.luz(self.fab(a["factory"])))
+        if k == "dismantle": return W.desmonta(self.fab(a["factory"]))
+        if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"])))
+        if k == "power_plant": return self._g(W.central(a["mw"]))
+        if k == "labs": return self._g(W.laboratorios(a["count"]))
+        if k == "connect":
+            it = self.item(a["item"]); to = a["to"].strip(); return self._g(W.conecta(it, "labs" if to.lower().startswith("lab") else self.fab(to)))
+        if k == "gather":
+            it = self.item(a["item"]); n = min(500, a["count"])
+            if it != "wood" and (it not in self.C.d["crudos"] or it in self.C.d["fluidos"]): raise NoSePuede(f"{it} cannot be gathered by hand; use craft")
+            x, y = W.centro(); r = W.mod("recoge", objeto=it, cantidad=n, x=x, y=y); W.segundos += r["segundos"]
+            if not r["n"]: raise NoSePuede(f"no {it} seen near the base")
+            return f"GATHERED {r['n']} {it} by hand at {r['sitio']['x']},{r['sitio']['y']}."
+        if k == "craft": return self._fabrica(self.item(a["item"]), min(2000, a["count"]))
+        if k == "feed":
+            it = self.item(a["item"]); labs = a["to"].lower().startswith("lab"); f = None if labs else W.F[self.fab(a["to"])]
+            if labs and not it.endswith("science-pack"): raise NoSePuede("labs only take science packs")
+            r = W.mod("mete", objeto=it, cantidad=a["count"], tipos=["lab"] if labs else ["boiler", "furnace"], **({} if labs else {"area": [f["caja"][:2], f["caja"][2:]]}))
+            if not r["n"]: raise NoSePuede("there are no labs" if labs and not r["sitios"] else f"nothing there takes {it}" if W.mod("materiales").get(it) else f"there is no {it} in stock")
+            return f"FED {r['n']} {it} by hand into {r['sitios']} machines."
+        if k == "research":
+            r = W.L('''local f=game.forces.player local o={} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table([==[%s]==])) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then o[#o+1]=n..": it is not researched with science, it is unlocked by doing something" elseif not f.add_research(n) then o[#o+1]=n..": refused, its prerequisites are missing or the queue is full" else o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % json.dumps(a["names"])); return "Research: " + r
+        if k == "answer":
+            mal = self.fallos()
+            if mal and not self.avisado: self.avisado = True; return "REPORT NOT SENT YET. Some of your constructions do not work: " + "; ".join(f"{n}: {t}" for n, t in mal.items()) + ". Fix them, dismantle them, or send answer again saying clearly which ones do not work."
+            return ""
+        t, r = self.H.ejecuta(a)
+        if k == "build" and r and r["ok"] and self.H.hecho:
+            self.H.hecho = False; t = t.split(' Now send "answer"')[0].replace("ORDER COMPLETE. The factory is built and works: it can deliver", "DESIGN READY: in the simulator it delivers") + " " + self.coloca()
+        return t
+    def _fabrica(self, it, n):
+        g, hecho, seg, falta = self.W.cuentas({it: n}, fundir=True)
+        if falta or not hecho: raise NoSePuede(f"cannot make {n} {it} by hand: " + ("missing " + ", ".join(f"{b} {a}" for a, b in falta.items()) if falta and it not in falta else "it is not made by hand, or it is not unlocked, or it needs a stone-furnace in stock"))
+        # lo que se fabrica de más se queda en la bolsa
+        sale = {it: hecho.get(it, n)}; r = self.W.mod("fabrica", gasta=g, sale=sale, cuenta=hecho); self.W.segundos += seg; self.W.nuevas += l_(r["nuevas"])
+        return f"CRAFTED {sale[it]:g} {it} by hand. Used: " + ", ".join(f"{b} {a}" for a, b in g.items()) + "."
+    def item(self, x):
+        i = self.C.id(x)
+        if not i: raise NoSePuede(self.C.lee(x)[1])
+        return i
+    def fab(self, n):
+        n = str(n).strip().upper()
+        if n not in self.W.F: raise NoSePuede(f"unknown construction {n}; you have {', '.join(self.W.F) or 'none'}")
+        return n
+    @staticmethod
+    def _g(r): return r[0] + (" Paid: " + ", ".join(f"{n} {i}" for i, n in r[1].items()) + "." if r[1] else "")

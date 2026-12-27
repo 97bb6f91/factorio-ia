@@ -1,0 +1,167 @@
+-- Ojos y manos del compañero IA. Todo se paga con lo que hay en la partida: cofres, inventarios y la bolsa de la IA.
+local terreno = require("terreno")
+local calculadora = script.active_mods["factorio-calc-ingame"] and require("calculadora")
+local FL = math.floor
+
+-- La bolsa hace de mochila de la IA. En un mapa sin jugadores recibe lo mismo que le daría el juego a uno al empezar.
+local function bolsa()
+  if not (storage.bolsa and storage.bolsa.valid) then
+    storage.bolsa = game.create_inventory(400)
+    if #game.players == 0 and remote.interfaces.freeplay then
+      for _, f in pairs{ "get_created_items", "get_ship_items" } do
+        if remote.interfaces.freeplay[f] then for n, c in pairs(remote.call("freeplay", f) or {}) do if prototypes.item[n] then storage.bolsa.insert{ name = n, count = c } end end end
+      end
+    end
+  end
+  return storage.bolsa
+end
+
+local function cofres(s, f) return s.find_entities_filtered{ force = f, type = { "container", "logistic-container" } } end
+local function lugares(s, f)
+  local l = { bolsa() }
+  for _, e in pairs(cofres(s, f)) do l[#l + 1] = e.get_inventory(defines.inventory.chest) end
+  for _, p in pairs(f.players) do local v = p.get_main_inventory(); if v then l[#l + 1] = v end end
+  return l
+end
+local function materiales(s, f)
+  local o = {}
+  for _, v in pairs(lugares(s, f)) do for _, i in pairs(v.get_contents()) do if i.quality == "normal" then o[i.name] = (o[i.name] or 0) + i.count end end end
+  return o
+end
+local function cobra(s, f, q)
+  local l = lugares(s, f)
+  for i, n in pairs(q) do for _, v in pairs(l) do if n <= 0 then break end n = n - v.remove{ name = i, count = n } end end
+  return { ok = true }
+end
+
+-- Tecnologías que se desbloquean haciendo algo: el juego no cuenta lo que hace un programa, así que se cuenta aquí.
+local function cuenta(f, clase, nombre, n)
+  local h = storage.hecho or {}; storage.hecho = h; local k = clase .. ":" .. nombre; h[k] = (h[k] or 0) + n
+  local nuevas, otra = {}, true
+  while otra do otra = false
+    for _, t in pairs(f.technologies) do local d = t.prototype.research_trigger
+      if d and t.enabled and not t.researched then
+        local q = d.item or d.entity; if type(q) == "table" then q = q.name end
+        local listo = q and (h[d.type .. ":" .. tostring(q)] or 0) >= (d.count or 1)
+        for _, p in pairs(t.prerequisites) do if not p.researched then listo = false end end
+        if listo then t.researched = true; nuevas[#nuevas + 1] = t.name; otra = true end
+      end end
+  end
+  return nuevas
+end
+
+local function limpia(s, x1, y1, x2, y2) local n = 0 for _, a in pairs(s.find_entities_filtered{ area = { { x1, y1 }, { x2, y2 } }, type = { "tree", "simple-entity" } }) do a.destroy() n = n + 1 end return n end
+
+-- Pone piezas, o ninguna. 'quita': casillas propias que se sustituyen. 'cambia' en una pieza: divisor que ocupa el sitio de una cinta.
+local function piezas(s, f, d)
+  local mal, q = {}, {}
+  for _, c in pairs(d.quita or {}) do q[FL(c[1]) .. "," .. FL(c[2])] = true end
+  for _, e in ipairs(d.ents) do
+    if not prototypes.entity[e.name] then return { ok = false, mal = { "unknown entity " .. e.name } } end
+    if e.recipe and not (f.recipes[e.recipe] and f.recipes[e.recipe].enabled) then return { ok = false, mal = { "recipe not researched: " .. e.recipe } } end
+    if not e.cambia and not q[FL(e.x) .. "," .. FL(e.y)] and not s.can_place_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, build_check_type = defines.build_check_type.manual_ghost, forced = true } then
+      mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y end
+  end
+  if #mal > 0 then return { ok = false, mal = mal } end
+  local hechas, antes = {}, {}
+  local function recuerda(e) antes[#antes + 1] = { name = e.name, position = e.position, direction = e.direction, force = f, type = e.type == "underground-belt" and e.belt_to_ground_type or nil } end
+  for _, c in pairs(d.quita or {}) do for _, e in pairs(s.find_entities_filtered{ position = { c[1], c[2] }, radius = 0.4, force = f }) do if e.type ~= "character" then recuerda(e); e.destroy{ raise_destroy = true } end end end
+  table.sort(d.ents, function(a, b) return (a.cambia and 1 or 0) < (b.cambia and 1 or 0) end)
+  for _, e in ipairs(d.ents) do
+    local p = prototypes.entity[e.name]; local w, h = p.tile_width / 2 - .01, p.tile_height / 2 - .01
+    if (e.dir or 0) % 8 == 4 then w, h = h, w end
+    limpia(s, e.x - w, e.y - h, e.x + w, e.y + h)
+    if e.cambia then for _, b in pairs(s.find_entities_filtered{ area = { { e.x - w, e.y - h }, { e.x + w, e.y + h } }, type = "transport-belt", force = f }) do recuerda(b) end end
+    local ok, x = pcall(function() return s.create_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, fast_replace = e.cambia, spill = false, raise_built = true } end)
+    if not ok or not x then mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y .. " " .. tostring(x) break end
+    hechas[#hechas + 1] = x
+    if e.recipe then x.set_recipe(e.recipe); if (e.dir or 0) ~= 0 then x.direction = e.dir end end
+    if e.pickup then x.pickup_position = { x.position.x + e.pickup[1], x.position.y + e.pickup[2] }; x.drop_position = { x.position.x + e.drop[1], x.position.y + e.drop[2] } end
+  end
+  if #mal > 0 then     -- se deja todo como estaba
+    for _, x in pairs(hechas) do if x.valid then x.destroy{ raise_destroy = true } end end
+    for _, a in pairs(antes) do s.create_entity(a) end
+    return { ok = false, mal = mal }
+  end
+  local n = {}; for _, x in pairs(hechas) do n[x.name] = (n[x.name] or 0) + 1 end
+  local nuevas = {}; for k, c in pairs(n) do for _, t in pairs(cuenta(f, "build-entity", k, c)) do nuevas[#nuevas + 1] = t end end
+  return { ok = true, puestas = #hechas, nuevas = nuevas }
+end
+
+-- Quita piezas nuestras y devuelve a la bolsa lo que valen y lo que llevaban dentro.
+local function desmonta(s, f, d)
+  local n, b = 0, bolsa()
+  for _, p in pairs(d.piezas) do
+    local e = s.find_entity(p[1], { p[2], p[3] })
+    if e and e.force == f and e.can_be_destroyed() then
+      if not e.mine{ inventory = b, force = true, raise_destroyed = true } then e.destroy{ raise_destroy = true } end
+      n = n + 1
+    end
+  end
+  return { quitadas = n }
+end
+
+-- Recoger a mano: gasta el mineral o tala los árboles más cercanos a un punto.
+local function recoge(s, f, d)
+  local falta, seg, sitio = d.cantidad, 0, nil
+  local vel = 0.5 * (1 + f.manual_mining_speed_modifier)
+  local filtro = d.objeto == "wood" and { type = "tree", position = { d.x, d.y }, radius = 250 } or { type = "resource", position = { d.x, d.y }, radius = 400 }
+  local l = {}
+  for _, e in pairs(s.find_entities_filtered(filtro)) do
+    local m = e.prototype.mineable_properties
+    if f.is_chunk_charted(s, { FL(e.position.x / 32), FL(e.position.y / 32) }) and not m.required_fluid and e.prototype.resource_category ~= "basic-fluid" then
+      for _, p in pairs(m.products or {}) do if p.name == d.objeto then l[#l + 1] = { e = e, n = p.amount or p.amount_max or 1, t = m.mining_time, d = (e.position.x - d.x) ^ 2 + (e.position.y - d.y) ^ 2 } end end
+    end
+  end
+  table.sort(l, function(a, b) return a.d < b.d end)
+  for _, q in ipairs(l) do
+    if falta <= 0 then break end
+    sitio = sitio or { x = FL(q.e.position.x), y = FL(q.e.position.y) }
+    if q.e.type == "resource" then local k = math.min(falta, q.e.amount); falta = falta - k; seg = seg + k * q.t / vel; cuenta(f, "mine-entity", q.e.name, k)
+      if k >= q.e.amount then q.e.deplete() else q.e.amount = q.e.amount - k end
+    else falta = falta - q.n; seg = seg + q.t / vel; q.e.destroy() end
+  end
+  local n = d.cantidad - math.max(0, falta)
+  if n > 0 then bolsa().insert{ name = d.objeto, count = n }; f.get_item_production_statistics(s).on_flow(d.objeto, n) end
+  return { n = n, segundos = seg, sitio = sitio }
+end
+
+-- Fabricar a mano. El programa ya ha comprobado la receta y los materiales.
+local function fabrica(s, f, d)
+  cobra(s, f, d.gasta); local nuevas = {}
+  for i, n in pairs(d.sale) do bolsa().insert{ name = i, count = n } end
+  for i, n in pairs(d.cuenta) do f.get_item_production_statistics(s).on_flow(i, n); for _, t in pairs(cuenta(f, "craft-item", i, n)) do nuevas[#nuevas + 1] = t end end
+  return { nuevas = nuevas }
+end
+
+-- Meter objetos a mano en laboratorios, calderas u hornos.
+local function mete(s, f, d)
+  local l, n = {}, 0
+  for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end
+  local hay = math.min(d.cantidad, materiales(s, f)[d.objeto] or 0); local cada = #l > 0 and math.ceil(hay / #l) or 0
+  for _, e in pairs(l) do local k = math.min(cada, hay - n); if k > 0 then n = n + e.insert{ name = d.objeto, count = k } end end
+  if n > 0 then cobra(s, f, { [d.objeto] = n }) end
+  return { n = n, sitios = #l }
+end
+
+local function con(fn) return function(j)
+  local d = helpers.json_to_table(j or "{}")
+  return helpers.table_to_json(fn(game.surfaces[d.superficie or "nauvis"], game.forces[d.fuerza or "player"], d))
+end end
+
+remote.add_interface("companero_ia", {
+  zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), fabrica = con(fabrica), mete = con(mete),
+  materiales = con(function(s, f) return materiales(s, f) end),
+  cobra = con(function(s, f, d) return cobra(s, f, d.q) end),
+  -- En un mapa recién creado, sin jugadores, se explora el principio como haría uno al llegar.
+  empieza = con(function(s, f)
+    bolsa(); if #game.players > 0 or storage.explorado then return { ok = true } end
+    storage.explorado = true; s.request_to_generate_chunks({ 0, 0 }, 9); s.force_generate_chunk_requests(); f.chart(s, { { -280, -280 }, { 280, 280 } }); return { ok = true, nuevo = true }
+  end),
+  -- El registro de fábricas viaja dentro de la propia partida guardada.
+  registro = function(j) if j then storage.registro = j end return storage.registro or "{}" end,
+  -- Segunda opinión sobre las cuentas, si está instalado el mod de la calculadora.
+  calcular = con(function(s, f, d)
+    return calculadora and calculadora(s, f, d) or { error = "no calculator" }
+  end),
+})

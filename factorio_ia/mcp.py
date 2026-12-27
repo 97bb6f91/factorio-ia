@@ -1,0 +1,47 @@
+"""Servidor MCP por la entrada y salida estándar, sin dependencias. Ofrece las mismas acciones que usa el jugador y el prompt."""
+import json, sys, traceback
+from . import VERSION, config, juego
+from .acciones import ACCIONES, OBJETIVO, REGLAS, esquema
+
+VERSIONES = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+PROMPT = OBJETIVO + " Use the tools of this server.\n" + REGLAS
+SOLO_LEE = {"status", "look", "search", "requirements"}
+
+class Servidor:
+    def __init__(self): self.J = None
+    def partida(self):
+        """La copia se enciende con la primera herramienta que la necesite."""
+        if not self.J:
+            juego.enciende(); from .jugador import Partida
+            self.J = Partida()
+        return self.J
+    def llama(self, n, a):
+        if n not in ACCIONES: return f"Unknown tool {n}. Tools: {', '.join(ACCIONES)}", True
+        falta = [k for k in ACCIONES[n][0] if k not in a and k != "available"]
+        if falta: return f"Missing: {', '.join(falta)}", True
+        try:
+            t = self.partida().ejecuta({"action": n, **a}); return t or "Report accepted.", t.startswith(("NOT DONE", "NOT BUILT", "TOOL ERROR"))
+        except config.Falta as e: return str(e), True
+        except Exception as e: traceback.print_exc(file=sys.stderr); self.J = None; return f"TOOL ERROR (the program failed, not you): {type(e).__name__}: {str(e)[:400]}", True
+    def atiende(self, m):
+        """Respuesta a un mensaje JSON-RPC, o None si es un aviso."""
+        q, p = m.get("method"), m.get("params") or {}
+        if "id" not in m or q is None: return None
+        r = lambda x: {"jsonrpc": "2.0", "id": m["id"], "result": x}
+        if q == "initialize": return r({"protocolVersion": p.get("protocolVersion") if p.get("protocolVersion") in VERSIONES else VERSIONES[0], "capabilities": {"tools": {}, "prompts": {}}, "serverInfo": {"name": "companero-factorio", "version": VERSION}, "instructions": PROMPT})
+        if q == "ping": return r({})
+        if q == "tools/list": return r({"tools": [{"name": n, "description": d, "inputSchema": esquema(n), "annotations": {"readOnlyHint": n in SOLO_LEE, "destructiveHint": n == "dismantle", "openWorldHint": False}} for n, (_, d) in ACCIONES.items()]})
+        if q == "tools/call":
+            t, mal = self.llama(p.get("name"), p.get("arguments") or {}); return r({"content": [{"type": "text", "text": t}], "isError": mal})
+        if q == "prompts/list": return r({"prompts": [{"name": "jugar", "description": "Juega como segundo jugador: mira la base, decide y actúa"}]})
+        if q == "prompts/get" and p.get("name") == "jugar": return r({"description": "Segundo jugador", "messages": [{"role": "user", "content": {"type": "text", "text": PROMPT + "\nStart with status."}}]})
+        return {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32602 if q == "prompts/get" else -32601, "message": f"No existe: {q}"}}
+
+def sirve():
+    ent, sal = sys.stdin.buffer, sys.stdout.buffer; sys.stdout = sys.stderr; s = Servidor()      # nada que no sea el protocolo puede salir por la salida
+    for l in ent:
+        if not l.strip(): continue
+        try: m = json.loads(l)
+        except ValueError: r = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "JSON no válido"}}
+        else: r = [x for y in m if (x := s.atiende(y))] if isinstance(m, list) else s.atiende(m)
+        if r: sal.write(json.dumps(r, ensure_ascii=False).encode() + b"\n"); sal.flush()
