@@ -1,3 +1,4 @@
+-- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
 -- Visual Sankey & Recipe Graph renderer over a hidden empty canvas surface.
 local catalog = require("scripts.catalog")
 

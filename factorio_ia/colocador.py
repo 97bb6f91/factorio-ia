@@ -11,8 +11,10 @@ class PlanInvalido(Exception): pass
 
 def _brazos(q, lejos, ajustes=()):
     """Brazos mínimos para mover q objetos/min, o None si no caben."""
+    if lejos and "alcance" not in ajustes and "sin_largo" in ajustes: return None
     if lejos and "alcance" not in ajustes: return ["long-handed-inserter"] * math.ceil(q / 66) if q <= 132 else None
     if q <= 47: return ["inserter"]
+    if "sin_rapido" in ajustes: return ["inserter"] * 2 if q <= 94 else None
     if q <= 132: return ["fast-inserter"]
     return ["fast-inserter"] * 2 if q <= 264 else None
 
@@ -274,12 +276,12 @@ def coloca(plan, objetivo, por_min, materias, limite=20, ajustes=(), cintas=("tr
     antes = {s["id"]: s["k"] for s in S}
     for s in S:
         while not _caben(s, ajustes) and s["k"] < MAX: s["k"] += 1
-        if not _caben(s, ajustes): return no(f"NO ROOM: the arms cannot feed {s['n']} at this rate even with {MAX} machines. Build smaller factories: try {poco(por_min / 2)}/min of {objetivo}")
+        if not _caben(s, ajustes): return no(f"NO ROOM: the arms cannot feed {s['n']} at this rate even with {MAX} machines. Build smaller factories: try {poco(por_min / 2)}/min of {objetivo}" + ("; faster arms (fast-inserter) are not researched yet" if "sin_rapido" in ajustes else ""))
     mejor = {"ok": False, "conseguido": 0, "informe": ""}; reloj = {"fin": t0 + limite}
     def rondas():
         for vuelta in range(5):
             for c in validas:
-                for fino in ((False, True) if set(ajustes) - {"alcance"} else (False,)):   # diagonales y carril cercano, antes que gastar en más máquinas
+                for fino in ((False, True) if set(ajustes) - {"alcance", "sin_rapido", "sin_largo"} else (False,)):   # diagonales y carril cercano, antes que gastar en más máquinas
                     for o in ([S, S[::-1]] if len(S) > 1 else [S]):
                         # Cada intento tiene su parte del tiempo, para que uno muy grande no se lo coma todo.
                         yield from candidatos(o, pide, objetivo, ajustes, fino, c, min(reloj["fin"], time.time() + limite / 4))

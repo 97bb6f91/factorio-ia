@@ -119,9 +119,10 @@ class Consulta:
         q = self.busca(x, 3); return str(x), f"'{x}' is not an item of the game." + (f" Did you mean {' or '.join(q)}?" if q else " Use search with another name.")
 
     def ajustes(self):
-        """Qué brazos especiales permite el mod bobinserters con lo ya investigado."""
+        """Qué brazos se pueden usar con lo ya investigado: los especiales del mod bobinserters y los que aún faltan del juego normal."""
         t = {"alcance": "bob-long-inserters-1", "cerca": "bob-near-inserters", "diagonal": "bob-more-inserters-1", "diagonal2": "bob-more-inserters-2"}
-        return tuple(k for k, n in t.items() if self.d["tec"].get(n, {}).get("ok"))
+        r = [k for k, n in t.items() if self.d["tec"].get(n, {}).get("ok")]
+        return (*r, *(k for k, n in (("sin_rapido", "fast-inserter"), ("sin_largo", "long-handed-inserter")) if not self.d["recetas"].get(n, {}).get("ok")))
 
     def cintas(self):
         """Cintas que ya se pueden fabricar."""

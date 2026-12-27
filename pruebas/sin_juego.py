@@ -1,0 +1,63 @@
+"""Pruebas que no necesitan Factorio: configuración, cliente del modelo con un servidor de mentira, protocolo MCP y limpieza del repositorio."""
+import http.server, json, os, pathlib, re, subprocess, sys, tempfile, threading
+from factorio_ia import config, mcp, modelo
+from factorio_ia.acciones import ACCIONES, MOLDE, SISTEMA, esquema
+from factorio_ia.herramientas import accion
+
+class Falso(http.server.BaseHTTPRequestHandler):
+    """Servidor compatible con OpenAI. 'manias' decide qué rechaza."""
+    manias, vistos = set(), []
+    def log_message(self, *a): pass
+    def _r(self, c, d): b = json.dumps(d).encode(); self.send_response(c); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self): self._r(200, {"default_generation_settings": {}}) if self.path == "/props" and "llama" in self.manias else self._r(404, {})
+    def do_POST(self):
+        d = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); Falso.vistos.append((self.path, self.headers.get("Authorization"), d)); f = (d.get("response_format") or {}).get("type"); m = self.manias
+        if self.path != "/v1/chat/completions": return self._r(404, {"error": "ruta"})
+        if "clave" in m and self.headers.get("Authorization") != "Bearer secreta": return self._r(401, {"error": "clave"})
+        if "sin_esquema" in m and f == "json_schema" or "sin_formato" in m and f: return self._r(400, {"error": "response_format no soportado"})
+        if "completion" in m and "max_tokens" in d: return self._r(400, {"error": "use max_completion_tokens"})
+        if "estricto" in m and set(d) - {"messages", "model", "max_tokens", "response_format", "temperature"}: return self._r(400, {"error": "campo desconocido"})
+        self._r(200, {"choices": [{"message": {"content": 'Claro: {"action":"wait","minutes":2}', "reasoning_content": None}}], "usage": {"completion_tokens": 9}})
+
+def _configura(**m):
+    f = pathlib.Path(tempfile.mkdtemp()) / "c.toml"; f.write_text("[modelo]\n" + "\n".join(f"{k} = {json.dumps(v)}" for k, v in m.items()), encoding="utf-8"); os.environ["FACTORIO_IA_CONFIG"] = str(f); config.lee.cache_clear()
+
+def pasa(mira):
+    antes = os.environ.get("FACTORIO_IA_CONFIG"); srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Falso); threading.Thread(target=srv.serve_forever, daemon=True).start(); url = f"http://127.0.0.1:{srv.server_port}/v1"
+    try:
+        # modelo a elegir
+        for nom, manias, extra in (("llama.cpp", {"llama"}, {}), ("API con clave", {"clave"}, {"clave": "secreta"}), ("API sin esquemas", {"sin_esquema", "estricto"}, {}), ("API sin ningún formato", {"sin_formato", "estricto"}, {}), ("API que pide max_completion_tokens", {"completion"}, {})):
+            Falso.manias = manias; Falso.vistos.clear(); _configura(url=url, nombre="modelo-x", **extra); m, u = modelo.Modelo().pregunta([{"role": "user", "content": "hola"}]); d = Falso.vistos[-1][2]
+            mira(f"modelo: {nom}", accion(m) == {"action": "wait", "minutes": 2} and d["model"] == "modelo-x" and u["completion_tokens"] == 9 and ("thinking_budget_tokens" in d) == ("llama" in manias), d)
+        os.environ["CLAVE_DE_PRUEBA"] = "secreta"; Falso.manias = {"clave"}; _configura(url=url, clave="env:CLAVE_DE_PRUEBA"); mira("modelo: clave en variable de entorno", bool(modelo.Modelo().pregunta([])[0]))
+        _configura(url=url, clave="mala")
+        try: modelo.Modelo().pregunta([]); mira("modelo: clave mala", False)
+        except config.Falta as e: mira("modelo: clave mala se explica", "clave" in str(e), e)
+        # configuración
+        _configura(url=url, color="azul")
+        try: config.lee(); mira("config: campo inventado", False)
+        except config.Falta as e: mira("config: campo inventado se explica", "color" in str(e), e)
+    finally:
+        srv.shutdown(); config.lee.cache_clear()
+        if antes: os.environ["FACTORIO_IA_CONFIG"] = antes
+        else: os.environ.pop("FACTORIO_IA_CONFIG")
+    # acciones: prompt, esquema y MCP salen de la misma lista
+    mira("acciones: todas en el prompt", all(f'"action":"{n}"' in SISTEMA for n in ACCIONES)); mira("acciones: todas en el esquema", len(MOLDE["json_schema"]["schema"]["anyOf"]) == len(ACCIONES))
+    # protocolo MCP, sin juego
+    class Finge:
+        def ejecuta(self, a):
+            if a["action"] == "look": raise ValueError("roto")
+            return "NOT DONE: x." if a["action"] == "power" else "bien " + a["action"]
+    s = mcp.Servidor(); s.J = Finge(); q = lambda m, **p: s.atiende({"jsonrpc": "2.0", "id": 1, "method": m, "params": p})
+    r = q("initialize", protocolVersion="2025-06-18")["result"]; mira("mcp: saludo", r["protocolVersion"] == "2025-06-18" and "tools" in r["capabilities"] and "prompts" in r["capabilities"], r); mira("mcp: versión desconocida", q("initialize", protocolVersion="1900-01-01")["result"]["protocolVersion"] == mcp.VERSIONES[0])
+    l = q("tools/list")["result"]["tools"]; mira("mcp: lista de herramientas", [x["name"] for x in l] == list(ACCIONES) and all(x["inputSchema"] == esquema(x["name"]) for x in l)); mira("mcp: aviso sin respuesta", s.atiende({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None)
+    mira("mcp: llamar", q("tools/call", name="status", arguments={})["result"] == {"content": [{"type": "text", "text": "bien status"}], "isError": False}); mira("mcp: lo no hecho es error", q("tools/call", name="power", arguments={"factory": "F1"})["result"]["isError"]); mira("mcp: falta un campo", "Missing: factory" in q("tools/call", name="power", arguments={})["result"]["content"][0]["text"])
+    mira("mcp: herramienta inventada", q("tools/call", name="volar")["result"]["isError"]); err, sys.stderr = sys.stderr, open(os.devnull, "w"); r = q("tools/call", name="look", arguments={"x": 0, "y": 0}); sys.stderr = err; mira("mcp: un fallo no lo tumba", "TOOL ERROR" in r["result"]["content"][0]["text"])
+    mira("mcp: prompt", q("prompts/list")["result"]["prompts"][0]["name"] == "jugar" and "second player" in q("prompts/get", name="jugar")["result"]["messages"][0]["content"]["text"]); mira("mcp: método inventado", q("x/y")["error"]["code"] == -32601)
+    # limpieza del repositorio
+    try: L = subprocess.run(["git", "ls-files"], cwd=config.RAIZ, capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
+    except (OSError, subprocess.CalledProcessError): L = []
+    if L:
+        malos = [f for f in L if f.endswith((".zip", ".gguf", ".log", ".exe", ".dat")) or f.split("/")[0] in ("datos", "resultados") or f == "config.toml"]; mira("repo: sin partidas, modelos ni archivos privados", not malos, malos)
+        pat = re.compile(r"[A-Z]:[/\\]+(?:Users|proyectos|ai|SteamLibrary)|AppData[/\\]|[\w.+-]+@(?:gmail|hotmail|outlook)\.|\bsk-[A-Za-z0-9]{12}|\bgh[pousr]_[A-Za-z0-9]{12}"); malos = [f for f in L if not f.endswith(".png") and f != "pruebas/sin_juego.py" and (config.RAIZ / f).exists() and pat.search((config.RAIZ / f).read_text(encoding="utf-8", errors="replace"))]; mira("repo: sin rutas personales ni claves", not malos, malos)
+    c = config.RAIZ / "mods/factorio-calc-ingame"; mira("licencia: la calculadora lleva LICENSE, NOTICE y cambios", "Apache License" in (c / "LICENSE").read_text(encoding="utf-8") and "Kirk McDonald" in (c / "NOTICE").read_text(encoding="utf-8") and (c / "CAMBIOS.md").exists() and all("Archivo modificado" in x.read_text(encoding="utf-8")[:200] for x in c.rglob("*.lua")))

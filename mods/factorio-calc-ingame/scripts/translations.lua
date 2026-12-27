@@ -1,3 +1,4 @@
+-- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
 local translations = {}
 
 local ACCENT_MAP = {

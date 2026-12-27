@@ -1,0 +1,111 @@
+# Compañero IA de Factorio
+
+Un modelo de IA juega contigo a Factorio como segundo jugador. Mira la base, decide qué hace falta y lo construye: fábricas, minas, centrales eléctricas y laboratorios, conectados con cintas, tubos y postes.
+
+**La IA decide qué hacer. El programa hace las cuentas y coloca las piezas.** No usa planos hechos. Cada fábrica se diseña en el momento, se prueba en un simulador y solo después se paga con tus materiales y se pone en el mapa.
+
+> Versión 0.1. **Nunca toca tu partida:** siempre trabaja sobre una copia.
+
+## Qué necesitas
+
+- **Factorio 2.1** instalado (Steam o la versión de la web). Probado con 2.1.28 en Windows 11.
+- **Python 3.11 o más nuevo.** No hay que instalar nada más.
+- **Un modelo de IA** con una API compatible con OpenAI: en tu equipo (llama.cpp, LM Studio, Ollama...) o en la nube.
+- Unos 2 GB de memoria libre para el juego y el simulador, aparte del modelo.
+
+## Empezar
+
+1. Descarga el repositorio y entra en su carpeta.
+2. Pon en marcha tu modelo.
+3. Escribe:
+
+```
+python ia.py jugar "nombre de tu partida"
+```
+
+La primera vez se crea `config.toml`. Si tu modelo no está en `http://127.0.0.1:8080/v1`, cambia la dirección ahí y repite el comando.
+
+¿Sin partida? Empieza una nueva, sin mods:
+
+```
+python ia.py jugar --nueva --sin-mods
+```
+
+Para comprobar la instalación sin usar ningún modelo, añade `--turnos 0`: prepara la copia y enseña lo que vería la IA.
+
+## Elegir el modelo
+
+En `config.toml`, sección `[modelo]`:
+
+| Campo | Qué es |
+|---|---|
+| `url` | Dirección de la API, por ejemplo `http://127.0.0.1:1234/v1` |
+| `nombre` | Nombre del modelo en ese servidor |
+| `clave` | Clave de la API. Mejor `"env:MI_VARIABLE"`, que la lee de una variable de entorno |
+
+**En la nube se gasta tu cuota.** Una partida de 40 turnos ronda los 50.000 o 100.000 tokens de respuesta, más lo que se envía en cada turno.
+
+Si usas llama.cpp, `python ia.py modelo` lo arranca y enseña en directo lo que piensa (rellena antes la sección `[local]`). Con `ritmo` puedes limitar los tokens por segundo para que el equipo haga menos ruido.
+
+## Comandos
+
+| Comando | Qué hace |
+|---|---|
+| `python ia.py jugar PARTIDA` | Copia la partida y deja jugar a la IA. `--turnos 40`, `--nueva`, `--sin-mods`, `--semilla 123` |
+| `python ia.py seguir` | Sigue donde lo dejó |
+| `python ia.py estado` | Enseña lo que ve la IA |
+| `python ia.py ver` | Abre Factorio para mirar la copia mientras juega |
+| `python ia.py mcp` | Servidor MCP |
+| `python ia.py probar` | Pasa todas las pruebas (unos 9 minutos). `--rapido`: solo las que no abren Factorio |
+| `python ia.py parar` | Cierra la copia y el simulador |
+
+La copia queda en `datos/partida/saves/actual.zip`. Si te gusta lo que ha hecho, cópiala tú a tu carpeta de partidas con otro nombre. Para abrirla tendrás que tener los mods `companero-ia` y `simulador-ia`, de la carpeta `mods`.
+
+## Usarlo desde otro programa (MCP)
+
+El servidor MCP da las mismas acciones y el mismo prompt a cualquier programa compatible (Claude Code, Claude Desktop, LM Studio...). Prepara antes una partida con `python ia.py jugar PARTIDA --turnos 0` y después:
+
+```
+python ia.py mcp --config
+```
+
+Copia lo que sale en la configuración de tu programa.
+
+## Logros
+
+**Con estos mods no se consiguen los logros normales de Steam.** Factorio los desactiva en cualquier partida con mods, y además este programa usa comandos de consola, que también los desactivan. Como todo ocurre en una copia, **tu partida original conserva los suyos**. Si sigues jugando en la copia, ahí ya no.
+
+## Qué falla o falta
+
+@@RESULTADO@@
+
+- **Solo suelo de Nauvis.** No construye en otros planetas ni en plataformas espaciales.
+- **Sin trenes, robots ni defensa.** No levanta torretas ni muros, y evita construir a menos de 40 casillas de un nido.
+- **Solo conecta desde cintas con un único material.** Si en tu base todo va mezclado, en cofres o en trenes, no lo verá.
+- **Una cinta por entrada.** No equilibra carriles ni amplía fábricas ya puestas: construye otra.
+- **No usa módulos, balizas ni calidad.**
+- **La mina coge una fila de la veta.** Para sacar más hay que pedir otra.
+- **Al trabajar a mano no camina.** Recoge y fabrica sin desplazarse, aunque sí gasta el tiempo y los materiales.
+- **Con mods que cambian mucho las recetas** puede no saber diseñar algunas fábricas. Lo dice y no gasta nada.
+- **macOS y Linux:** el código los contempla, pero no se han probado.
+
+## Cómo funciona
+
+```
+modelo de IA ──► ia.py ──► copia de tu partida (Factorio sin ventana + mod companero-ia)
+                   └─────► simulador          (Factorio sin ventana + mod simulador-ia)
+```
+
+- `factorio_ia/acciones.py`: la lista de acciones y el prompt.
+- `factorio_ia/jugador.py`: ejecuta cada acción y cuenta el resultado.
+- `factorio_ia/mundo.py`: cintas, tubos, postes, minas y centrales sobre el mapa real.
+- `factorio_ia/colocador.py`, `reparto.py`, `unir.py`: diseño de las fábricas.
+- `mods/factorio-calc-ingame`: calculadora dentro del juego. Es **opcional** y no hace falta para jugar.
+
+El juego está en pausa mientras la IA piensa.
+
+## Créditos y licencias
+
+- La calculadora de `mods/factorio-calc-ingame` es una obra derivada de [factorio-calculator](https://github.com/anthfgreco/factorio-calculator), de anthfgreco, que parte de la de [Kirk McDonald](https://github.com/KirkMcDonald/kirkmcdonald.github.io). Licencia Apache 2.0: ver `LICENSE`, `NOTICE` y `CAMBIOS.md` en esa carpeta.
+- El resto del código está escrito para este proyecto, con ayuda de Claude. Todavía no tiene licencia de uso público.
+- Factorio es de Wube Software. Este proyecto no tiene relación con ellos y no incluye archivos del juego.

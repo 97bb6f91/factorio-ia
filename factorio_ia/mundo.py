@@ -154,7 +154,14 @@ class Mundo:
            if c(-1) and c(1) then o[#o+1]={math.floor(b.position.x),math.floor(b.position.y),b.direction,n,b.name,math.abs(b.position.x-cx)+math.abs(b.position.y-cy)} end end end
          table.sort(o,function(p,q) return p[6]-(p[4]>=7 and 60 or 0)<q[6]-(q[4]>=7 and 60 or 0) end) local z={} for i=1,math.min(1500,#o) do z[i]=o[i] end rcon.print(helpers.table_to_json(z))''' % (item, *cerca, ",".join(f'"{x}"' for x in SALTO), "false"))
         t = t if isinstance(t, list) else []; C = [f["caja"] for f in self.F.values()]      # lo que llevan mis fábricas no es de la base
-        return [x for x in t if not any(c[0] <= x[0] <= c[2] and c[1] <= x[1] <= c[3] for c in C)][:400]
+        # ni lo que va por el tramo donde se juntan dos materiales, aunque ahora mismo solo pase uno
+        X = {tuple(c) for f in self.F.values() for e in f["entra"] if len(set(e["lados"].values())) > 1 for c in e.get("tramo") or ()}
+        return [x for x in t if (x[0], x[1]) not in X and not any(c[0] <= x[0] <= c[2] and c[1] <= x[1] <= c[3] for c in C)][:400]
+    def _pura(self, t, item):
+        """¿Va sola también en las casillas de las que viene? (Más adelante puede mezclarse: no afecta a la toma.)"""
+        return self.L('''local b=game.surfaces.nauvis.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,type="transport-belt"}[1] local ok=b~=nil
+         local function solo(e) for l=1,2 do local k=e.get_transport_line(l) if k.get_item_count("%s")<#k then return false end end return true end
+         for _,lado in pairs{"inputs"} do local c={b} for paso=1,40 do local n={} for _,e in pairs(c) do for _,v in pairs(e.belt_neighbours[lado]) do if v.type=="transport-belt" then n[#n+1]=v if not solo(v) then ok=false end end end end if not ok or #n==0 or #n>4 then break end c=n end if not ok then break end end rcon.print(ok and 1 or 0)''' % (t[0], t[1], item)) == "1"
 
     def _toma(self, M, t, nom):
         """Divisor en la cinta t (una toma). Devuelve (piezas, casilla de salida, dirección) o None si no hay sitio a los lados."""
@@ -177,6 +184,7 @@ class Mundo:
             p = origen[0] if origen else (t[0], t[1])
             if any(abs(p[0] - u[0]) + abs(p[1] - u[1]) < 25 for u in usados): continue
             if len(usados) >= 5: break
+            if t and not self._pura(t, item): continue
             M = self.mapa(self._caja(p, *[m[0] for m in metas])); M.lleno -= {tuple(c) for c in quita}; 
             for e in extra: M.pon(dict(e))
             for m, _ in metas:
@@ -232,7 +240,7 @@ class Mundo:
                 M2.lleno |= {(a, b - 1), (a, b + 1), (a, b - 2), (a, b + 2)}
                 try: M2.larga((a, b), E, (mx, y), E, e["tipo"], "mezcla")
                 except NoSeUne: continue
-                self.construye(M2.ents + bajo, quita, n); e["mezcla"] = [a, b]; break
+                self.construye(M2.ents + bajo, quita, n); e["mezcla"] = [a, b]; e["tramo"] = [[math.floor(z["x"]), math.floor(z["y"])] for z in M2.ents]; break
             else: raise NoSePuede(f"no room in front of the input at {x},{y}")
         self.guarda()
 
