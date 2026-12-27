@@ -26,10 +26,11 @@ DENTRO = '''local n={} for k,v in pairs(defines.entity_status) do n[v]=k end loc
 d_ = lambda x: x if isinstance(x, dict) else {}
 l_ = lambda x: x if isinstance(x, list) else []
 
+PRUEBA = 15          # minutos de juego que una obra tiene que seguir funcionando antes de darla por buena
 class Partida:
     def __init__(self):
         p = config.puerto("partida_rcon"); self.C = Consulta(p); self.T = Terreno(p); self.W = Mundo(self.C, self.T); nuevo = self.W.mod("empieza").get("nuevo")
-        self.H = Herramientas(self.C); self.vel = config.lee()["partida"]["velocidad"]; self.avisado = False; self.pausa()
+        self.H = Herramientas(self.C); self.vel = config.lee()["partida"]["velocidad"]; self.avisado = False; self.obra = None; self.pausa()
         if nuevo: self.corre(.05)          # el mapa explorado no aparece hasta que pasa algún instante
     def pausa(self): self.W.L("game.tick_paused=true rcon.print(1)")
 
@@ -104,12 +105,23 @@ class Partida:
         else: return f"NOT PLACED: {ult}"
         return f"PLACED on the map as {n} at ({x},{y}), paid from the stock." + self.W.espera(n)
 
+    def comprueba(self):
+        """Fallos que siguen ahí cuando la última obra lleva PRUEBA minutos en marcha: con lo que quedaba en una cinta cualquiera arranca. Devuelve (fallos, minutos esperados)."""
+        if not self.W.F: return {}, 0
+        m = max(0, PRUEBA - (int(self.W.L("rcon.print(game.tick)")) - self.obra) / 3600) if self.obra is not None else 0
+        if m: self.corre(m)
+        D = self.dentro(); mal = self.fallos(D)
+        if any("stopped now" in t for t in mal.values()):          # parada un momento o parada del todo: se mira si en 3 minutos hace algo más
+            hecho = lambda D, n: (D[n].get(self.C.receta(self.W.F[n]["item"]) or self.W.F[n]["item"]) or D[n].get(self.W.F[n]["item"]) or {}).get("hecho", 0)
+            self.corre(3); m += 3; D2 = self.dentro(); mal = {n: t for n, t in self.fallos(D2).items() if not ("stopped now" in t and hecho(D2, n) > hecho(D, n))}
+        return mal, m
     def ejecuta(self, a):
         """Hace una acción y devuelve el texto para la IA. Un fallo del programa se cuenta como tal, sin tirar la partida."""
         n0 = len(self.W.nuevas)
         try: t = self._hace(a)
         except NoSePuede as e: t = f"NOT DONE: {e}."
         t += self._cobra_tiempo()
+        if a.get("action") in ("build", "connect", "power", "labs", "mine", "power_plant", "dismantle") and not t.startswith("NOT"): self.obra = int(self.W.L("rcon.print(game.tick)"))
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
         return t
     def _hace(self, a):
@@ -142,8 +154,10 @@ class Partida:
         if k == "research":
             r = W.L('''local f=game.forces.player local o={} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table([==[%s]==])) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then o[#o+1]=n..": it is not researched with science, it is unlocked by doing something" elseif not f.add_research(n) then o[#o+1]=n..": refused, its prerequisites are missing or the queue is full" else o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % json.dumps(a["names"])); return "Research: " + r
         if k == "answer":
-            mal = self.fallos()
-            if mal and not self.avisado: self.avisado = True; return "REPORT NOT SENT YET. Some of your constructions do not work: " + "; ".join(f"{n}: {t}" for n, t in mal.items()) + ". Fix them, dismantle them, or send answer again saying clearly which ones do not work."
+            mal, m = self.comprueba()
+            if mal and not self.avisado: self.avisado = True; return "REPORT NOT SENT YET." + (f" The game ran {m:.0f} more minutes to check that your constructions keep working." if m else "") + " Some of them do not work: " + "; ".join(f"{n}: {t}" for n, t in mal.items()) + ". If an input ran out, the belt it was taken from held only leftovers or does not get enough. Fix them, dismantle them, or send answer again saying clearly which ones do not work."
+            # lo comprobado va siempre con el informe, diga lo que diga la IA
+            if W.F: a["text"] += f"\n\n[Comprobado por el programa tras {PRUEBA} minutos de juego: " + ("no funcionan " + "; ".join(f"{n}: {t}" for n, t in mal.items()) if mal else "todas las construcciones funcionan") + ".]"
             return ""
         t, r = self.H.ejecuta(a)
         if k == "requirements" and "From the final product down" in t:

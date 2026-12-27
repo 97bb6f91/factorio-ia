@@ -20,7 +20,7 @@ class Servidor:
         falta = [k for k in ACCIONES[n][0] if k not in a and k != "available"]
         if falta: return f"Missing: {', '.join(falta)}", True
         try:
-            t = self.partida().ejecuta({"action": n, **a}); return t or "Report accepted.", t.startswith(("NOT DONE", "NOT BUILT", "TOOL ERROR"))
+            d = {"action": n, **a}; t = self.partida().ejecuta(d); return t or "Report accepted." + str(d.get("text", ""))[len(str(a.get("text", ""))):], t.startswith(("NOT DONE", "NOT BUILT", "TOOL ERROR"))
         except config.Falta as e: return str(e), True
         except Exception as e: traceback.print_exc(file=sys.stderr); self.J = None; return f"TOOL ERROR (the program failed, not you): {type(e).__name__}: {str(e)[:400]}", True
     def atiende(self, m):

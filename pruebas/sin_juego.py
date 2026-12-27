@@ -54,6 +54,15 @@ def pasa(mira):
     mira("mcp: llamar", q("tools/call", name="status", arguments={})["result"] == {"content": [{"type": "text", "text": "bien status"}], "isError": False}); mira("mcp: lo no hecho es error", q("tools/call", name="power", arguments={"factory": "F1"})["result"]["isError"]); mira("mcp: falta un campo", "Missing: factory" in q("tools/call", name="power", arguments={})["result"]["content"][0]["text"])
     mira("mcp: herramienta inventada", q("tools/call", name="volar")["result"]["isError"]); err, sys.stderr = sys.stderr, open(os.devnull, "w"); r = q("tools/call", name="look", arguments={"x": 0, "y": 0}); sys.stderr = err; mira("mcp: un fallo no lo tumba", "TOOL ERROR" in r["result"]["content"][0]["text"])
     mira("mcp: prompt", q("prompts/list")["result"]["prompts"][0]["name"] == "jugar" and "second player" in q("prompts/get", name="jugar")["result"]["messages"][0]["content"]["text"]); mira("mcp: método inventado", q("x/y")["error"]["code"] == -32601)
+    # el informe final: una fábrica que arranca con restos y luego se para no puede pasar por buena
+    from types import SimpleNamespace as N
+    from factorio_ia.jugador import Partida
+    def finge(ritmo):
+        J = Partida.__new__(Partida); J.reloj = 1000.0; J.obra = 1000; J.avisado = False; J.C = N(receta=lambda i: i); J.W = N(F={"F1": {"clase": "factory", "item": "x", "conectado": ["power"]}}, entradas=lambda f: [], L=lambda s: str(int(J.reloj)))
+        J.corre = lambda m: setattr(J, "reloj", J.reloj + m * 3600) or m; J.dentro = lambda: {"F1": {"x": {"w": 0 if ritmo != "bien" else 1, "llena": 0, "otros": {"parada": 1}, "falta": {"y": 1}, "hecho": 5 + (J.reloj / 3600 if ritmo == "lenta" else 0)}}}; return J
+    J = finge("parada"); a = {"action": "answer", "text": "Todo va bien."}; r = J._hace(a); mira("informe: espera y rechaza lo que se para", "NOT SENT" in r and "F1" in r and J.reloj >= 1000 + 15 * 3600, r)
+    r = J._hace(a); mira("informe: si insiste, el programa añade la verdad", r == "" and "no funcionan F1" in a["text"], a)
+    for q, t_ in (("lenta", "una máquina que va a ratos sí funciona"), ("bien", "lo que funciona pasa")): J = finge(q); a = {"action": "answer", "text": "Hecho."}; r = J._hace(a); mira("informe: " + t_, r == "" and "todas las construcciones funcionan" in a["text"], (r, a))
     # limpieza del repositorio
     try: L = subprocess.run(["git", "ls-files"], cwd=config.RAIZ, capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     except (OSError, subprocess.CalledProcessError): L = []
