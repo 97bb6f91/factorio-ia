@@ -169,7 +169,7 @@ class Partida:
         l.append("Machines by recipe at this very moment, base and your factories together (working/total). Idle with enough made is good: they start again by themselves when somebody takes more: " + ("; ".join(f"{k} {v['w']}/{v['n']}" + (f" ({v['falta']} lack {', '.join(d_(v.get('pide'))) or 'input'})" if v["falta"] else "") + (f" ({v['llena']} idle, enough made)" if v["llena"] else "") for k, v in sorted(d_(d["maq"]).items(), key=lambda q: -q[1]["n"])) or "none"))
         muda = f" Another {d['muda']:.1f} MW is built but gives nothing: its engines get no steam or are not connected." if d.get("muda") else ""
         l.append(f"Power: {d.get('mw', 0):.1f} MW used of {d['cap']:.1f} MW capacity{f' of steam, and solar panels that give {d["sol"]:.1f} MW at midday and nothing at night' if d.get('sol') else ''}.{muda} Drills on ore: {', '.join(f'{k} {v[0]}' for k, v in d_(d['menas']).items()) or 'none'}; {d['secos']} drills with nothing left to mine.")
-        M = sorted(d_(self.W.mod("materiales")).items(), key=lambda q: -q[1]); l.append(("Stock (chests, inventories, and finished items piling up inside machines): " if len(M) <= 40 else f"Stock (chests, inventories, and finished items piling up inside machines), the 40 largest of {len(M)} kinds: ") + (", ".join(f"{a} {b}" for a, b in M[:40]) or "empty"))
+        M = sorted(d_(self.W.mod("materiales")).items(), key=lambda q: -q[1]); l.append(("Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts): " if len(M) <= 40 else f"Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts), the 40 largest of {len(M)} kinds: ") + (", ".join(f"{a} {b}" for a, b in M[:40]) or "empty"))
         if not d["cap"] and not muda and not d.get("sol"):                           # sin electricidad no hay investigación: la lista entera, para no ir a por cada cosa por separado
             c = {"offshore-pump": 1, "boiler": 1, "steam-engine": 2, "burner-inserter": 1, "pipe": 4, "small-electric-pole": 12, "automation-science-pack": 10, "stone-furnace": 1, **({} if tot else {"lab": 1, "transport-belt": 40, "inserter": 1})}
             f = {i: -(-n * 5 // 4) for i, n in self.W.cuentas(c, fundir=True, forzar=False, todo=True)[3].items() if n > 0}; f["coal"] = f.get("coal", 0) + 50
@@ -192,7 +192,7 @@ class Partida:
             if f["clase"] == "radar": l[-1] += self.W.explora(n)
             if f["clase"] == "train": l.append(f"  Now: {self.W.revisa_tren(n)[0]}.")
             suelta = f["clase"] in ("factory", "mine", "train") and not f.get("destino") and "labs" not in c
-            hechos = sum(v["hecho"] for k, v in D[n].items() if k == (self.C.receta(f["item"]) or f["item"])); va = "  It works, but nothing uses its output yet: connect it to something, or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
+            hechos = sum(v["hecho"] for k, v in D[n].items() if k == (self.C.receta(f["item"]) or f["item"])); va = "  It works, but nothing uses its output yet: connect it to something (or to stock, for a chest), or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
             if n in mal: l.append(f"  PROBLEM: {mal[n]}.")
             elif quieta:
                 l.append(va)
@@ -243,7 +243,7 @@ class Partida:
         if largo() and len(vetas) > 6: cambia("Free ore patches known", "Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas[:6]) + f"; and {len(vetas) - 6} more. mine uses the nearest one with room.")
         if largo() and len(otras) > 4: cambia("Other free resources known", "Other free resources known within 450 tiles (mine only places electric drills on dry ores; no tool places pumpjacks or fluid mining, so the player has to set these up): " + "; ".join(otras[:4]) + f"; and {len(otras) - 4} more.")
         if largo() and len(l_(d["flujo"])) > 15: cambia("Production ", f"Production (made / used per minute, last 10 min), top 15 of {len(l_(d['flujo']))}: " + "; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:15]))
-        if largo() and len(M) > 15: cambia("Stock", f"Stock (chests, inventories, and finished items piling up inside machines), the 15 largest of {len(M)} kinds: " + ", ".join(f"{a} {b}" for a, b in M[:15]))
+        if largo() and len(M) > 15: cambia("Stock", f"Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts), the 15 largest of {len(M)} kinds: " + ", ".join(f"{a} {b}" for a, b in M[:15]))
         if largo() and d_(d["tec"]):
             for k, v in d_(d["tec"]).items():
                 if len(v) > 4: cambia(f"- {k}: ", f"- {k}: {', '.join(v[:4])} and {len(v) - 4} more")
@@ -332,7 +332,7 @@ class Partida:
         if k == "power_plant": return self._g(W.central(a["mw"]))
         if k == "labs": return self._g(W.laboratorios(a["count"], self.corre))
         if k == "connect":
-            it = self.item(a["item"]); to = a["to"].strip(); lab = to.lower().startswith("lab"); d = self.W.J(ESTADO) if lab else {}; t = self._linea(it, "labs" if lab else self.fab(to)); v, w, tot = self.ritmo(d)
+            it = self.item(a["item"]); to = a["to"].strip(); low = to.lower(); lab = low.startswith("lab"); stk = low in ("stock", "chest", "chests"); d = self.W.J(ESTADO) if lab else {}; t = self._linea(it, "labs" if lab else "stock" if stk else self.fab(to)); v, w, tot = self.ritmo(d)
             if lab and tot and w == tot == d_(d.get("packs")).get(it.replace("-science-pack", ""), 0): t += f" All {tot} labs were already working and had this science, so more of it does not make research faster by itself: it lasts longer, or lets you feed more labs."
             return t
         if k == "gather":

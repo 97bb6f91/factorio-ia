@@ -33,14 +33,44 @@ local function lugares(s, f)
   end
   return l
 end
+local reg_txt, reg_cache
+local function sueltas(s, f)
+  if storage.registro ~= reg_txt then reg_txt = storage.registro; reg_cache = reg_txt and helpers.json_to_table(reg_txt) or {} end
+  local l, vis = {}, {}
+  for _, g in pairs(reg_cache or {}) do
+    local labs = false
+    for _, c in pairs(g.conectado or {}) do if c == "labs" then labs = true end end
+    if g.item and g.sale and g.sale.c and g.sale.tipo ~= "pipe" and (not g.destino or g.destino == "stock") and not labs then
+      local b = s.find_entities_filtered{ position = { g.sale.c[1] + .5, g.sale.c[2] + .5 }, radius = .3, force = f, type = { "transport-belt", "underground-belt", "splitter" } }[1]
+      if b and not vis[b.unit_number] then
+        vis[b.unit_number] = true
+        local cola, i = { b }, 1
+        while cola[i] and i < 400 do
+          local e = cola[i]; i = i + 1
+          for k = 1, e.get_max_transport_line_index() do l[#l + 1] = { e.get_transport_line(k), g.item } end
+          for _, q in pairs(e.belt_neighbours.inputs) do if not vis[q.unit_number] then vis[q.unit_number] = true; cola[#cola + 1] = q end end
+          if e.type == "underground-belt" and e.belt_to_ground_type == "output" and e.underground_belt_neighbour and not vis[e.underground_belt_neighbour.unit_number] then
+            vis[e.underground_belt_neighbour.unit_number] = true; cola[#cola + 1] = e.underground_belt_neighbour
+          end
+        end
+      end
+    end
+  end
+  return l
+end
 local function materiales(s, f)
   local o = {}
   for _, v in pairs(lugares(s, f)) do for _, i in pairs(v.get_contents()) do if i.quality == "normal" then o[i.name] = (o[i.name] or 0) + i.count end end end
+  for _, t in pairs(sueltas(s, f)) do for _, i in pairs(t[1].get_contents()) do if i.name == t[2] and i.quality == "normal" then o[i.name] = (o[i.name] or 0) + i.count end end end
   return o
 end
 local function cobra(s, f, q)
   local l = lugares(s, f)
   for i in pairs(q) do for _, v in pairs(l) do if q[i] <= 0 then break end q[i] = q[i] - v.remove{ name = i, count = q[i] } end end
+  local hay = false; for _, n in pairs(q) do if n > 0 then hay = true break end end
+  if hay then
+    for _, t in pairs(sueltas(s, f)) do local i = t[2]; if q[i] and q[i] > 0 then q[i] = q[i] - t[1].remove_item{ name = i, count = q[i], quality = "normal" } end end
+  end
   local falta; for i, n in pairs(q) do if n > 0 then falta = falta or {}; falta[i] = n end end
   return { ok = not falta, falta = falta }
 end

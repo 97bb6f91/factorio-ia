@@ -377,13 +377,44 @@ class Mundo(Planoteca, Trenes):
             g = self.construye(M2.ents + bajo, quita, n); e["mezcla"] = [a, b]; e["tramo"] = [[math.floor(z["x"]), math.floor(z["y"])] for z in M2.ents]; return g
         raise NoSePuede(f"no room in front of the input at {x},{y}")
 
+    def _c_stock(self, n): return [(math.floor(p[1]), math.floor(p[2])) for p in self.F[n].get("stock", ())] if n else []
+    def _quita_stock(self, n):
+        """Quita el brazo y cofre de almacén de una salida libre, devolviendo todo a la bolsa."""
+        f = self.F[n]; q = f.pop("stock", None)
+        if not q: return
+        self.mod("desmonta", piezas=q); s = {tuple(p[:3]) for p in q}; f["piezas"] = [p for p in f["piezas"] if tuple(p[:3]) not in s]
+        if f.get("destino") == "stock": f.pop("destino")
+    def _stock(self, item):
+        """Pone un brazo y un cofre al final de una salida libre para guardar ese material en el almacén."""
+        if item in self.C.d["fluidos"]: raise NoSePuede(f"{item} is a fluid and cannot be stored in a chest")
+        C = [k for k, f in self.F.items() if f["item"] == item and f["sale"] and f["sale"]["tipo"] in SALTO]
+        n = next((k for k in C if not self.F[k].get("destino") and "labs" not in self.F[k]["conectado"]), None)
+        if not n:
+            if (ya := [k for k in C if self.F[k].get("destino") == "stock"]): raise NoSePuede(f"{ya[0]} already puts {item} into a stock chest")
+            raise NoSePuede(f"no factory or mine of yours with a free output belt makes {item}")
+        f = self.F[n]; sx, sy = f["sale"]["c"]; T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; R = self.C.d["recetas"]
+        cofre = next((c for c in ("steel-chest", "iron-chest", "wooden-chest") if T.get(c, 0) >= 1), "iron-chest" if R.get("iron-chest", {}).get("ok") else "wooden-chest")
+        brazo = "fast-inserter" if f.get("por_min", 0) > 45 and (T.get("fast-inserter", 0) >= 1 or R.get("fast-inserter", {}).get("ok") and not self.cuentas({"fast-inserter": 1}, fundir=True, forzar=False)[3]) else "inserter"
+        self.usa_sale = (sx, sy)
+        try: M = self.mapa((sx - 4, sy - 4, sx + 5, sy + 5))
+        finally: self.usa_sale = None
+        sitio = next(((a, b, d) for a, b, d in (((sx + 1, sy), (sx + 2, sy), O), ((sx, sy - 1), (sx, sy - 2), S), ((sx, sy + 1), (sx, sy + 2), N)) if a not in (M.fijo if a == (sx + 1, sy) else M.lleno) and b not in M.lleno), None)
+        if not sitio: raise NoSePuede(f"no room for an inserter and a chest at the end of {n}'s belt ({sx},{sy})")
+        a, b, d = sitio; ents = [{"name": brazo, "x": a[0] + .5, "y": a[1] + .5, "dir": d}, {"name": cofre, "x": b[0] + .5, "y": b[1] + .5, "dir": 0, "tope": 11}]
+        g = Counter(self.construye(ents, de=n)); f["destino"] = "stock"; f["stock"] = self._lista(ents); self.guarda(); self.instante(); luz = ""
+        if "power" in f["conectado"] and self.sin_poste(n):
+            try: g.update(self.luz(n)[1])
+            except NoSePuede as e: luz = f" WARNING: its new inserter has no electricity: {e}."
+        return f"CONNECTED: {n} now puts {item} into a {cofre} (up to 10 stacks) for stock.{luz}" + self.espera(n), dict(g)
     def conecta(self, item, a):
-        """Conecta un material o producto con una fábrica (F1...) o con los laboratorios ('labs')."""
+        """Conecta un material o producto con una fábrica (F1...), con los laboratorios ('labs') o con el almacén ('stock')."""
+        if a == "stock": return self._stock(item)
         C = [k for k, f in self.F.items() if f["item"] == item and f["sale"] and k != a]
         if a in self.F: z = self.F[a]["caja"]; C.sort(key=lambda k: abs(self.F[k]["sale"]["c"][0] - (z[0] + z[2]) / 2) + abs(self.F[k]["sale"]["c"][1] - (z[1] + z[3]) / 2))      # la más cercana, no la más antigua
-        n = next((k for k in C if not self.F[k].get("destino") and "labs" not in self.F[k]["conectado"]), C[0] if C else None); libre = n and not self.F[n].get("destino") and "labs" not in self.F[n]["conectado"]
+        n = next((k for k in C if not self.F[k].get("destino") and "labs" not in self.F[k]["conectado"]), next((k for k in C if self.F[k].get("destino") == "stock" and self.F[k].get("stock")), C[0] if C else None))
+        libre = bool(n and (not self.F[n].get("destino") or self.F[n].get("destino") == "stock" and self.F[n].get("stock")) and "labs" not in self.F[n]["conectado"])
         if a == "labs": return self._labs(item, n)
-        if a not in self.F: raise NoSePuede(f"unknown destination {a}; use labs or one of {', '.join(self.F)}")
+        if a not in self.F: raise NoSePuede(f"unknown destination {a}; use labs, stock, or one of {', '.join(self.F)}")
         f = self.F[a]
         if f["clase"] == "labs": return self._labs(item, n if libre else None, a)
         if item in f["conectado"]:
@@ -413,10 +444,11 @@ class Mundo(Planoteca, Trenes):
                     ult = str(e)
             raise NoSePuede(f"{a} still has its old {item} line, which starts at {cabos[0][0][0]},{cabos[0][0][1]} and has nothing behind it, and it cannot be extended: {ult}")
         self.usa_plano = a if bocas else None
-        try: ents, p = self.lleva(item, metas, ((self.F[n]["sale"]["c"][0], self.F[n]["sale"]["c"][1]), E) if libre else None, self.F[n]["sale"]["tipo"] if libre else "transport-belt", pide=pide)
+        try: ents, p = self.lleva(item, metas, ((self.F[n]["sale"]["c"][0], self.F[n]["sale"]["c"][1]), E) if libre else None, self.F[n]["sale"]["tipo"] if libre else "transport-belt", quita=self._c_stock(n) if libre else (), pide=pide)
         finally: self.usa_plano = None
         for b in bocas: b["items"] = [item]
         flujo = "" if libre else self._flujo(p, item, a, pide)
+        if libre and self.F[n].get("stock"): self.paga(self._cuesta(ents)); self._quita_stock(n)
         g = dict(Counter(self.construye(ents, de=a)) + previo)
         if libre: self.F[n]["destino"] = a
         else:
@@ -445,7 +477,9 @@ class Mundo(Planoteca, Trenes):
             dx, dy = PASO[d]; C += [((x - ex, y - ey), k) for k, (ex, ey) in PASO.items() if (ex, ey) != (-dx, -dy)]      # por detrás o por los lados
         return (L, C) if C else ([], [])
     def _alarga(self, item, a, n, cabo, vieja, pide):
-        s = self.F[n]["sale"] if n else None; f = self.F[a]; ents, p = self.lleva(item, [cabo], (tuple(s["c"]), E) if n else None, s["tipo"] if n else "transport-belt", pide=pide); flujo = "" if n else self._flujo(p, item, a, pide); g = self.construye(ents, de=a)
+        s = self.F[n]["sale"] if n else None; f = self.F[a]; ents, p = self.lleva(item, [cabo], (tuple(s["c"]), E) if n else None, s["tipo"] if n else "transport-belt", quita=self._c_stock(n) if n else (), pide=pide); flujo = "" if n else self._flujo(p, item, a, pide)
+        if n and self.F[n].get("stock"): self.paga(self._cuesta(ents)); self._quita_stock(n)
+        g = self.construye(ents, de=a)
         if n: self.F[n]["destino"] = a
         else:
             for k in self._duenos(p, item):
@@ -523,7 +557,10 @@ class Mundo(Planoteca, Trenes):
             if any(abs(c[0] - u[0]) + abs(c[1] - u[1]) < 8 for u in usados): continue
             if len(usados) == 6: break
             usados.append(c)
-            try: ents, _ = self.lleva(item, [(c, dm)], None if tomas else (tuple(o), E), s["tipo"], tomas=tomas and sorted(tomas, key=lambda q: abs(c[0] - q[0]) + abs(c[1] - q[1]))); g = self.construye(ents, de=n)
+            try:
+                ents, _ = self.lleva(item, [(c, dm)], None if tomas else (tuple(o), E), s["tipo"], quita=() if tomas else self._c_stock(n), tomas=tomas and sorted(tomas, key=lambda q: abs(c[0] - q[0]) + abs(c[1] - q[1])))
+                if not tomas and self.F[n].get("stock"): self.paga(self._cuesta(ents)); self._quita_stock(n)
+                g = self.construye(ents, de=n)
             except NoSePuede as e:
                 if "not enough materials" in str(e): raise NoSePuede(f"{n} can join the line of {a} with {len(ents)} pieces, but there are {e}")      # hay camino: lo que falta es material, y otro sitio más lejos costaría más
                 ult = str(e); continue
@@ -602,7 +639,7 @@ class Mundo(Planoteca, Trenes):
         if not t["acepta"]: raise NoSePuede(f"the labs do not take {item}")
         if not n and not bloque: raise NoSePuede(f"no factory of yours delivers {item}; build one first")
         f = self.F[n or bloque]
-        otra = bool(n and ("labs" in f["conectado"] or f.get("destino")))      # la salida ya tiene dueño: otra línea, sacada de la cinta que ya lleva esa ciencia, a los laboratorios que aún no la tienen
+        otra = bool(n and ("labs" in f["conectado"] or f.get("destino") and not (f.get("destino") == "stock" and f.get("stock"))))      # la salida ya tiene dueño: otra línea, sacada de la cinta que ya lleva esa ciencia, a los laboratorios que aún no la tienen
         if bloque and item in self.F[bloque]["conectado"]: raise NoSePuede(f"{item} is already connected to {bloque}" + self._llegan(item, bloque))
         s0 = f["sale"]; nada = f"every belt that feeds the labs lacking {item} has both lanes busy with other sciences. Use labs with how many more you want: they will be placed next to labs that have it or as a separate block with its own belts" if otra else "every belt that feeds the labs has both lanes busy with other sciences. Use labs with how many more you want: as this science has no room, they will be a separate block with its own belts, and it will be connected to them with the others"
         if not t["g"]: nada = "no belt feeds the labs; put the packs in by hand with feed, or build labs with the labs action"
@@ -628,9 +665,10 @@ class Mundo(Planoteca, Trenes):
                     if forma != "straight" or rectas.get((x - dx, y - dy)) != d or c in M.fijo: continue
                     dm = next(k for k, v in PASO.items() if v == (-lx, -ly))
                     self.usa = c
-                    try: ents, _ = self.lleva(item, [(c, dm)], (tuple(s0["c"]), E) if n and not otra else None, s0["tipo"] if n and not otra else "transport-belt")
+                    try: ents, _ = self.lleva(item, [(c, dm)], (tuple(s0["c"]), E) if n and not otra else None, s0["tipo"] if n and not otra else "transport-belt", quita=self._c_stock(n) if n and not otra else ())
                     except NoSePuede as e: nada = str(e); break
                     finally: self.usa = None
+                    if n and not otra and f.get("stock"): self.paga(self._cuesta(ents)); self._quita_stock(n)
                     gasto = self.construye(ents, de=n or bloque)
                     if n and "labs" not in f["conectado"]: f["conectado"].append("labs")
                     if bloque:
@@ -787,7 +825,7 @@ class Mundo(Planoteca, Trenes):
         return {i for i, n in t.items() if n >= 6} if isinstance(t, dict) else set()
     def traible(self, item):
         """¿Encontraría 'connect' de dónde sacarlo? Que una cinta lo lleve no basta: hace falta sitio para el divisor. "flows": le sigue entrando; "leftovers": solo hay restos o un cofre; "": no."""
-        if item in self.C.d["fluidos"] or any(f["item"] == item and f["sale"] and not f.get("destino") and "labs" not in f["conectado"] for f in self.F.values()): return "flows"
+        if item in self.C.d["fluidos"] or any(f["item"] == item and f["sale"] and (not f.get("destino") or f.get("destino") == "stock" and f.get("stock")) and "labs" not in f["conectado"] for f in self.F.values()): return "flows"
         if not self.hay_divisor(): return "splitter" if any(f["item"] == item and f["sale"] for f in self.F.values()) or self.tomas(item, self.centro()) else ""
         if any(f["item"] == item and f["sale"] for f in self.F.values()): return "flows"
         M = {}; restos = []
@@ -803,9 +841,16 @@ class Mundo(Planoteca, Trenes):
                 if len(restos) == 8: break
         return "leftovers" if restos else ""
     def _esperar(self, falta):
-        """Lo que falta y ya hace una fábrica propia: también vale esperar, porque lo que se acumula en sus máquinas cuenta."""
-        H = [(i, n) for i in falta for n, f in self.F.items() if f["item"] == i and f["clase"] == "factory" and {"power", *self.entradas(f)} <= set(f["conectado"])][:2]
-        return "".join(f". {n} makes {i}: waiting also works, because what piles up inside its machines counts as stock" for i, n in H)
+        """Lo que falta y ya hace una fábrica propia: también vale esperar, salvo si su salida sin conectar ya está llena."""
+        t = []
+        for i in falta:
+            F = [n for n, f in self.F.items() if f["item"] == i and f["clase"] == "factory" and {"power", *self.entradas(f)} <= set(f["conectado"])]
+            if not F: continue
+            llenas = [n for n in F if not self.F[n].get("destino") and "labs" not in self.F[n]["conectado"] and self._ociosa(n)]
+            libres = [n for n in F if n not in llenas and not (self.F[n].get("destino") == "stock" and self._ociosa(n))]
+            if libres: q = libres[:3]; pl = len(q) > 1; t.append(f". {', '.join(q)} {'make' if pl else 'makes'} {i}: waiting also works, because what piles up in {'their' if pl else 'its'} machines, chests and unconnected belts counts as stock")
+            elif llenas: q = llenas[:3]; pl = len(q) > 1; t.append(f". {', '.join(q)} {'make' if pl else 'makes'} {i}, but {'their unconnected output belts are' if pl else 'its unconnected output belt is'} full, so waiting will not add more: connect {i} to stock to store it in a chest")
+        return "".join(t)
     def hay_divisor(self):
         """Sacar algo de una cinta que ya va a otro sitio pide un divisor: al principio de la partida no lo hay."""
         T = self.mod("materiales"); return any(self.C.d["recetas"].get(s, {}).get("ok") or (T if isinstance(T, dict) else {}).get(s) for s in ("splitter", "fast-splitter", "express-splitter"))
@@ -815,7 +860,7 @@ class Mundo(Planoteca, Trenes):
         """Dónde está lo más cercano de cada cosa: la salida libre de una fábrica nuestra o una cinta de la base."""
         c = self.centro(); r = []
         for i in items:
-            f = next((f for f in self.F.values() if f["item"] == i and f["sale"] and not f.get("destino")), None)
+            f = next((f for f in self.F.values() if f["item"] == i and f["sale"] and (not f.get("destino") or f.get("destino") == "stock")), None)
             if f: r.append(tuple(f["sale"]["c"])); continue
             if i in self.C.d["fluidos"]: continue
             t = self.tomas(i, c)
