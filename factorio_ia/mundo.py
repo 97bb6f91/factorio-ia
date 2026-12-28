@@ -811,10 +811,13 @@ class Mundo(Trenes):
         t = self.nueva(clase="defence", item="firearm-magazine", por_min=k, conectado=["power"], destino=n, caja=caja, piezas=self._lista(E))
         return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("where enemies attacked it in the last 20 minutes" if A else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + ", with 10 magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
     def torretas(self, n): c = self.F[n]["caja"]; return self.mod("torretas", area=[c[:2], c[2:]])
+    agotados = {}
     def caidos(self):
         """Lo que han destruido los enemigos y sigue faltando: {construcción o None: piezas}."""
-        L = self.mod("caidos")["l"] or []; de = {(q[1], q[2]): n for n, f in self.F.items() for q in f["piezas"]}; r = {}
+        m = self.mod("caidos"); L = m["l"] or []; de = {(q[1], q[2]): n for n, f in self.F.items() for q in f["piezas"]}; r = {}
         for q in L if isinstance(L, list) else []: r.setdefault(de.get((q["x"], q["y"])), []).append(q)
+        self.agotados = {}      # lo que no vale la pena reponer: ya no queda mineral debajo
+        for q in (m.get("inutiles") or []) if isinstance(m.get("inutiles"), list) else []: self.agotados.setdefault(de.get((q["x"], q["y"])), []).append(q)
         return r
     def repara(self):
         """Vuelve a poner lo destruido, construcción por construcción: lo que se pueda pagar."""
@@ -823,7 +826,7 @@ class Mundo(Trenes):
         bien, mal, gasto = [], [], Counter()
         for n, L in sorted(C.items(), key=lambda q: (q[0] is None, len(q[1]))):
             q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
-            try: gasto.update(self.construye([{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo")} for e in L])); bien.append(q)
+            try: gasto.update(self.construye([{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")} for e in L])); bien.append(q)
             except NoSePuede as e: mal.append(f"{q}: {e}")
         if not bien: raise NoSePuede("; ".join(mal))
         return "REPAIRED: " + "; ".join(bien) + "." + (" Still missing: " + "; ".join(mal) + "." if mal else ""), gasto

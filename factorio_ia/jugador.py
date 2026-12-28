@@ -53,7 +53,7 @@ class Partida:
         for n, f in self.W.F.items():
             D = dentro[n]; fal = [i for i in self.W.entradas(f) if i not in f["conectado"]]
             if n in rotas: r[n] = f"enemies destroyed {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in rotas[n]).most_common())} of it: repair puts them back"; continue
-            if f["clase"] in ("factory", "mine", "power", "labs") and not D: r[n] = "it has no machines left"; continue
+            if f["clase"] in ("factory", "mine", "power", "labs") and not D: r[n] = "it has no machines left" + (", and there is no ore left under them: dismantle it and place a mine elsewhere" if n in (getattr(self.W, "agotados", None) or {}) else ""); continue
             if "power" not in f["conectado"]: r[n] = "it has no power"
             elif fal and not (f["clase"] == "power" and any(m["w"] for m in D.values())): r[n] = "not connected: " + ", ".join(fal)
             elif f["clase"] == "factory":
@@ -137,7 +137,9 @@ class Partida:
             c = {"offshore-pump": 1, "boiler": 1, "steam-engine": 2, "burner-inserter": 1, "pipe": 4, "small-electric-pole": 12, "automation-science-pack": 10, "stone-furnace": 1, **({} if tot else {"lab": 1, "transport-belt": 40, "inserter": 1})}
             f = {i: -(-n * 5 // 4) for i, n in self.W.cuentas(c, fundir=True, forzar=False, todo=True)[3].items() if n > 0}; f["coal"] = f.get("coal", 0) + 50
             l.append("There is no electricity yet, and labs need it. To start research by hand you need a power plant (power_plant with mw 1.8: one boiler, 2 steam engines, pump), " + ("" if tot else "a lab, ") + f"poles and 10 automation-science-pack. With what you have, still to gather for ALL of it, fuel included: about {', '.join(f'{n} {i}' for i, n in f.items())}. Gather each one in a single action, craft 1 more stone-furnace (the boiler takes one and you still need another to smelt), craft the plates in one go (that also unlocks the first technologies), then power_plant, labs, power for both, feed coal to the plant, craft and feed the packs, and research.")
-        if (C := self.W.caidos()): l.append(f"ENEMIES HAVE DESTROYED {sum(map(len, C.values()))} of your pieces, now missing: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common(4))}" for n, L in C.items()) + ". A cut pole or belt also stops what comes after it. repair puts everything back if you have the materials, and defend puts turrets where a construction was attacked.")
+        if (C := self.W.caidos()): l.append(f"ENEMIES HAVE DESTROYED {sum(map(len, C.values()))} of your pieces, now missing: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common(4))}" for n, L in C.items()) + ". Each one is marked with a ghost that keeps its place. A cut pole or belt also stops what comes after it. repair puts everything back if you have the materials, and defend puts turrets where a construction was attacked.")
+        self._rotas = set(C)
+        if (G := getattr(self.W, "agotados", None)): l.append("Destroyed and NOT marked, because no ore is left under them: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).items())}" for n, L in G.items()) + ".")
         l.append(("Your constructions:" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); mal = self.fallos(D)
         for n, f in self.W.F.items():
             c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; sitio = self.W.donde(n)
@@ -153,11 +155,12 @@ class Partida:
         return "\n".join(l)
 
     # --- el tiempo
-    def corre(self, m):
-        """Deja correr el juego 'm' minutos y lo vuelve a parar."""
+    _rotas = frozenset()
+    def corre(self, m, para=None):
+        """Deja correr el juego 'm' minutos y lo vuelve a parar. para: se pregunta a menudo y, si dice que sí, se para antes."""
         fin = int(self.W.L(f"game.tick_paused=false game.speed={self.vel} rcon.print(game.tick)")) + round(m * 3600); a = fin - round(m * 3600); t0 = time.time()
         try:
-            while int(self.W.L("rcon.print(game.tick)")) < fin and time.time() - t0 < 900: time.sleep(.1 if m < 1 else .5)
+            while int(self.W.L("rcon.print(game.tick)")) < fin and time.time() - t0 < 900 and not (para and para()): time.sleep(.1 if m < 1 else .5)
         finally: b = int(self.W.L("game.tick_paused=true game.speed=1 rcon.print(game.tick)"))
         return (b - a) / 3600
     def _cobra_tiempo(self):
@@ -199,6 +202,7 @@ class Partida:
         try: t = self._hace(a)
         except NoSePuede as e: t = f"NOT DONE: {e}."
         t += self._cobra_tiempo()
+        if a.get("action") not in ("status", "wait") and (n := set(C := self.W.caidos()) - self._rotas): t += f" WARNING: enemies have destroyed pieces of {', '.join(sorted(q or 'the rest of the base' for q in n))}; the status says which."; self._rotas = set(C)
         if a.get("action") in ("build", "connect", "power", "labs", "mine", "train", "power_plant", "repair", "defend", "dismantle") and not t.startswith("NOT"): self.obra = int(self.W.L("rcon.print(game.tick)"))
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
         return t
@@ -208,7 +212,9 @@ class Partida:
         if k == "status": return self.estado()
         if k == "look": return self.T.zona(round(a["x"]), round(a["y"]), 64)[0]
         if k == "note": return "Noted."
-        if k == "wait": return f"{self.corre(min(30, max(1, a['minutes']))):.0f} minutes passed.\n" + self.estado()
+        if k == "wait":      # si atacan algo que estaba entero, no se espera más
+            antes = set(W.caidos()); t = self.corre(min(30, max(1, a["minutes"])), lambda: set(W.caidos()) - antes); n = set(W.caidos()) - antes
+            return (f"THE WAIT WAS CUT SHORT after {t:.1f} minutes: enemies are destroying {', '.join(sorted(q or 'the rest of the base' for q in n))}. Time is stopped now; see below what is missing.\n" if n else f"{t:.0f} minutes passed.\n") + self.estado()
         if k == "power": return self._g(W.luz(self.fab(a["factory"])))
         if k == "dismantle" and str(a["factory"]).strip().lower() == "plan":
             if not self.H.lista: raise NoSePuede("there is no plan in progress")

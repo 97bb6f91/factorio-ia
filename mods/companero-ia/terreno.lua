@@ -31,7 +31,7 @@ local function lee(s, f, cx, cy, r, todo)
       elseif t == "simple-entity" then o.rocas[#o.rocas + 1] = p
       elseif t == "entity-ghost" or t == "tile-ghost" then
         if t == "entity-ghost" and e.force == f then     -- lo que ya está planeado también ocupa sitio
-          local q = "planned " .. e.ghost_name
+          local q = "ghost of " .. e.ghost_name
           caja(e.bounding_box, 2); o.nombres[#o.nombres + 1] = { n = q, b = e.bounding_box }; o.propios[q] = (o.propios[q] or 0) + 1
         end
       elseif t == "cliff" then o.acantilados = o.acantilados + 1; caja(e.bounding_box, 2)
