@@ -1085,8 +1085,8 @@ class Mundo(Planoteca, Trenes):
     def explora(self, n):
         """Cómo va un radar: lo que ha descubierto y lo que le queda a su alcance."""
         x, y = self.F[n]["piezas"][0][1:3]
-        r = self.J('local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local e=s.find_entity("radar",{%s,%s}) local a,b=math.floor(%s/32),math.floor(%s/32) local v=0 for i=-14,14 do for j=-14,14 do local c={a+i,b+j} if f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) then v=v+1 end end end rcon.print(helpers.table_to_json{v=v,w=e and e.status==defines.entity_status.working or false,p=e and e.energy>0 or false})' % (x, y, x, y))
-        return f" It {'is exploring' if r['w'] or r['p'] else 'is NOT exploring, for lack of electricity'}: {r['v']} of the 841 pieces of land (32x32 tiles) within its reach are known."
+        r = self.J('local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local e=s.find_entity("radar",{%s,%s}) local a,b=math.floor(%s/32),math.floor(%s/32) local v=0 for i=-14,14 do for j=-14,14 do local c={a+i,b+j} if f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) then v=v+1 end end end rcon.print(helpers.table_to_json{v=v,w=e and e.status==defines.entity_status.working or false,p=e and e.energy>0 or false,e=e~=nil})' % (x, y, x, y))
+        return f" It {'is exploring' if r['w'] or r['p'] else 'is NOT exploring, for lack of electricity' if r['e'] else 'is NOT exploring, because the radar itself is gone'}: {r['v']} of the 841 pieces of land (32x32 tiles) within its reach are known."
     def vetas_libres(self):
         """Vetas conocidas sin taladros, cerca de la base: textos, de más a menos mineral."""
         cx, cy = self.centro()
