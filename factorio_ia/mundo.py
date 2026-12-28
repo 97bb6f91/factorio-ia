@@ -1,9 +1,10 @@
 """Manos en la partida: traza cintas, tubos y postes por el mapa real sin tocar lo que ya hay, y lo paga todo con materiales de la partida."""
-import heapq, json, math
+import heapq, json, math, time
 from collections import Counter
 from . import config
 from .sandbox import Rcon, texto_lua
 from .unir import Plano, NoSeUne, PASO, SALTO, N, E, S, O
+l_ = lambda x: x if isinstance(x, list) else []
 
 POSTES = (("medium-electric-pole", 9, 3.5), ("small-electric-pole", 7.5, 2.5))      # nombre, largo del cable, zona que cubre
 class NoSePuede(Exception): pass
@@ -113,27 +114,36 @@ class Mundo:
     def _lista(ents): return [[e["name"], e["x"], e["y"]] for e in ents if not e.get("cambia")]
 
     # --- materiales: de la bolsa, los cofres y los inventarios; lo que falte se fabrica a mano con lo que haya, y eso lleva su tiempo
-    def cuentas(self, cuenta, fundir=False):
-        """Qué se gasta para tener esas cosas: (gasto, lo fabricado a mano, segundos, lo que falta)."""
+    def cuentas(self, cuenta, fundir=False, forzar=None, todo=False):
+        """Qué se gasta para tener esas cosas: (gasto, lo fabricado a mano, segundos, lo que falta). forzar: fabricarlas aunque ya las haya. todo: contar también lo que aún no está desbloqueado."""
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; gasto, falta, hecho, seg = Counter(), Counter(), Counter(), 0.0
         hornos = min(8, sum(T.get(h, 0) for h in ("stone-furnace", "steel-furnace"))) if fundir else 0
+        if todo: hornos = max(1, hornos)
         def coge(i, n, nivel=0, forzar=False):
             nonlocal seg
             hay = 0 if forzar else min(n, max(0, T.get(i, 0) - gasto[i])); gasto[i] += hay; n -= hay
             if n <= 0: return
             r = self.C.receta(i) if nivel < 9 else None; R = self.C.d["recetas"].get(r) if r else None
             funde = bool(R) and "smelting" in R["cat"] and hornos > 0
-            if not R or not R["ok"] or not ("crafting" in R["cat"] or funde) or any(g in self.C.d["fluidos"] for g in (*R["e"], *R["p"])): falta[i] += n; return
+            if not R or not (R["ok"] or todo) or not ("crafting" in R["cat"] or funde) or any(g in self.C.d["fluidos"] for g in (*R["e"], *R["p"])): falta[i] += n; return
             v = math.ceil(n / R["p"][i] - 1e-9); seg += v * R["s"] / (hornos if funde else 1); hecho[i] += v * R["p"][i]
             for a, q in R["e"].items(): coge(a, v * q, nivel + 1)
             if funde: coge("coal", v * R["s"] * 0.0225, nivel + 1)       # un horno de piedra gasta 90 kW
-        for i, n in cuenta.items(): coge(i, n, 0, fundir)
+        for i, n in cuenta.items(): coge(i, n, 0, fundir if forzar is None else forzar)
         return {i: math.ceil(n - 1e-9) for i, n in gasto.items() if n > 1e-9}, dict(hecho), seg, {i: math.ceil(n - 1e-9) for i, n in falta.items()}
     def paga(self, cuenta):
         g, hecho, seg, falta = self.cuentas(cuenta)
-        if falta: raise NoSePuede("not enough materials: missing " + ", ".join(f"{n:g} {i}" for i, n in falta.items()) + " (not in the chests and it cannot be made by hand from what there is)")
+        if falta:                                  # con mineral en la bolsa y un horno, las placas también se hacen a mano
+            g, hecho, seg, f2 = self.cuentas(cuenta, fundir=True, forzar=False)
+            if f2: raise NoSePuede("not enough materials: missing " + ", ".join(f"{n:g} {i}" for i, n in falta.items()) + " (not in the chests and it cannot be made by hand from what there is)" + self.a_mano(cuenta))
         def cobra(): r = self.mod("cobra", q=g, cuenta=hecho); self.nuevas += r["nuevas"] or []; self.segundos += seg
         return g, cobra
+    def a_mano(self, cuenta):
+        """La lista entera de lo que hay que recoger para hacerlo todo a mano, o "" si hay algo que no se recoge."""
+        T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; horno = any(T.get(h) for h in ("stone-furnace", "steel-furnace"))
+        falta = {i: n for i, n in self.cuentas({**cuenta, **({} if horno else {"stone-furnace": cuenta.get("stone-furnace", 0) + 1})}, fundir=True, forzar=False, todo=True)[3].items() if n > 0}
+        if any(i != "wood" and (i not in self.C.d["crudos"] or i in self.C.d["fluidos"]) for i in falta) or not falta and horno: return ""
+        return (". Everything still to gather by hand for this: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ("; the plates are then smelted on the spot, no need to craft them" if horno else "; there is no furnace left to smelt the plates: craft 1 stone-furnace, and then try this again")
     segundos = 0.0      # trabajo a mano pendiente de cobrar en tiempo de juego
 
     def construye(self, ents, quita=(), de=None):
@@ -298,6 +308,7 @@ class Mundo:
         if a == "labs": return self._labs(item, n)
         if a not in self.F: raise NoSePuede(f"unknown destination {a}; use labs or one of {', '.join(self.F)}")
         f = self.F[a]
+        if f["clase"] == "labs": return self._labs(item, n if libre else None, a)
         if item in f["conectado"]: raise NoSePuede(f"{item} is already connected to {a}")
         flu = [x for x in f["fluidos"] if x["fluido"] == item]
         if flu: return self._fluido(item, a, flu)
@@ -335,7 +346,8 @@ class Mundo:
         self.F[a]["conectado"].append(item); self.guarda()
         return f"CONNECTED: {item} pipe laid from the base network to {a}, {sum(ps)} pieces." + self.espera(a), g
 
-    def _labs(self, item, n):
+    def _labs(self, item, n, bloque=None):
+        """Lleva una ciencia a los laboratorios. bloque: solo a ese grupo nuestro, y entonces puede salir de una cinta de la base."""
         # Carriles vacíos de las cintas de las que cogen los brazos de los laboratorios, siguiendo la cinta hacia atrás.
         t = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local V={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local o={} local vistos={} local labs={} local acepta=false
          for _,l in pairs(s.find_entities_filtered{force=f,type="lab"}) do for _,i in pairs(l.prototype.lab_inputs) do if i=="%s" then acepta=true end end end
@@ -345,11 +357,15 @@ class Mundo:
          local z={} for _,g in pairs(o) do local nl=0 for _ in pairs(g.labs) do nl=nl+1 end local v={true,true} for _,b in pairs(g.cinta) do for l=1,2 do local q=b.get_transport_line(l) if #q>q.get_item_count("%s") then v[l]=false end end end
           local c={} for _,b in pairs(g.cinta) do c[#c+1]={math.floor(b.position.x),math.floor(b.position.y),b.direction,b.belt_shape} end z[#z+1]={labs=nl,vacio=v,cinta=c} end rcon.print(helpers.table_to_json{acepta=acepta,g=z})''' % (item, item))
         if not t["acepta"]: raise NoSePuede(f"the labs do not take {item}")
-        if not n: raise NoSePuede(f"no factory of yours delivers {item}; build one first")
-        f = self.F[n]
-        if "labs" in f["conectado"]: raise NoSePuede("already connected to the labs")
+        if not n and not bloque: raise NoSePuede(f"no factory of yours delivers {item}; build one first")
+        f = self.F[n or bloque]
+        if n and "labs" in f["conectado"]: raise NoSePuede("already connected to the labs")
+        if bloque and item in self.F[bloque]["conectado"]: raise NoSePuede(f"{item} is already connected to {bloque}")
         s0 = f["sale"]; nada = "every belt that feeds the labs has both lanes busy with other sciences"
         if not t["g"]: nada = "no belt feeds the labs; put the packs in by hand with feed, or build labs with the labs action"
+        if bloque:
+            x0, y0, x1, y1 = self.F[bloque]["caja"]; t["g"] = [g for g in t["g"] or [] if x0 <= g["cinta"][0][0] <= x1 and y0 <= g["cinta"][0][1] <= y1]
+            if not t["g"]: nada = f"{bloque} has no belt of its own: its labs take the packs from their neighbours"
         for g in sorted(t["g"] or [], key=lambda g: -g["labs"]):
             for l, vac in enumerate(g["vacio"]):
                 if not vac: continue
@@ -358,10 +374,13 @@ class Mundo:
                     dx, dy = PASO[d]; lx, ly = (dy, -dx) if l == 0 else (-dy, dx); c = (x + lx, y + ly)
                     if forma != "straight" or rectas.get((x - dx, y - dy)) != d or c in M.fijo: continue
                     dm = next(k for k, v in PASO.items() if v == (-lx, -ly))
-                    try: ents, _ = self.lleva(item, [(c, dm)], (tuple(s0["c"]), E), s0["tipo"])
+                    try: ents, _ = self.lleva(item, [(c, dm)], (tuple(s0["c"]), E) if n else None, s0["tipo"] if n else "transport-belt")
                     except NoSePuede as e: nada = str(e); break
-                    gasto = self.construye(ents, de=n); f["conectado"].append("labs"); self.guarda()
-                    return f"CONNECTED: {item} from {n} joins a free lane of the belt that feeds {g['labs']} labs, {len(ents)} pieces of belt." + self.espera(n), gasto
+                    gasto = self.construye(ents, de=n or bloque)
+                    if n: f["conectado"].append("labs")
+                    if bloque: self.F[bloque]["conectado"].append(item)
+                    self.guarda(); n = n or bloque
+                    return f"CONNECTED: {item} from {'a belt of the base' if n == bloque else n} joins a free lane of the belt that feeds {g['labs']} labs, {len(ents)} pieces of belt." + self.espera(n), gasto
         raise NoSePuede(nada)
 
     def espera(self, n):
@@ -566,14 +585,51 @@ class Mundo:
                 return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW at ({X},{Y}) with its own water pump. It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", g
         raise NoSePuede(ult)
 
-    def laboratorios(self, cuantos):
+    def laboratorios(self, cuantos, corre=None):
         """Más laboratorios: encadenados a los que hay (un brazo pasa los frascos de uno a otro) o, si no hay ninguno, un bloque nuevo con dos cintas."""
         if not self.C.d["recetas"].get("lab", {}).get("ok") and not self.mod("materiales").get("lab"): raise NoSePuede("lab is not unlocked yet")
-        cuantos = max(1, min(20, int(cuantos))); L = self.J('''local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",name="lab"}) do local k=0 for _ in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do k=k+1 end o[#o+1]={e.position.x,e.position.y,k} end rcon.print(helpers.table_to_json(o))''')
+        cuantos = max(1, min(20, int(cuantos))); L = self.J('''local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",name="lab"}) do local k={} for _,c in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do k[#k+1]=c.name end o[#o+1]={e.position.x,e.position.y,k} end rcon.print(helpers.table_to_json(o))''')
         L = L if isinstance(L, list) else []; nom, cable, zona = self.poste()
         if not L: return self._bloque_labs(cuantos, nom)
+        # Al lado de los que hay solo si el vecino tiene todas las ciencias: cada uno recibe nada más que lo que tenga su vecino.
+        usan = {i for l in L for i in l_(l[2])}; llenos = [l for l in L if usan <= set(l_(l[2]))]; ents, hechos = self._junto(L, llenos, cuantos, nom, cable, zona); t, gasto = [], Counter()
+        if hechos:
+            gasto.update(self.construye(ents)); n = self.nueva(clase="labs", item="research", por_min=hechos, conectado=["power"], caja=self._caja_de(ents), piezas=self._lista(ents))
+            t.append(f"PLACED: {n} adds {hechos} labs next to the ones there were; arms pass them the science packs of their neighbour" + (f" ({', '.join(sorted(usan))})" if usan else "") + ". They have power.")
+        if hechos < cuantos and usan:              # los demás, en un bloque aparte con todas las ciencias
+            try:
+                m, g = self._bloque_labs(cuantos - hechos, nom); gasto.update(g); n = next(reversed(self.F)); van, no = [], []
+                try: gasto.update(self.luz(n)[1]); luz = "with power"
+                except NoSePuede as e: luz = f"WITHOUT power ({e})"
+                self.instante()
+                def trae(i):
+                    o = next((k for k, f in self.F.items() if f["item"] == i and f["sale"] and not f.get("destino") and "labs" not in f["conectado"]), None)
+                    gasto.update(self._labs(i, o, n)[1]); van.append(i)
+                corrido = 0
+                for i in sorted(usan):
+                    try: trae(i)
+                    except NoSePuede as e: no.append((i, e))
+                if corre and any(f["item"] == i and "power" in f["conectado"] for i, _ in no for f in self.F.values()):      # la cinta de una fábrica nuestra recién puesta sigue vacía: se la deja llenar
+                    corrido = corre(3); otra, no = no, []
+                    for i, _ in otra:
+                        try: trae(i)
+                        except NoSePuede as e: no.append((i, e))
+                no = [f"{i} ({e})" for i, e in no]; luz += f" ({corrido:.0f} minutes passed to fill the belts)" if corrido else ""
+                t.append(f"PLACED: {n} is a separate block of {cuantos - hechos} labs, {luz}, because {'no more' if hechos else 'none'} fit next to labs that have every science. Sciences connected to it: {', '.join(van) or 'none'}." + (f" NOT connected: {'; '.join(no)}. Its labs cannot work on technologies that need them." if no else ""))
+            except NoSePuede as e: t.append(f"The other {cuantos - hechos} do not fit: {e}.")
+        elif hechos < cuantos: t.append(f"Only {hechos} of {cuantos} fit.")
+        if not gasto: raise NoSePuede(" ".join(t) or "no free ground next to the labs with power in reach")
+        return " ".join(t), dict(gasto)
+
+    def instante(self, tics=10):
+        """Deja pasar unos tics con el juego en pausa: un brazo recién puesto no sabe de dónde coge hasta que el juego avanza."""
+        fin = int(self.L(f"if game.tick_paused then game.ticks_to_run={tics} end rcon.print(game.tick)")) + tics; t0 = time.time()
+        while int(self.L("rcon.print(game.tick)")) < fin and time.time() - t0 < 5: time.sleep(.05)
+
+    def _junto(self, L, desde, cuantos, nom, cable, zona):
+        """Sitios pegados a los laboratorios 'desde', con su brazo y la luz al alcance. Devuelve (piezas, cuántos caben)."""
         X, Y = [l[0] for l in L], [l[1] for l in L]; caja = (math.floor(min(X)) - 30, math.floor(min(Y)) - 30, math.ceil(max(X)) + 30, math.ceil(max(Y)) + 30)
-        M = self.mapa(caja); P = [p for p in self.postes(caja) if p[5]]; cola = [(-l[2], 0, l[0], l[1]) for l in L]; heapq.heapify(cola); ents = []; hechos = 0
+        M = self.mapa(caja); P = [p for p in self.postes(caja) if p[5]]; cola = [(-len(l_(l[2])), 0, l[0], l[1]) for l in desde]; heapq.heapify(cola); ents = []; hechos = 0
         cubre = lambda p, x, y, r: abs(p[0] - x) < p[4] + r and abs(p[1] - y) < p[4] + r
         while cola and hechos < cuantos:
             k, hondo, x, y = heapq.heappop(cola)
@@ -589,14 +645,13 @@ class Mundo:
                         if not C: continue
                         c = min(C, key=lambda c: math.dist(c, (ix, iy))); po = [{"name": nom, "x": c[0], "y": c[1], "dir": 0}]; P.append([*c, 0, cable, zona, 1]); M.lleno.add((math.floor(c[0]), math.floor(c[1])))
                     ents += [{"name": "lab", "x": nx, "y": ny, "dir": 0}, {"name": "inserter", "x": ix, "y": iy, "dir": (d + 8) % 16}] + po; M.lleno |= cel | {ci}; hechos += 1; heapq.heappush(cola, (k, hondo + 1, nx, ny)); break
-        if not hechos: raise NoSePuede("no free ground next to the labs with power in reach")
-        g = self.construye(ents); n = self.nueva(clase="labs", item="research", por_min=hechos, conectado=["power"], caja=self._caja_de(ents), piezas=self._lista(ents))
-        return f"PLACED: {n} adds {hechos} labs next to the ones there were; arms pass them the science packs of their neighbour. They have power." + (f" Only {hechos} of {cuantos} fit." if hechos < cuantos else ""), g
+        return ents, hechos
 
     def _bloque_labs(self, cuantos, nom):
+        """Dos filas de laboratorios con sus cintas en medio. La segunda cinta llega desde abajo: así las dos tienen libres sus dos lados y caben cuatro ciencias."""
         k = math.ceil(cuantos / 2); largo = self.C.d["recetas"].get("long-handed-inserter", {}).get("ok") or self.mod("materiales").get("long-handed-inserter", 0) >= cuantos
-        for X, Y in self.sitios(3 * k + 1, 10, izq=26)[:4]:
-            ents = [{"name": "transport-belt", "x": x + .5, "y": Y + b + .5, "dir": E} for b in ((4, 5) if largo else (4,)) for x in range(X - 16, X + 3 * k)]
+        for X, Y in self.sitios(3 * k + 1, 14, izq=26)[:4]:
+            ents = [{"name": "transport-belt", "x": x + .5, "y": Y + b + .5, "dir": E} for x in range(X - 20, X + 3 * k) for b in (4,)] + ([{"name": "transport-belt", "x": X - 7.5, "y": Y + b + .5, "dir": N} for b in range(13, 5, -1)] + [{"name": "transport-belt", "x": x + .5, "y": Y + 5.5, "dir": E} for x in range(X - 8, X + 3 * k)] if largo else [])
             for j in range(cuantos):
                 x, s = X + 3 * (j // 2), j % 2; fila, lab, d = (Y + 5.5 + bool(largo), Y + 7.5 + bool(largo), N) if s else (Y + 3.5, Y + 1.5, S)
                 ents += [{"name": "lab", "x": x + 1.5, "y": lab, "dir": 0}, {"name": "inserter", "x": x + .5, "y": fila, "dir": d}, {"name": "small-electric-pole", "x": x + 2.5, "y": fila, "dir": 0}] + ([{"name": "long-handed-inserter", "x": x + 1.5, "y": fila, "dir": d}] if largo else [])

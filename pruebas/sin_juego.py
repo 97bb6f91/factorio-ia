@@ -163,6 +163,26 @@ def pasa(mira):
     veces.clear(); J.W.F = {"F3": J.W.F["F3"]}
     try: J._linea("x", "F3"); mira("bus: sin fábrica propia, el error de siempre", False)
     except NoSePuede as e: mira("bus: sin fábrica propia, el error de siempre", "no belt carries it" in str(e) and len(veces) == 1, e)
+    # a mano: con mineral y un horno las placas se funden solas; si falta algo, la lista llega hasta la mena
+    R_ = lambda e, p, cat="crafting", s=1, ok=True: {"e": e, "p": p, "cat": [cat], "s": s, "ok": ok}; W = Mundo.__new__(Mundo); W.F = {}; W.nuevas = []; bolsa = {"iron-ore": 50, "coal": 20, "stone-furnace": 1}; W.mod = lambda q, **k: bolsa
+    W.C = N(d={"crudos": ["iron-ore", "coal", "stone"], "fluidos": [], "recetas": {"iron-plate": R_({"iron-ore": 1}, {"iron-plate": 1}, "smelting", 3.2), "gear": R_({"iron-plate": 2}, {"gear": 1}), "chapa": R_({"gear": 1}, {"chapa": 1}, ok=False)}}, receta=lambda i: i if i in W.C.d["recetas"] else None)
+    g, _ = W.paga({"gear": 5}); mira("a mano: funde solo si hay mineral y horno", g.get("iron-ore") == 10 and g.get("coal", 0) >= 1, g)
+    try: W.paga({"gear": 100}); mira("a mano: dice todo lo que falta", False)
+    except NoSePuede as e: mira("a mano: dice todo lo que falta", "Everything still to gather" in str(e) and "150 iron-ore" in str(e), e)
+    bolsa.pop("stone-furnace"); bolsa["stone"] = 5; W.C.d["recetas"]["stone-furnace"] = R_({"stone": 5}, {"stone-furnace": 1})
+    try: W.paga({"gear": 5}); mira("a mano: sin horno, dice que haga uno", False)
+    except NoSePuede as e: mira("a mano: sin horno, dice que haga uno", "ore for it is in stock" in str(e) and "craft 1 stone-furnace" in str(e), e)
+    try: W.paga({"chapa": 1}); mira("a mano: lo bloqueado sigue sin poder hacerse", False)
+    except NoSePuede as e: mira("a mano: lo bloqueado sigue sin poder hacerse", "missing 1 chapa" in str(e), e)
+    # más laboratorios: solo junto a los que tienen todas las ciencias; el resto en un bloque con todas ellas, reintentando las que salen de una cinta aún vacía
+    W = Mundo.__new__(Mundo); W.F = {"F1": {"item": "azul", "sale": 1, "conectado": ["power", "labs"], "clase": "factory"}}; W.C = N(d={"recetas": {"lab": {"ok": 1}}}); W.J = lambda s: [[0, 0, ["rojo", "azul"]], [9, 0, ["rojo"]]]; W.poste = lambda: ("p", 7, 3); W.construye = lambda e, **k: {"lab": 1}; W._caja_de = lambda e: [0, 0, 1, 1]; W._lista = lambda e: []; W.guarda = lambda: None; W.instante = lambda: None; W.luz = lambda n: ("", {})
+    desde, pedidas = [], []; W._junto = lambda L, d, *a: desde.extend(d) or ([{"x": 1}], 2); W._bloque_labs = lambda n, p: (W.nueva(clase="labs"), {"lab": n})
+    def llega(i, o, n):
+        pedidas.append(i)
+        if i == "azul" and pedidas.count("azul") == 1: raise NoSePuede("vacía")
+        return "", {}
+    W._labs = llega; r, _ = W.laboratorios(5, lambda m: m); mira("laboratorios: solo junto a los completos", desde == [[0, 0, ["rojo", "azul"]]], desde); mira("laboratorios: el resto, aparte y con todas las ciencias", "adds 2 labs" in r and "separate block of 3 labs" in r and "connected to it: rojo, azul" in r and "NOT connected" not in r and "3 minutes passed" in r, r)
+    pedidas[:] = []; W._labs = lambda i, o, n: llega("azul", o, n) if i == "azul" and not pedidas.clear() else ("", {}); r, _ = W.laboratorios(5); mira("laboratorios: si falta una ciencia, lo dice", "NOT connected: azul" in r, r)
     # lo que el modelo sospecha se guarda aunque no lo mande, con las jugadas que lo provocaron y sin gastarle nada
     from factorio_ia import herramientas as he_
     J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; dice, pens = [], iter(["All good.", "This is a contradiction between build and status.", "All good."])

@@ -96,6 +96,10 @@ class Partida:
         l.append("Machines by recipe, base and your factories together (working/total): " + ("; ".join(f"{k} {v['w']}/{v['n']}" + (f" ({v['falta']} lack input)" if v["falta"] else "") + (f" ({v['llena']} stopped, output full)" if v["llena"] else "") for k, v in sorted(d_(d["maq"]).items(), key=lambda q: -q[1]["n"])) or "none"))
         l.append(f"Power: {d.get('mw', 0):.1f} MW used of {d['cap']:.1f} MW capacity. Drills on ore: {', '.join(f'{k} {v[0]}' for k, v in d_(d['menas']).items()) or 'none'}; {d['secos']} drills with nothing left to mine.")
         M = sorted(d_(self.W.mod("materiales")).items(), key=lambda q: -q[1]); l.append("Stock (chests and inventories): " + (", ".join(f"{a} {b}" for a, b in M[:40]) or "empty"))
+        if not d["cap"]:                           # sin electricidad no hay investigación: la lista entera, para no ir a por cada cosa por separado
+            c = {"offshore-pump": 1, "boiler": 1, "steam-engine": 2, "burner-inserter": 1, "pipe": 4, "small-electric-pole": 12, "automation-science-pack": 10, "stone-furnace": 1, **({} if tot else {"lab": 1, "transport-belt": 40, "inserter": 1})}
+            f = {i: -(-n * 5 // 4) for i, n in self.W.cuentas(c, fundir=True, forzar=False, todo=True)[3].items() if n > 0}; f["coal"] = f.get("coal", 0) + 50
+            l.append("There is no electricity yet, and labs need it. To start research by hand you need a power plant (boiler, 2 steam engines, pump), " + ("" if tot else "a lab, ") + f"poles and 10 automation-science-pack. With what you have, still to gather for ALL of it, fuel included: about {', '.join(f'{n} {i}' for i, n in f.items())}. Gather each one in a single action, craft 1 more stone-furnace (the boiler takes one and you still need another to smelt), craft the plates in one go (that also unlocks the first technologies), then power_plant, labs, power for both, feed coal to the plant, craft and feed the packs, and research.")
         l.append(("Your constructions:" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); mal = self.fallos(D)
         for n, f in self.W.F.items():
             c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; caja = f["caja"]; sitio = f"around ({(caja[0]+caja[2])//2},{(caja[1]+caja[3])//2})"
@@ -167,7 +171,7 @@ class Partida:
         if k == "dismantle": return W.desmonta(self.fab(a["factory"]))
         if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"])))
         if k == "power_plant": return self._g(W.central(a["mw"]))
-        if k == "labs": return self._g(W.laboratorios(a["count"]))
+        if k == "labs": return self._g(W.laboratorios(a["count"], self.corre))
         if k == "connect":
             it = self.item(a["item"]); to = a["to"].strip(); lab = to.lower().startswith("lab"); d = self.W.J(ESTADO) if lab else {}; t = self._linea(it, "labs" if lab else self.fab(to)); v, w, tot = self.ritmo(d)
             if lab and tot and w == tot and it.replace("-science-pack", "") in d_(d.get("packs")): t += f" All {tot} labs were already working and had this science, so more of it does not make research faster by itself: it lasts longer, or lets you feed more labs."

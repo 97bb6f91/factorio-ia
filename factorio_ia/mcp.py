@@ -1,10 +1,10 @@
 """Servidor MCP por la entrada y salida estándar, sin dependencias. Ofrece las mismas acciones que usa el jugador y el prompt."""
 import json, sys, traceback
 from . import VERSION, config, juego
-from .acciones import ACCIONES, BUS, OBJETIVO, REGLAS, esquema
+from .acciones import ACCIONES, BUS, HABITOS, OBJETIVO, REGLAS, esquema
 
 VERSIONES = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
-PROMPT = OBJETIVO + " Use the tools of this server.\n" + REGLAS + "\n" + BUS
+PROMPT = OBJETIVO + " Use the tools of this server.\n" + REGLAS + "\n" + BUS + "\n" + HABITOS
 SOLO_LEE = {"status", "look", "search", "requirements"}
 
 class Servidor:
