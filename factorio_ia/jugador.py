@@ -34,6 +34,7 @@ l_ = lambda x: x if isinstance(x, list) else []
 PREVISION = 60       # minutos de investigación que tiene que quedar encaminada al terminar
 PRUEBA = 15          # minutos de juego que una obra tiene que seguir funcionando antes de darla por buena
 class Partida:
+    ini = None          # lo que investigaban los laboratorios la primera vez que se miraron
     def __init__(self):
         p = config.puerto("partida_rcon"); self.C = Consulta(p); self.T = Terreno(p); self.W = Mundo(self.C, self.T); nuevo = self.W.mod("empieza").get("nuevo")
         self.H = Herramientas(self.C); self.vel = config.lee()["partida"]["velocidad"]; self.avisado = False; self.obra = None; self.pausa()
@@ -74,11 +75,15 @@ class Partida:
         # una ciencia que frena algo que empieza dentro de la previsión
         mal += [f"{k} science is not enough for {n} ({hay.get(k, 0)} left, {hecho.get(k, 0)}/min made), so the labs will slow down or stop there: make more of it, or queue first technologies that do not need it" for k, (n, m) in antes.items() if m - next(u * e / vel for q, u, e, _ in P if q == n) < PREVISION]
         return s, mal, t
+    @staticmethod
+    def ritmo(d):
+        """Lo que investigan ahora los laboratorios: (velocidad, cuántos trabajan, cuántos hay)."""
+        labs = d_(d.get("labs")); tot = sum(labs.values()); w = labs.get("working", 0); return ((d.get("vel") or 0) * w / tot if tot else 0, w, tot)
     def estado(self):
-        self.C.refresca(); d = self.W.J(ESTADO); l = [f"Game time {d['hora']} h."]
+        self.C.refresca(); d = self.W.J(ESTADO); self.ini = self.ini or self.ritmo(d); l = [f"Game time {d['hora']} h."]
         l.append(f"Research: {d['inv'][0]} at {d['inv'][1]}%; queue: {', '.join(l_(d['cola'])) or 'empty'}." if d.get("inv") else "Research: NOTHING is being researched; the queue is empty.")
         labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else "Labs: none.")
-        if d.get("inv") and tot: l.append(f"Speed limit of the labs: all of them working can use only about {d['tope']:.0f} packs/min of each science that the current research needs." + (" All of them are working now, so the science that arrives is enough: only more labs would make this research faster, as long as the science made per minute keeps up with them." if labs.get("working") == tot else f" Only {labs.get('working', 0)} of {tot} are working now.") + " A science that no lab receives blocks every technology that needs it.")
+        if d.get("inv") and tot: l.append((f"What limits research now: THE LABS. All {tot} are working and they cannot use more than about {d['tope']:.0f} packs/min of each science of the current research. More science than that does not make it faster; more labs do, as long as the science made keeps up with them." if labs.get("working") == tot else f"What limits research now: only {labs.get('working', 0)} of {tot} labs are working. With all of them working they could use about {d['tope']:.0f} packs/min of each science of the current research.") + " A science that no lab receives blocks every technology that needs it.")
         if d.get("inv"): l.append(f"Sciences that the queued research uses: {', '.join(d_(d['gasta']))}.")
         if tot and (pre := self.prevision(d)[0]): l += pre.split("\n")
         l.append("Technologies available now, by the science they need:"); l += [f"- {k}: {', '.join(v)}" for k, v in d_(d["tec"]).items()] or ["- none"]
@@ -160,7 +165,9 @@ class Partida:
         if k == "power_plant": return self._g(W.central(a["mw"]))
         if k == "labs": return self._g(W.laboratorios(a["count"]))
         if k == "connect":
-            it = self.item(a["item"]); to = a["to"].strip(); return self._g(W.conecta(it, "labs" if to.lower().startswith("lab") else self.fab(to)))
+            it = self.item(a["item"]); to = a["to"].strip(); lab = to.lower().startswith("lab"); d = self.W.J(ESTADO) if lab else {}; t = self._g(W.conecta(it, "labs" if lab else self.fab(to))); v, w, tot = self.ritmo(d)
+            if lab and tot and w == tot and it.replace("-science-pack", "") in d_(d.get("packs")): t += f" All {tot} labs were already working and had this science, so more of it does not make research faster by itself: it lasts longer, or lets you feed more labs."
+            return t
         if k == "gather":
             it = self.item(a["item"]); n = min(500, a["count"])
             if it != "wood" and (it not in self.C.d["crudos"] or it in self.C.d["fluidos"]): raise NoSePuede(f"{it} cannot be gathered by hand; use craft")
@@ -178,17 +185,24 @@ class Partida:
             r = W.L('''local f=game.forces.player local o={} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table([==[%s]==])) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then o[#o+1]=n..": it is not researched with science, it is unlocked by doing something" elseif not f.add_research(n) then o[#o+1]=n..": refused, its prerequisites are missing or the queue is full" else o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % json.dumps(a["names"])); return "Research: " + r
         if k == "answer":
             mal, m = self.comprueba(); d = self.W.J(ESTADO); cola = self.prevision(d)[1] if d_(d.get("labs")) else []
-            if cola and not mal and not self.avisado: self.avisado = True; return "REPORT NOT SENT YET. Your constructions work, but the research will not keep going while the user is away: " + "; ".join(cola) + ". Fix it, or send answer again saying it clearly."
-            if mal and not self.avisado: self.avisado = True; return "REPORT NOT SENT YET." + (f" The game ran {m:.0f} more minutes to check that your constructions keep working." if m else "") + " Some of them do not work: " + "; ".join(f"{n}: {t}" for n, t in mal.items()) + ". If an input ran out, the belt it was taken from held only leftovers or does not get enough. Fix them, dismantle them, or send answer again saying clearly which ones do not work." + (" Also about the research: " + "; ".join(cola) + "." if cola else "")
+            v0, w0, n0 = self.ini or (0, 0, 0); v, w, n = self.ritmo(d); igual = v0 > 0 and v < 1.02 * v0
+            if (mal or cola or igual) and not self.avisado:
+                self.avisado = True; t = ["REPORT NOT SENT YET." + (f" The game ran {m:.0f} more minutes to check that your constructions keep working." if m else "")]
+                if mal: t.append("Some of them do not work: " + "; ".join(f"{n}: {t}" for n, t in mal.items()) + ". If an input ran out, the belt it was taken from held only leftovers or does not get enough. Fix them or dismantle them.")
+                if cola: t.append("The research will not keep going while the user is away: " + "; ".join(cola) + ".")
+                if igual: t.append(f"Research is not faster than when you started: {w0} of {n0} labs were working then, {w} of {n} now.")
+                return " ".join(t) + " Fix it, or send answer again saying it clearly."
             # lo comprobado va siempre con el informe, diga lo que diga la IA
             if W.F: a["text"] += f"\n\n[Comprobado por el programa tras {PRUEBA} minutos de juego: " + ("no funcionan " + "; ".join(f"{n}: {t}" for n, t in mal.items()) if mal else "todas las construcciones funcionan") + ".]"
+            if n0 or n: a["text"] += f"\n[Laboratorios trabajando: {w0} de {n0} al empezar, {w} de {n} ahora.]"
             if cola: a["text"] += "\n[Aviso del programa sobre la investigación: " + "; ".join(cola) + ".]"
             return ""
         t, r = self.H.ejecuta(a)
         if k == "requirements" and "From the final product down" in t:
             v = a.get("available") or []; dado = {i for x in ([v] if isinstance(v, str) else v) if (i := self.C.id(x))}; lleva = W.llevan() | {f["item"] for f in W.F.values() if f["sale"]}
-            hay = {i for i in lleva if i != self.C.id(a["item"]) and re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", t)}; hay = {i for i in hay if W.traible(i)}; faltan = {i for i in dado if i not in lleva or i not in hay and i != self.C.id(a["item"]) and not W.traible(i)}
+            hay = {i for i in lleva if i != self.C.id(a["item"]) and re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", t)}; trae = {i: W.traible(i) for i in hay}; hay = {i for i in hay if trae[i] == "flows"}; restos = sorted(i for i in trae if trae[i] == "leftovers"); faltan = {i for i in dado if i not in lleva or i not in trae and i != self.C.id(a["item"]) and not W.traible(i) or trae.get(i) == ""}
             if hay: t += f"\nReady to bring with connect, from belts or pipes that exist now: {', '.join(sorted(hay))}. What you put in \"available\" will not be built inside the factory. Check in the status that enough of it is made."
+            if restos: t += f"\nThe belts that carry {', '.join(restos)} are not being filled: they hold leftovers or empty a chest, so a factory fed from them stops soon. Better let the factory make it inside."
             if faltan: t += f"\nNo belt or pipe with room to take from carries only {', '.join(sorted(faltan))}, so connect cannot bring it: leave it out of \"available\" and the factory will make it inside."
         if k == "build" and r and r["ok"] and self.H.hecho:
             self.H.hecho = False; t = t.split(' Now send "answer"')[0].replace("ORDER COMPLETE. The factory is built and works: it can deliver", "DESIGN READY: in the simulator it delivers") + " " + self.coloca()

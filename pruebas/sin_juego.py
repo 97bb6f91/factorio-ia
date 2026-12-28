@@ -106,8 +106,22 @@ def pasa(mira):
         finally: bucle.RESULTADOS = f_
     mira("informe: en el último turno sale con la verdad", t[0]["resultado"] == "" and "no funcionan F1" in t[0]["accion"]["text"], t)
     # "listo para traer" solo si de verdad cabe el divisor
-    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W._pura = lambda t, i: True
+    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W._pura = lambda t, i: True; W.caudal = lambda t, i: (60, 0)
     lleno = {(x, y) for x in range(12) for y in range(12)}; W.mapa = lambda c: N(lleno=lleno); mira("traer: una cinta sin sitio al lado no vale", not W.traible("x")); W.mapa = lambda c: N(lleno={(5, 5)}); mira("traer: con sitio al lado sí", W.traible("x"))
+    # una cinta a la que ya no le entra nada no cuenta como suministro: antes van las que tienen fábricas o minas detrás
+    W.caudal = lambda t, i: (0, 40); mira("traer: se distingue la cinta que solo tiene restos", W.traible("x") == "leftovers")
+    W.caudal = lambda t, i: (60, 0) if t[0] > 50 else (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0], [90, 5, 4, 8, "transport-belt", 85]]; mira("traer: una lejana que se llena vale", W.traible("x") == "flows")
+    W.mapa = lambda c: N(lleno={(5, 5)}, fijo=set(), ents=[]); pedidas = []; W._toma = lambda M, t, n: pedidas.append(t[0]); W.C.cintas = lambda: {"transport-belt"}
+    try: W.lleva("x", [((0, 0), 4)])
+    except NoSePuede: pass
+    mira("conectar: solo toma de la cinta que se llena", pedidas == [90], pedidas); W.caudal = lambda t, i: (0, 0)
+    try: W.lleva("x", [((0, 0), 4)]); mira("conectar: se niega si solo hay restos", False)
+    except NoSePuede as e: mira("conectar: se niega si solo hay restos", "leftovers" in str(e) and pedidas == [90], e)
+    W.caudal = lambda t, i: (60, 0) if t[0] > 50 else (0, 40)
+    mira("conectar: avisa si la cinta solo tiene restos", "WARNING" in W._flujo((5, 5), "x", "F1") and "up to 60/min" in W._flujo((90, 5), "x", "F1"))
+    # más ciencia con los mismos laboratorios a tope no acelera nada: el informe no puede callarlo
+    J = finge("bien"); J.estado_ = {**base, "plan": [tec("a", 700, rojo=1)]}; J.ini = (10, 10, 10); a = {"action": "answer", "text": "Hecho."}; r = J._hace(a); mira("informe: avisa si no investiga más rápido", "not faster" in r and "10 of 10" in r, r); r = J._hace(a); mira("informe: y dice cuántos laboratorios trabajan", r == "" and "10 de 10 al empezar" in a["text"], a)
+    J = finge("bien"); J.estado_ = {**base, "vel": 15, "labs": {"working": 15}, "hay": {"rojo": 900}, "plan": [tec("a", 1050, rojo=1)]}; J.ini = (10, 10, 10); a = {"action": "answer", "text": "Hecho."}; r = J._hace(a); mira("informe: si investiga más rápido, pasa", r == "" and "15 de 15 ahora" in a["text"], (r, a))
     # el puerto lo tiene otra copia del programa, con otra clave
     from factorio_ia.sandbox import Rcon
     o = socket.create_server(("127.0.0.1", 0)); clave_, config.clave_rcon = config.clave_rcon, lambda: "x"

@@ -163,6 +163,31 @@ class Mundo:
          local function solo(e) for l=1,2 do local k=e.get_transport_line(l) if k.get_item_count("%s")<#k then return false end end return true end
          for _,lado in pairs{"inputs"} do local c={b} for paso=1,40 do local n={} for _,e in pairs(c) do for _,v in pairs(e.belt_neighbours[lado]) do if v.type=="transport-belt" then n[#n+1]=v if not solo(v) then ok=false end end end end if not ok or #n==0 or #n>4 then break end c=n end if not ok then break end end rcon.print(ok and 1 or 0)''' % (t[0], t[1], item)) == "1"
 
+    def caudal(self, t, item):
+        """(por minuto como mucho, cuánto queda en cofres) de lo que alimenta la cinta t, siguiéndola hacia atrás. (0, 0): solo tiene restos."""
+        r = self.J('''local s=game.surfaces.nauvis local it="%s" local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,type="transport-belt"}[1] if not b then rcon.print("{}") return end
+         local n={} for k,v in pairs(defines.entity_status) do n[v]=k end local vis,cola,i={[b.unit_number]=true},{b},1 local x0,y0,x1,y1=b.position.x,b.position.y,b.position.x,b.position.y local ritmo,cofre,visto=0,0,{}
+         local function mete(q) if q and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q local p=q.position x0,y0,x1,y1=math.min(x0,p.x),math.min(y0,p.y),math.max(x1,p.x),math.max(y1,p.y) end end
+         local cinta={["transport-belt"]=1,["underground-belt"]=1,splitter=1}
+         for vuelta=1,4 do
+          while cola[i] and i<6000 do local e=cola[i] i=i+1 for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end
+          local antes=#cola
+          for _,e in pairs(s.find_entities_filtered{force="player",type={"inserter","mining-drill"},area={{x0-6,y0-6},{x1+6,y1+6}}}) do local d=e.drop_target if d and d.unit_number and vis[d.unit_number] and not visto[e.unit_number] then
+           if e.type=="mining-drill" then visto[e.unit_number]=true local m=e.mining_target if m and m.name==it and n[e.status]~="no_power" then ritmo=ritmo+60*e.prototype.mining_speed/m.prototype.mineable_properties.mining_time end
+           else local p=e.pickup_target if p and p.unit_number then visto[e.unit_number]=true
+            if cinta[p.type] then if p.type~="splitter" and p.get_item_count(it)>0 then mete(p) end
+            elseif not visto[p.unit_number] then visto[p.unit_number]=true
+             if p.type=="assembling-machine" or p.type=="furnace" then local q=p.get_recipe() or (p.type=="furnace" and p.previous_recipe and prototypes.recipe[type(p.previous_recipe.name)=="string" and p.previous_recipe.name or p.previous_recipe.name.name]) local z=n[p.status] if q and (z=="working" or z=="full_output" or z=="low_power") then for _,o in pairs(q.products) do if o.name==it then ritmo=ritmo+60*p.crafting_speed/q.energy*(o.amount or ((o.amount_min or 1)+(o.amount_max or 1))/2)*(o.probability or 1) end end end
+             else cofre=cofre+p.get_item_count(it) end end end end end end
+          if #cola==antes then break end end
+         rcon.print(helpers.table_to_json{ritmo=ritmo,cofre=cofre})''' % (item, t[0], t[1]))
+        return round(r.get("ritmo") or 0, 1), round(r.get("cofre") or 0)
+
+    @staticmethod
+    def _misma(t, u):
+        """¿Dos casillas seguidas de la misma recta de cinta?"""
+        return t[2] == u[2] and (t[1] == u[1] and abs(t[0] - u[0]) < 12 if t[2] in (4, 12) else t[0] == u[0] and abs(t[1] - u[1]) < 12)
+
     def _toma(self, M, t, nom):
         """Divisor en la cinta t (una toma). Devuelve (piezas, casilla de salida, dirección) o None si no hay sitio a los lados."""
         x, y, d, _, tipo, _ = t; dx, dy = PASO[d]
@@ -180,12 +205,27 @@ class Mundo:
         nom = f"{item}"; prox = metas[0][0]; ult = "no belt carries it alone with room beside it for a splitter"
         cands = [None] if origen else self.tomas(item, prox)
         usados = []; rapidas = list(SALTO); hay = self.C.cintas()
-        def intentos():
+        secas = []
+        def vivas():
+            """Las cintas a las que sigue entrando material, después las que vacían un cofre. Las que solo tienen restos no valen."""
+            restos, cofres = [], []; mira = 0
             for t in cands:
+                if not t: yield t; continue
+                if any(abs(t[0] - u[0]) + abs(t[1] - u[1]) < 25 for u in usados) or any(self._misma(t, u) for u in restos): continue
+                if not self._pura(t, item): continue
+                mira += 1
+                if mira > 150: break
+                if not (q := self.caudal(t, item))[0]:
+                    restos.append(t)
+                    if q[1]: cofres.append(t)
+                    continue
+                yield t
+            secas.extend(t for t in restos if t not in cofres); yield from cofres
+        def intentos():
+            for t in vivas():
                 p = origen[0] if origen else (t[0], t[1])
                 if any(abs(p[0] - u[0]) + abs(p[1] - u[1]) < 25 for u in usados): continue
                 if len(usados) >= 5: return
-                if t and not self._pura(t, item): continue
                 base = t[4] if t and t[4] in SALTO else tipo
                 # si no hay camino, otra vez con la cinta siguiente: sus tramos subterráneos son más largos
                 for tp in [base] + [c for c in rapidas[rapidas.index(base) + 1:] if c in hay]:
@@ -222,6 +262,8 @@ class Mundo:
                         if not ok: raise NoSeUne(nom)
                 return [e for e in M.ents if e["name"] != "vieja"], p
             except NoSeUne: ult = f"no free path from the belts at {p[0]},{p[1]}"
+        if secas and not usados: ult = "the only belts with it hold leftovers: nothing is making it for them now. Make it in a factory"
+        elif secas: ult += "; the other belts with it hold only leftovers"
         raise NoSePuede(f"cannot bring {item}: {ult}")
 
     # --- conexiones
@@ -261,10 +303,16 @@ class Mundo:
         if flu: return self._fluido(item, a, flu)
         if not any(item in e["lados"].values() for e in f["entra"]): raise NoSePuede(f"{a} does not take {item}; it takes " + ", ".join(sorted({v for e in f['entra'] for v in e['lados'].values()} | {x['fluido'] for x in f['fluidos']})))
         self.mezclas(a); metas = [((e["mezcla"][0], e["mezcla"][1] + (-1 if k == "1" else 1)), S if k == "1" else N) for e in f["entra"] for k, v in e["lados"].items() if v == item]
-        ents, p = self.lleva(item, metas, ((self.F[n]["sale"]["c"][0], self.F[n]["sale"]["c"][1]), E) if libre else None, self.F[n]["sale"]["tipo"] if libre else "transport-belt"); g = self.construye(ents, de=a)
+        ents, p = self.lleva(item, metas, ((self.F[n]["sale"]["c"][0], self.F[n]["sale"]["c"][1]), E) if libre else None, self.F[n]["sale"]["tipo"] if libre else "transport-belt")
+        flujo = "" if libre else self._flujo(p, item, a)
+        g = self.construye(ents, de=a)
         if libre: self.F[n]["destino"] = a
         f["conectado"].append(item); self.guarda()
-        return f"CONNECTED: {item} now goes from the belt at {p[0]},{p[1]} to {len(metas)} input(s) of {a}, with {len(ents)} pieces." + self.espera(a), g
+        return f"CONNECTED: {item} now goes from the belt at {p[0]},{p[1]} to {len(metas)} input(s) of {a}, with {len(ents)} pieces.{flujo}" + self.espera(a), g
+    def _flujo(self, p, item, a):
+        r, cofre = self.caudal(p, item)
+        if r: return f" What feeds that belt can make up to {r:.0f}/min, shared with whatever already uses it."
+        return f" WARNING: nothing that makes {item} feeds that belt" + (f", only chests that hold {cofre} now" if cofre else ", it only has leftovers") + f"; {a} will stop when they run out. Making {item} in a factory of yours would last."
 
     def _fluido(self, item, a, flu):
         # Factorio corta el fluido de una red entera si mide más de 'tope' casillas: no se alarga ninguna por encima
@@ -386,16 +434,20 @@ class Mundo:
          for _,p in pairs(s.find_entities_filtered{force=f,type="pipe"}) do local x=p.get_fluid(1) if x then o[x.name]=(o[x.name] or 0)+2 end end rcon.print(helpers.table_to_json(o))''' % ",".join(f'"{x}"' for x in SALTO))
         return {i for i, n in t.items() if n >= 6} if isinstance(t, dict) else set()
     def traible(self, item):
-        """¿Encontraría 'connect' de dónde sacarlo? Que una cinta lo lleve no basta: hace falta sitio para el divisor."""
-        if item in self.C.d["fluidos"] or any(f["item"] == item and f["sale"] for f in self.F.values()): return True
-        M = {}
+        """¿Encontraría 'connect' de dónde sacarlo? Que una cinta lo lleve no basta: hace falta sitio para el divisor. "flows": le sigue entrando; "leftovers": solo hay restos o un cofre; "": no."""
+        if item in self.C.d["fluidos"] or any(f["item"] == item and f["sale"] for f in self.F.values()): return "flows"
+        M = {}; restos = []
         for t in self.tomas(item, self.centro()):
             z = t[0] // 32 * 32, t[1] // 32 * 32
             if z not in M:
                 if len(M) == 12: break
                 M[z] = self.mapa((z[0] - 4, z[1] - 4, z[0] + 36, z[1] + 36))
-            if self._toma(M[z], t, item) and self._pura(t, item): return True
-        return False
+            if any(self._misma(t, u) for u in restos): continue
+            if self._toma(M[z], t, item) and self._pura(t, item):
+                if self.caudal(t, item)[0]: return "flows"
+                restos.append(t)
+                if len(restos) == 8: break
+        return "leftovers" if restos else ""
     def fuentes(self, items):
         """Dónde está lo más cercano de cada cosa: la salida libre de una fábrica nuestra o una cinta de la base."""
         c = self.centro(); r = []
