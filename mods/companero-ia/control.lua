@@ -2,6 +2,7 @@
 local terreno = require("terreno")
 local calculadora = script.active_mods["factorio-calc-ingame"] and require("calculadora")
 local tren = require("tren")
+local planoteca = require("planoteca")
 local FL = math.floor
 
 -- La bolsa hace de mochila de la IA. En un mapa sin jugadores recibe lo mismo que le daría el juego a uno al empezar.
@@ -251,6 +252,7 @@ local function con(fn) return function(j)
 end end
 
 remote.add_interface("companero_ia", {
+  planos = con(function(s, f, d) return planoteca.lista(d) end), pon_plano = con(function(s, f, d) return planoteca.pon(s, f, d, limpia) end), quita_plano = con(planoteca.quita), vale_plano = con(function() return planoteca.vale(script) end), ficha = con(function(s, f, d) return planoteca.ficha(d) end),
   zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), fabrica = con(fabrica), mete = con(mete),
   tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), semaforos_antes = con(tren.semaforos_antes), cambia_semaforos = con(function(s, f, d) return tren.cambia_semaforos(s, f, d, bolsa(), cobra) end), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
   materiales = con(function(s, f) return materiales(s, f) end),
