@@ -1,5 +1,5 @@
 """Pruebas que no necesitan Factorio: configuración, cliente del modelo con un servidor de mentira, protocolo MCP y limpieza del repositorio."""
-import http.server, json, os, pathlib, re, subprocess, sys, tempfile, threading
+import http.server, json, math, os, pathlib, re, subprocess, sys, tempfile, threading
 from factorio_ia import config, mcp, modelo
 from factorio_ia.acciones import ACCIONES, MOLDE, SISTEMA, esquema
 from factorio_ia.herramientas import accion
@@ -74,6 +74,40 @@ def pasa(mira):
     W = Mundo.__new__(Mundo); W.F = {"F1": {"caja": [100, 0, 110, 10]}}; W.J = lambda s: {"t": [[50, 0, "7"]], "redes": {"7": [-240, 0, 50, 5]}, "tope": 320}
     try: W._fluido("crude-oil", "F1", [{"c": (100, 5)}]); mira("tuberías: red demasiado larga", False)
     except NoSePuede as e: mira("tuberías: red demasiado larga", "longer than 320" in str(e), e)
+    # al unir fábricas, lo que viene de fuera tiene que poder llegar: en línea recta desde el borde, sin cintas por medio
+    from factorio_ia import unir
+    c = json.loads((config.RAIZ / "pruebas/entradas_tapadas.json").read_text(encoding="utf-8")); malas = []
+    for hueco in (6, 9):
+        orden = {}
+        for _ in range(6):
+            try: E_, _r = unir._monta(c["fabricas"], c["objetivo"], hueco, orden); break
+            except unir.NoSeUne: E_ = None
+        if not E_: malas.append(f"{hueco}: sin camino"); continue
+        ocupa = {z for e in E_ for z in unir._casillas(e)}; izq = min(x for x, _ in ocupa); malas += [(hueco, e["x"], e["y"]) for e in E_ if e.get("source") and any((x, math.floor(e["y"])) in ocupa for x in range(izq, math.floor(e["x"])))]
+        if sum(len(e["source"]) for e in E_ if e.get("source")) != sum(_r["crudos"].values()): malas.append(f"{hueco}: falta una entrada")
+    mira("unir: ninguna entrada de fuera queda encerrada", not malas, malas)
+    # el mismo plan para otro pedido no es el mismo intento, y un plan de algo que se preguntó antes se juzga como eso
+    from factorio_ia import herramientas as H
+    C = N(id=lambda i: i, lee=lambda i, m=False: (i, ""), items={"rojo", "gris"}, d={"maquinas": {"m"}}, ajustes=lambda: None, cintas=lambda: None); pedidos = []
+    def coloca(plan, o, n, mat, *_): pedidos.append(o); return {"ok": False, "informe": f"no vale para {o}"}, None
+    antes_, H.coloca = H.coloca, coloca
+    try:
+        h = H.Herramientas(C); h.pide = ("rojo", 20.0, ["a"]); h.pedidos = {"rojo": h.pide}; plan = [{"make": "gris", "machine": "m", "inputs": ["a"]}]
+        h._construye(plan); h.pide = h.pedidos["gris"] = ("gris", 20.0, ["a"]); r = h._construye(plan)[0]; mira("construir: corregir el pedido cuenta", pedidos == ["rojo", "gris"] and "same plan" not in r, (pedidos, r)); r = h._construye(plan)[0]; mira("construir: repetir lo mismo se avisa", "same plan" in r and len(pedidos) == 2, r)
+        h.pide = ("rojo", 5.0, []); h.pedidos = {"gris": ("gris", 9.0, []), "rojo": h.pide}; pedidos.clear(); h._construye(plan); mira("construir: vale lo que preguntó antes", pedidos == ["gris"], pedidos)
+    finally: H.coloca = antes_
+    # si la partida acaba en el informe, el informe sale con lo comprobado
+    from factorio_ia import bucle
+    J = finge("parada"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None
+    M = N(pregunta=lambda msgs: ({"content": '{"action":"answer","text":"Todo va bien."}', "reasoning_content": ""}, {})); f_ = bucle.RESULTADOS
+    with tempfile.TemporaryDirectory() as d_:
+        bucle.RESULTADOS = pathlib.Path(d_)
+        try: t = bucle.juega(J, M, 1, "x", di=lambda *_: None)
+        finally: bucle.RESULTADOS = f_
+    mira("informe: en el último turno sale con la verdad", t[0]["resultado"] == "" and "no funcionan F1" in t[0]["accion"]["text"], t)
+    # "listo para traer" solo si de verdad cabe el divisor
+    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W._pura = lambda t, i: True
+    lleno = {(x, y) for x in range(12) for y in range(12)}; W.mapa = lambda c: N(lleno=lleno); mira("traer: una cinta sin sitio al lado no vale", not W.traible("x")); W.mapa = lambda c: N(lleno={(5, 5)}); mira("traer: con sitio al lado sí", W.traible("x"))
     # limpieza del repositorio
     try: L = subprocess.run(["git", "ls-files"], cwd=config.RAIZ, capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     except (OSError, subprocess.CalledProcessError): L = []

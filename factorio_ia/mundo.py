@@ -385,6 +385,17 @@ class Mundo:
         t = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local o={} for _,b in pairs(s.find_entities_filtered{force=f,type="transport-belt",name={%s}}) do if b.belt_shape=="straight" then local a,c=b.get_transport_line(1),b.get_transport_line(2) local k for _,l in pairs{a,c} do for _,i in pairs(l.get_contents()) do if k and k~=i.name then k=false elseif k==nil then k=i.name end end end if k then o[k]=(o[k] or 0)+1 end end end
          for _,p in pairs(s.find_entities_filtered{force=f,type="pipe"}) do local x=p.get_fluid(1) if x then o[x.name]=(o[x.name] or 0)+2 end end rcon.print(helpers.table_to_json(o))''' % ",".join(f'"{x}"' for x in SALTO))
         return {i for i, n in t.items() if n >= 6} if isinstance(t, dict) else set()
+    def traible(self, item):
+        """¿Encontraría 'connect' de dónde sacarlo? Que una cinta lo lleve no basta: hace falta sitio para el divisor."""
+        if item in self.C.d["fluidos"] or any(f["item"] == item and f["sale"] for f in self.F.values()): return True
+        M = {}
+        for t in self.tomas(item, self.centro()):
+            z = t[0] // 32 * 32, t[1] // 32 * 32
+            if z not in M:
+                if len(M) == 12: break
+                M[z] = self.mapa((z[0] - 4, z[1] - 4, z[0] + 36, z[1] + 36))
+            if self._toma(M[z], t, item) and self._pura(t, item): return True
+        return False
     def fuentes(self, items):
         """Dónde está lo más cercano de cada cosa: la salida libre de una fábrica nuestra o una cinta de la base."""
         c = self.centro(); r = []

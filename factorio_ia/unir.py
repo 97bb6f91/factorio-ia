@@ -164,7 +164,29 @@ def _monta(F, objetivo, hueco, orden):
             if t[0] == "tubo": P.tubo(t[2], t[3], t[4], t[1])
             else: P.lleno.discard(t[7]); P.cinta(t[2], t[3], t[4], t[5], t[6], t[1])
         except NoSeUne: orden[clave(t)] = min(orden.values(), default=0) - 1; raise      # la próxima vez, el que falló va primero
+    _abre(P)
     return P.ents, {"crudos": crudos, "ancho": x1, "alto": y}
+
+def _abre(P):
+    """Cada entrada que viene de fuera tiene que poder alcanzarse desde la izquierda del bloque: si las cintas que unen las fábricas la encierran, se saca hasta el borde."""
+    izq = min(c[0] for e in P.ents for c in _casillas(e)); borde = izq - 3; fuera = [e for e in P.ents if e.get("source")]; usadas, tapadas = [], []
+    for e in fuera:
+        x, y = math.floor(e["x"]), math.floor(e["y"]); via = {(a, y) for a in range(izq - 1, x)}
+        if via & P.lleno: tapadas.append(e)
+        else: P.lleno |= via; usadas.append(y)
+    P.limites = (borde, *P.limites[1:])
+    for e in sorted(tapadas, key=lambda e: e["x"]):
+        x, y = math.floor(e["x"]), math.floor(e["y"]); probadas = 0
+        for b in sorted(range(P.limites[1] + 2, P.limites[3] - 1), key=lambda b: abs(b - y)):
+            if (borde, b) in P.lleno or any(abs(b - u) < 3 for u in usadas): continue
+            if probadas >= 12: break
+            probadas += 1; copia = (list(P.ents), set(P.lleno), set(P.tramos)); P.ents = [z for z in P.ents if z is not e]      # la pieza de la entrada se cambia por el final del tramo nuevo
+            P.pon({"name": e["name"], "x": borde + .5, "y": b + .5, "dir": E, "id": "entrada", "kind": "belt", "source": e["source"]})
+            try: P.cinta((borde, b), E, (x, y), E, e["name"], "entrada")
+            except NoSeUne: P.ents, P.lleno, P.tramos = copia; continue
+            usadas.append(b); break
+        else: raise NoSeUne("entrada encerrada")
+        if any(z is e for z in P.ents): raise NoSeUne("entrada encerrada")
 
 def une(F, objetivo, por_min, limite=40):
     """Devuelve el resultado de probar todas las fábricas unidas, alimentadas solo con lo que ninguna de ellas fabrica."""

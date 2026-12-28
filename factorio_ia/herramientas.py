@@ -28,7 +28,7 @@ def accion(m):
 class Herramientas:
     """pedido = (objeto, por minuto, lo que entra de fuera). Sin pedido, vale el último 'requirements' que hizo la IA."""
     def __init__(self, consulta, pedido=None, limite=15):
-        self.C, self.pedido, self.limite, self.fallidos, self.hecho, self.avisado, self.repes = consulta, pedido, limite, {}, False, False, 0; self.historia = []; self.pide = self.ultimo = self.union = None; self.lista, self.hechas, self.disenos = [], set(), {}      # fábricas de un pedido grande y cuáles están ya
+        self.C, self.pedido, self.limite, self.fallidos, self.hecho, self.avisado, self.repes = consulta, pedido, limite, {}, False, False, 0; self.historia = []; self.pide = self.ultimo = self.union = None; self.pedidos = {}; self.lista, self.hechas, self.disenos = [], set(), {}      # fábricas de un pedido grande y cuáles están ya
 
     def ejecuta(self, a):
         """Devuelve (texto para la IA, resultado de construir o None)."""
@@ -52,6 +52,7 @@ class Herramientas:
                 if not any(f["sale"] == i for f in self.lista[:-1]): self.lista, self.hechas, self.disenos = (F if len(F) > 1 else []), set(), {}      # preguntar por una de las partes no borra la lista
             if i and "From the final product down" in t:
                 self.pide = (i, float(a["per_min"]), cad["base"])       # lo que el propio texto dice que viene de fuera, carbón incluido
+                self.pedidos.pop(i, None); self.pedidos[i] = self.pide
             return t, None
         if q == "report_issue":
             # Se guarda con lo último que pasó de verdad, para poder repetirlo sin fiarse solo de lo que cuenta la IA.
@@ -83,10 +84,11 @@ class Herramientas:
 
     def _construye(self, pasos):
         ped = self.pedido or self.pide
-        if self.lista and not self.pedido and isinstance(pasos, list):      # de las fábricas de la lista, la que hace el producto más avanzado de este plan
+        if not self.pedido and isinstance(pasos, list):
             hace = {self.C.id(s["make"]) for s in pasos if isinstance(s, dict) and s.get("make")}
-            f = next((f for f in reversed(self.lista) if f["sale"] in hace), None)
+            f = next((f for f in reversed(self.lista) if f["sale"] in hace), None)      # de las fábricas de la lista, la que hace el producto más avanzado de este plan
             if f: ped = (f["sale"], f["por_min"], f["entra"])
+            elif ped and ped[0] not in hace: ped = next((p for i, p in reversed(self.pedidos.items()) if i in hace), ped)      # el plan es de algo que preguntó antes de lo último
         if not ped: return "Call requirements first, so I know which item, how many per minute and what is already available.", None
         pasos = [pasos] if isinstance(pasos, dict) else pasos; st, notas, malos = [], [], []
         for i, s in enumerate(pasos if isinstance(pasos, list) else [], 1):
@@ -98,7 +100,7 @@ class Herramientas:
             st.append({"make": n, "machine": m, "count": s.get("count", 1), **({"inputs": [x for x, _ in r]} if ent else {})})
         nota = (" " + " ".join(dict.fromkeys(notas))) if notas else ""
         if malos: return "NOT BUILT: " + " ".join(dict.fromkeys(malos)) + nota, None
-        o, n, mat = ped; clave = json.dumps(st, sort_keys=True)
+        o, n, mat = ped; clave = json.dumps([st, o, n, sorted(mat or [])], sort_keys=True)      # el mismo plan para otro pedido no es el mismo intento
         if clave in self.fallidos:
             self.repes += 1
             if self.repes > 1: return "NOT BUILT: the same failed plan again. Stop building and send \"answer\": tell the user honestly what cannot be built and why. Reason: " + self.fallidos[clave], None

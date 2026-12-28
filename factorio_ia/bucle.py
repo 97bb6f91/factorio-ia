@@ -20,6 +20,7 @@ def juega(J, M, turnos, nombre, di=print):
         a = accion(m)
         if not a: res, a = "Invalid action. Send exactly one JSON action, for example {\"action\":\"status\"}.", {"action": "?"}
         else:
+            if a["action"] == "answer" and not quedan: J.avisado = True      # último turno: el informe sale ya, con lo que haya comprobado el programa
             try: res = J.ejecuta(a)
             except Exception as e: fallo = f"{type(e).__name__}: {str(e)[:400]}"; res = f"TOOL ERROR (the program failed, not you): {fallo}"; J.pausa()
             if "TOOL ERROR" in res: fallo = fallo or res[:400]
