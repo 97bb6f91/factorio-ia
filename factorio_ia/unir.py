@@ -23,7 +23,7 @@ class Plano:
 
     def cinta(self, desde, dire, meta, dir_meta, tipo, nom):
         """Traza una cinta: sale de la casilla 'desde' mirando a 'dire' y su última pieza está en 'meta' mirando a 'dir_meta'."""
-        salto, nombre = SALTO[tipo], tipo.replace("transport-belt", "underground-belt")
+        salto, nombre = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo], tipo.replace("transport-belt", "underground-belt")
         h = lambda c: abs(c[0] - meta[0]) + abs(c[1] - meta[1])
         libre = lambda c: self.dentro(c) and (c not in self.lleno or c == meta)
         cola, coste, de, k = [(h(desde), 0, desde, dire, 0)], {(desde, dire): 0}, {}, 0

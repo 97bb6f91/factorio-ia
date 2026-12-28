@@ -179,6 +179,7 @@ def pasa(mira):
     R_ = lambda e, p, cat="crafting", s=1, ok=True: {"e": e, "p": p, "cat": [cat], "s": s, "ok": ok}; W = Mundo.__new__(Mundo); W.F = {}; W.nuevas = []; bolsa = {"iron-ore": 50, "coal": 20, "stone-furnace": 1}; W.mod = lambda q, **k: bolsa
     W.C = N(d={"crudos": ["iron-ore", "coal", "stone"], "fluidos": [], "recetas": {"iron-plate": R_({"iron-ore": 1}, {"iron-plate": 1}, "smelting", 3.2), "gear": R_({"iron-plate": 2}, {"gear": 1}), "chapa": R_({"gear": 1}, {"chapa": 1}, ok=False)}}, receta=lambda i: i if i in W.C.d["recetas"] else None)
     g, _ = W.paga({"gear": 5}); mira("a mano: funde solo si hay mineral y horno", g.get("iron-ore") == 10 and g.get("coal", 0) >= 1, g)
+    W._bloqueado = lambda i: ""
     try: W.paga({"gear": 100}); mira("a mano: dice todo lo que falta", False)
     except NoSePuede as e: mira("a mano: dice todo lo que falta", "Everything still to gather" in str(e) and "150 iron-ore" in str(e), e)
     bolsa.pop("stone-furnace"); bolsa["stone"] = 5; W.C.d["recetas"]["stone-furnace"] = R_({"stone": 5}, {"stone-furnace": 1})
