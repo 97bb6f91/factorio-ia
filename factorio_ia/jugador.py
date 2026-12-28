@@ -126,7 +126,7 @@ class Partida:
         """Lo que investigan ahora los laboratorios: (velocidad, cuántos trabajan, cuántos hay)."""
         labs = d_(d.get("labs")); tot = sum(labs.values()); w = labs.get("working", 0); return ((d.get("vel") or 0) * w / tot if tot else 0, w, tot)
     def estado(self):
-        if not self.ini: self.corre(1 / 60)      # al abrir una partida, lo que muestran las máquinas puede ser viejo
+        if not self.ini: self.W.instante()      # al abrir una partida, lo que muestran las máquinas puede ser viejo
         self.C.refresca(); d = self.W.J(ESTADO); self.ini = self.ini or self.ritmo(d); l = [f"Game time {d['hora']} h."]
         l.append(f"Research: {d['inv'][0]} at {d['inv'][1]}%; queue: {', '.join(l_(d['cola'])) or 'empty'}." if d.get("inv") else "Research: NOTHING is being researched; the queue is empty.")
         labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else "Labs: none.")
@@ -210,8 +210,8 @@ class Partida:
         except NoSePuede as e: t = f"NOT DONE: {e}."
         t += self._cobra_tiempo()
         if a.get("action") not in ("status", "wait") and (n := set(C := self.W.caidos()) - self._rotas): t += f" WARNING: enemies have destroyed pieces of {', '.join(sorted(q or 'the rest of the base' for q in n))}; the status says which."; self._rotas = set(C)
-        # el juego está en pausa: un segundo para que las máquinas se enteren de lo nuevo (la luz, por ejemplo) antes de mirarlas
-        if a.get("action") in ("build", "connect", "power", "labs", "mine", "train", "power_plant", "repair", "defend", "dismantle") and not t.startswith("NOT"): self.corre(1 / 60); self.obra = int(self.W.L("rcon.print(game.tick)"))
+        # el juego está en pausa: unos instantes para que las máquinas se enteren de lo nuevo (la luz, por ejemplo) antes de mirarlas
+        if a.get("action") in ("build", "connect", "power", "labs", "mine", "train", "power_plant", "repair", "defend", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
         return t
     def _hace(self, a):

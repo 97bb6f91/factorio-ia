@@ -456,22 +456,31 @@ class Mundo(Trenes):
         self.F[a]["conectado"].append(item); self.guarda()
         return f"CONNECTED: {item} pipe laid from the base network to {a}, {sum(ps)} pieces." + self.espera(a), g
 
-    def _labs(self, item, n, bloque=None):
-        """Lleva una ciencia a los laboratorios. bloque: solo a ese grupo nuestro, y entonces puede salir de una cinta de la base."""
+    def _cintas_labs(self, item):
         # Carriles vacíos de las cintas de las que cogen los brazos de los laboratorios, siguiendo la cinta hacia atrás.
-        t = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local V={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local o={} local vistos={} local labs={} local acepta=false
+        return self.J('''local s,f=game.surfaces.nauvis,game.forces.player local V={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local o={} local vistos={} local labs={} local acepta=false
          for _,l in pairs(s.find_entities_filtered{force=f,type="lab"}) do for _,i in pairs(l.prototype.lab_inputs) do if i=="%s" then acepta=true end end end
          for _,i in pairs(s.find_entities_filtered{force=f,type="inserter"}) do local l=i.drop_target local b=i.pickup_target if l and l.type=="lab" and b and b.type=="transport-belt" then local x=b local k=0
            local id=nil local cam={} while x and k<120 do cam[#cam+1]=x k=k+1 local q=x.belt_neighbours.inputs x=(#q==1 and q[1].type=="transport-belt") and q[1] or nil end
            local cab=cam[#cam].unit_number o[cab]=o[cab] or {labs={},cinta={}} o[cab].labs[l.unit_number]=true if #cam>#o[cab].cinta then o[cab].cinta=cam end end end
          local z={} for _,g in pairs(o) do local nl=0 for _ in pairs(g.labs) do nl=nl+1 end local v={true,true} local ti=false for _,b in pairs(g.cinta) do if b.get_item_count("%s")>0 then ti=true end for l=1,2 do local q=b.get_transport_line(l) if #q>q.get_item_count("%s") then v[l]=false end end end
           local c={} for _,b in pairs(g.cinta) do c[#c+1]={math.floor(b.position.x),math.floor(b.position.y),b.direction,b.belt_shape} end z[#z+1]={labs=nl,vacio=v,cinta=c,tiene=ti} end rcon.print(helpers.table_to_json{acepta=acepta,g=z})''' % (item, item, item))
+    def _ciencias_sin_sitio(self):
+        """Ciencias que ya hace una fábrica nuestra, que aún no van a los laboratorios y que no caben en ninguna de las cintas que los alimentan."""
+        r = []
+        for i in dict.fromkeys(f["item"] for f in self.F.values() if f["clase"] == "factory" and f["sale"] and not f.get("destino") and "labs" not in f["conectado"]):
+            t = self._cintas_labs(i)
+            if t["acepta"] and t["g"] and not any(g.get("tiene") for g in t["g"]) and not any(self._carriles(g, i) for g in t["g"]): r.append(i)
+        return r
+    def _labs(self, item, n, bloque=None):
+        """Lleva una ciencia a los laboratorios. bloque: solo a ese grupo nuestro, y entonces puede salir de una cinta de la base."""
+        t = self._cintas_labs(item)
         if not t["acepta"]: raise NoSePuede(f"the labs do not take {item}")
         if not n and not bloque: raise NoSePuede(f"no factory of yours delivers {item}; build one first")
         f = self.F[n or bloque]
         otra = bool(n and ("labs" in f["conectado"] or f.get("destino")))      # la salida ya tiene dueño: otra línea, sacada de la cinta que ya lleva esa ciencia, a los laboratorios que aún no la tienen
         if bloque and item in self.F[bloque]["conectado"]: raise NoSePuede(f"{item} is already connected to {bloque}" + self._llegan(item, bloque))
-        s0 = f["sale"]; nada = "every belt that feeds the labs has both lanes busy with other sciences. New labs get their own belts: use labs to build a block, and then connect this science to it"
+        s0 = f["sale"]; nada = "every belt that feeds the labs has both lanes busy with other sciences. Use labs with how many more you want: as this science has no room, they will be a separate block with its own belts, and it will be connected to them with the others"
         if not t["g"]: nada = "no belt feeds the labs; put the packs in by hand with feed, or build labs with the labs action"
         if bloque:
             x0, y0, x1, y1 = self.F[bloque]["caja"]; t["g"] = [g for g in t["g"] or [] if x0 <= g["cinta"][0][0] <= x1 and y0 <= g["cinta"][0][1] <= y1]
@@ -760,7 +769,9 @@ class Mundo(Trenes):
         L = L if isinstance(L, list) else []; nom, cable, zona = self.poste()
         if not L: return self._bloque_labs(cuantos, nom)
         # Al lado de los que hay solo si el vecino tiene todas las ciencias: cada uno recibe nada más que lo que tenga su vecino.
-        usan = {i for l in L for i in l_(l[2])}; llenos = [l for l in L if usan <= set(l_(l[2]))]; ents, hechos = self._junto(L, llenos, cuantos, nom, cable, zona); t, gasto = [], Counter()
+        usan = {i for l in L for i in l_(l[2])}; llenos = [l for l in L if usan <= set(l_(l[2]))]; nuevas = [i for i in self._ciencias_sin_sitio() if i not in usan]
+        # una ciencia nueva que no cabe en las cintas de ahora necesita un bloque con las suyas: pegados a los de antes no la recibirían
+        ents, hechos = ([], 0) if nuevas else self._junto(L, llenos, cuantos, nom, cable, zona); usan |= set(nuevas); t, gasto = [], Counter()
         if hechos:
             gasto.update(self.construye(ents)); n = self.nueva(clase="labs", item="research", por_min=hechos, conectado=["power"], caja=self._caja_de(ents), piezas=self._lista(ents))
             t.append(f"PLACED: {n} adds {hechos} labs next to the ones there were; arms pass them the science packs of their neighbour" + (f" ({', '.join(sorted(usan))})" if usan else "") + ". They have power.")
@@ -783,7 +794,7 @@ class Mundo(Trenes):
                         try: trae(i)
                         except NoSePuede as e: no.append((i, e))
                 no = [f"{i} ({e})" for i, e in no]; luz += f" ({corrido:.0f} minutes passed to fill the belts)" if corrido else ""
-                t.append(f"PLACED: {n} is a separate block of {cuantos - hechos} labs, {luz}, because {'no more' if hechos else 'none'} fit next to labs that have every science. Sciences connected to it: {', '.join(van) or 'none'}." + (f" NOT connected: {'; '.join(no)}. Its labs cannot work on technologies that need them." if no else ""))
+                t.append(f"PLACED: {n} is a separate block of {cuantos - hechos} labs, {luz}, because {'the belts of the other labs have no room for ' + ', '.join(nuevas) if nuevas else ('no more' if hechos else 'none') + ' fit next to labs that have every science'}. Sciences connected to it: {', '.join(van) or 'none'}." + (f" NOT connected: {'; '.join(no)}. Its labs cannot work on technologies that need them: solve that, and then use connect with each one to {n}, not labs again." if no else ""))
             except NoSePuede as e: t.append(f"The other {cuantos - hechos} do not fit: {e}.")
         elif hechos < cuantos: t.append(f"Only {hechos} of {cuantos} fit.")
         if not gasto: raise NoSePuede(" ".join(t) or "no free ground next to the labs with power in reach")
