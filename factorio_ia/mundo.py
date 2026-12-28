@@ -173,6 +173,16 @@ class Mundo:
          local function solo(e) for l=1,2 do local k=e.get_transport_line(l) if k.get_item_count("%s")<#k then return false end end return true end
          for _,lado in pairs{"inputs"} do local c={b} for paso=1,40 do local n={} for _,e in pairs(c) do for _,v in pairs(e.belt_neighbours[lado]) do if v.type=="transport-belt" then n[#n+1]=v if not solo(v) then ok=false end end end end if not ok or #n==0 or #n>4 then break end c=n end if not ok then break end end rcon.print(ok and 1 or 0)''' % (t[0], t[1], item)) == "1"
 
+    def ajenos(self, t, item):
+        """Qué otras cosas entran, por mucho que haya que subir, en la cinta t: con divisores, subterráneos y lo que ponen las máquinas aunque aún no haya llegado. Una sola que nadie gaste acaba tapando la línea."""
+        r = self.J('''local s=game.surfaces.nauvis local it="%s" local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,type="transport-belt"}[1] if not b then rcon.print("{}") return end
+         local vis,cola,i,o={[b.unit_number]=true},{b},1,{} local x0,y0,x1,y1=b.position.x,b.position.y,b.position.x,b.position.y
+         local function mete(q) if q and not vis[q.unit_number] then local f=q.type=="splitter" and q.splitter_filter if f and (type(f.name)=="string" and f.name or f.name and f.name.name)==it then return end vis[q.unit_number]=true cola[#cola+1]=q local p=q.position x0,y0,x1,y1=math.min(x0,p.x),math.min(y0,p.y),math.max(x1,p.x),math.max(y1,p.y) end end
+         while cola[i] and i<4000 do local e=cola[i] i=i+1 for l=1,e.get_max_transport_line_index() do for _,c in pairs(e.get_transport_line(l).get_contents()) do if c.name~=it then o[c.name]=(o[c.name] or 0)+c.count end end end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end
+         for _,e in pairs(s.find_entities_filtered{force="player",type="inserter",area={{x0-3,y0-3},{x1+3,y1+3}}}) do local d,p=e.drop_target,e.pickup_target if d and d.unit_number and vis[d.unit_number] and p and p.type=="assembling-machine" then local q=p.get_recipe() if q then for _,z in pairs(q.products) do if z.type=="item" and z.name~=it then o[z.name]=(o[z.name] or 0)+100 end end end end end
+         rcon.print(helpers.table_to_json(o))''' % (item, t[0], t[1]))
+        return sorted(k for k, n in r.items() if n > 3) if isinstance(r, dict) else []      # hasta 3 piezas perdidas no son una mezcla
+
     def caudal(self, t, item):
         """(por minuto como mucho, cuánto queda en cofres) de lo que alimenta la cinta t, siguiéndola hacia atrás. (0, 0): solo tiene restos."""
         r = self.J('''local s=game.surfaces.nauvis local it="%s" local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,type="transport-belt"}[1] if not b then rcon.print("{}") return end
@@ -215,13 +225,13 @@ class Mundo:
         nom = f"{item}"; prox = metas[0][0]; ult = "no belt carries it alone with room beside it for a splitter"
         cands = [None] if origen else self.tomas(item, prox)
         usados = []; rapidas = list(SALTO); hay = self.C.cintas()
-        secas = []
+        secas, sucias, mezcladas = [], [], {}
         def vivas():
             """Las cintas a las que sigue entrando material, después las que vacían un cofre. Las que solo tienen restos no valen."""
             restos, cofres = [], []; mira = 0
             for t in cands:
                 if not t: yield t; continue
-                if any(abs(t[0] - u[0]) + abs(t[1] - u[1]) < 25 for u in usados) or any(self._misma(t, u) for u in restos): continue
+                if any(abs(t[0] - u[0]) + abs(t[1] - u[1]) < 25 for u in usados) or any(self._misma(t, u) for u in restos + sucias): continue
                 if not self._pura(t, item): continue
                 mira += 1
                 if mira > 150: break
@@ -229,8 +239,9 @@ class Mundo:
                     restos.append(t)
                     if q[1]: cofres.append(t)
                     continue
+                if x := self.ajenos(t, item): sucias.append(t); mezcladas.update(dict.fromkeys(x)); continue
                 yield t
-            secas.extend(t for t in restos if t not in cofres); yield from cofres
+            secas.extend(t for t in restos if t not in cofres); yield from (c for c in cofres if not self.ajenos(c, item))
         def intentos():
             for t in vivas():
                 p = origen[0] if origen else (t[0], t[1])
@@ -272,7 +283,8 @@ class Mundo:
                         if not ok: raise NoSeUne(nom)
                 return [e for e in M.ents if e["name"] != "vieja"], p
             except NoSeUne: ult = f"no free path from the belts at {p[0]},{p[1]}"
-        if secas and not usados: ult = "the only belts with it hold leftovers: nothing is making it for them now. Make it in a factory"
+        if mezcladas and not usados: ult = f"the belts with it also carry {', '.join(list(mezcladas)[:4])}, and what nobody takes would block the line. Make {item} in a factory of yours"
+        elif secas and not usados: ult = "the only belts with it hold leftovers: nothing is making it for them now. Make it in a factory"
         elif secas: ult += "; the other belts with it hold only leftovers"
         raise NoSePuede(f"cannot bring {item}: {ult}")
 
@@ -387,11 +399,18 @@ class Mundo:
         """Lados (0, 1) de esa cinta por los que puede ir la ciencia. Un lado reservado para otra no vale aunque ahora esté vacío: puede que aún no le haya llegado nada."""
         C = {tuple(c[:2]) for c in g["cinta"]}; res = {l: {r["item"] for f in self.F.values() for r in f.get("carriles", []) if r["l"] == l and C & set(map(tuple, r["c"]))} for l in (0, 1)}
         return sorted((l for l, v in enumerate(g["vacio"]) if v and res[l] <= {item}), key=lambda l: item not in res[l])
+    def _tapon(self, item, bloque):
+        """Lo que hay en el lado de cinta de esa ciencia sin ser ella, o ""."""
+        C = [(c, r["l"]) for f in self.F.values() for r in f.get("carriles", []) if r["item"] == item for c in r["c"]]; x0, y0, x1, y1 = self.F[bloque]["caja"]; C = [(c, l) for c, l in C if x0 <= c[0] <= x1 and y0 <= c[1] <= y1]
+        if not C: return ""
+        r = self.J("local o={} for _,c in pairs{%s} do local b=game.surfaces.nauvis.find_entities_filtered{position={c[1]+.5,c[2]+.5},radius=.3,type='transport-belt'}[1] if b then for _,i in pairs(b.get_transport_line(c[3]).get_contents()) do if i.name~='%s' then o[i.name]=(o[i.name] or 0)+i.count end end end end rcon.print(helpers.table_to_json(o))" % (",".join("{%d,%d,%d}" % (*c, l + 1) for c, l in C), item))
+        return ", ".join(f"{n} {k}" for k, n in r.items()) if isinstance(r, dict) else ""
     def _llegan(self, item, bloque):
         """Si ya está conectada, lo que de verdad quiere saber es por qué no llega."""
         x0, y0, x1, y1 = self.F[bloque]["caja"]; d = self.J('''local s=game.surfaces.nauvis local a={{%d,%d},{%d,%d}} local n,t,c=0,0,0 for _,l in pairs(s.find_entities_filtered{name="lab",area=a}) do t=t+1 if l.get_inventory(defines.inventory.lab_input).get_item_count("%s")>0 then n=n+1 end end
          for _,b in pairs(s.find_entities_filtered{type={"transport-belt","underground-belt"},area=a}) do for l=1,2 do c=c+b.get_transport_line(l).get_item_count("%s") end end rcon.print(helpers.table_to_json{n=n,t=t,c=c})''' % (x0, y0, x1 + 1, y1 + 1, item, item))
         if d["n"] == d["t"]: return f", and all its {d['t']} labs have it. If they are not working, they lack another science"
+        if tapa := self._tapon(item, bloque): return f": but its line to {bloque} is BLOCKED by {tapa}, so waiting does not help. Dismantle {bloque} and build the labs again, or feed them by hand"
         return f": {d['n']} of its {d['t']} labs have it now, and there are {d['c']} on its belts. " + ("They are arriving; wait" if d["c"] > 4 * d["t"] else f"Few or none arrive: either the belt is still filling (wait a few minutes) or what feeds it does not give enough. Compare made and used of {item} in the status; if it falls short, build a factory of it and connect that to labs")
 
     def espera(self, n):
@@ -474,7 +493,7 @@ class Mundo:
                 M[z] = self.mapa((z[0] - 4, z[1] - 4, z[0] + 36, z[1] + 36))
             if any(self._misma(t, u) for u in restos): continue
             if self._toma(M[z], t, item) and self._pura(t, item):
-                if self.caudal(t, item)[0]: return "flows"
+                if self.caudal(t, item)[0] and not self.ajenos(t, item): return "flows"
                 restos.append(t)
                 if len(restos) == 8: break
         return "leftovers" if restos else ""

@@ -199,6 +199,12 @@ def pasa(mira):
     W = Mundo.__new__(Mundo); g_ = {"cinta": [[0, 0, 4, "straight"], [1, 0, 4, "straight"]], "vacio": [True, True]}; W.F = {"F2": {"carriles": [{"item": "verde", "l": 0, "c": [[1, 0]]}]}, "F3": {}}
     mira("carriles: el reservado no se da a otra", W._carriles(g_, "roja") == [1] and W._carriles(g_, "verde") == [0, 1])
     W.F["F3"]["carriles"] = [{"item": "roja", "l": 1, "c": [[0, 0]]}]; mira("carriles: se prefiere el suyo", W._carriles(g_, "roja") == [1] and W._carriles(g_, "azul") == [] and W._carriles({**g_, "cinta": [[9, 9, 4, "straight"]]}, "azul") == [0, 1])
+    # una cinta en la que más arriba entra otra cosa no vale (la ciencia militar tapó el carril de la verde)
+    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}, cintas=lambda: ["transport-belt"]); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W._pura = lambda t, i: True; W.caudal = lambda t, i: (9, 0); W.ajenos = lambda t, i: ["militar"]
+    try: W.lleva("verde", [((0, 0), 4)]); mira("traer: no coge de una cinta mezclada", False)
+    except NoSePuede as e: mira("traer: no coge de una cinta mezclada", "also carry militar" in str(e) and "factory of yours" in str(e), e)
+    # si el carril está tapado no se le dice que espere
+    W.F = {"F2": {"caja": [0, 0, 9, 9]}}; W.J = lambda s: {"n": 0, "t": 3, "c": 30}; W._tapon = lambda i, b: "12 militar"; mira("ciencia: si está tapada, lo dice", "BLOCKED by 12 militar" in W._llegan("verde", "F2") and "arriving" not in W._llegan("verde", "F2"))
     # lo que el modelo sospecha se guarda aunque no lo mande, con las jugadas que lo provocaron y sin gastarle nada
     from factorio_ia import herramientas as he_
     J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; dice, pens = [], iter(["All good.", "This is a contradiction between build and status.", "All good."])
@@ -225,7 +231,7 @@ def pasa(mira):
         finally: bucle.RESULTADOS = f_
     mira("turnos: se dicen todos", "8 actions in total" in vistos[0] and all(f"({8 - i} actions left" in v for i, v in enumerate(vistos[1:-1], 1)) and "keep the last one" in vistos[-2] and "keep the last one" not in vistos[1], vistos); mira("turnos: el último se dice claro", "LAST ACTION" in vistos[-1] and sum("LAST ACTION" in v for v in vistos) == 1, vistos[-1])
     # "listo para traer" solo si de verdad cabe el divisor
-    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W._pura = lambda t, i: True; W.caudal = lambda t, i: (60, 0)
+    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W.ajenos = lambda t, i: []; W._pura = lambda t, i: True; W.caudal = lambda t, i: (60, 0)
     lleno = {(x, y) for x in range(12) for y in range(12)}; W.mapa = lambda c: N(lleno=lleno); mira("traer: una cinta sin sitio al lado no vale", not W.traible("x")); W.mapa = lambda c: N(lleno={(5, 5)}); mira("traer: con sitio al lado sí", W.traible("x"))
     # una cinta a la que ya no le entra nada no cuenta como suministro: antes van las que tienen fábricas o minas detrás
     W.caudal = lambda t, i: (0, 40); mira("traer: se distingue la cinta que solo tiene restos", W.traible("x") == "leftovers")
