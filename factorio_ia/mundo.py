@@ -565,8 +565,8 @@ class Mundo(Trenes):
         return "leftovers" if restos else ""
     def _esperar(self, falta):
         """Lo que falta y ya hace una fábrica propia: también vale esperar, porque lo que se acumula en sus máquinas cuenta."""
-        H = [(i, n) for i in falta for n, f in self.F.items() if f["item"] == i and f["clase"] == "factory" and "power" in f["conectado"]][:3]
-        return "".join(f" {n} makes {i}: waiting also works, because what piles up inside its machines counts as stock." for i, n in H)
+        H = [(i, n) for i in falta for n, f in self.F.items() if f["item"] == i and f["clase"] == "factory" and {"power", *self.entradas(f)} <= set(f["conectado"])][:2]
+        return "".join(f". {n} makes {i}: waiting also works, because what piles up inside its machines counts as stock" for i, n in H)
     def hay_divisor(self):
         """Sacar algo de una cinta que ya va a otro sitio pide un divisor: al principio de la partida no lo hay."""
         T = self.mod("materiales"); return any(self.C.d["recetas"].get(s, {}).get("ok") or (T if isinstance(T, dict) else {}).get(s) for s in ("splitter", "fast-splitter", "express-splitter"))
