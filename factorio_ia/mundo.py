@@ -649,9 +649,11 @@ class Mundo(Trenes):
                             if len(D) < quiero and not lleno(x, yy, 3, 3) and veta(x - 1, yy - 1, 5, 5) >= 9 and not otra(x - 1, yy - 1, 5, 5): D.append((x, yy, dr)); k += 1
                         if not k: break
                         i += 1
+                    while D:      # si la cinta o los postes chocan con algo, la fila se acorta hasta donde quepa
+                        fin = max(q[0] for q in D) + 6
+                        if not lleno(x0, y, fin - x0 + 3, 1) and not any(lleno(x0 + j, y - 1, 1, 1) for j in range(-1, fin - x0, 7)): break
+                        D = [q for q in D if q[0] < fin - 6]
                     if not D: continue
-                    fin = max(q[0] for q in D) + 6
-                    if lleno(x0, y, fin - x0 + 3, 1) or any(lleno(x0 + j, y - 1, 1, 1) for j in range(-1, fin - x0, 7)): continue
                     n = (min(len(D), quiero), -(fin - x0), -abs(x0 - cx) - abs(y - cy))
                     if not mejor or n > mejor[0]: mejor = (n, D, x0, y, fin)
             if mejor and mejor[0][0] >= quiero: break
@@ -659,7 +661,7 @@ class Mundo(Trenes):
         _, D, x0, y, fin = mejor; ult = max(q[0] for q in D) + 3
         ents = [{"name": T, "x": x + 1.5, "y": yy + 1.5, "dir": dr} for x, yy, dr in D] + [{"name": cinta, "x": x + .5, "y": y + .5, "dir": E} for x in range(x0, fin + 1)] + [{"name": "small-electric-pole", "x": x0 + j + .5, "y": y - .5, "dir": 0} for j in range(-1, fin - x0, 7) if x0 + j <= ult + 1]
         g = self.construye(ents); r = len(D) * d["r"]; n = self.nueva(clase="mine", item=item, por_min=round(r), sale={"c": [fin, y], "tipo": cinta}, caja=self._caja_de(ents), piezas=self._lista(ents))
-        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n)}: up to {r:.0f}/min once it has power" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in one row or belt)" if r < por_min * .98 else "") + f". Its belt ends at ({fin},{y}); use connect to take the {item} to a factory.", g
+        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n)}: up to {r:.0f}/min once it has power" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + f". Its belt ends at ({fin},{y}); use connect to take the {item} to a factory.", g
 
     def _bombas(self, cerca):
         """Orillas donde cabe una bomba: [x, y, dirección, casilla del tubo], de cerca a lejos."""
@@ -809,7 +811,7 @@ class Mundo(Trenes):
         E = [{"name": "gun-turret", "x": x, "y": y, "dir": 0} for x, y in S]; self.paga({"gun-turret": k, "firearm-magazine": 10 * k}); gasto = Counter(self.construye(E)); g, cobra = self.paga({"firearm-magazine": 10 * k}); cobra(); gasto.update(g)
         caja = [min(x for x, _ in S) - 1, min(y for _, y in S) - 1, max(x for x, _ in S) + 1, max(y for _, y in S) + 1]; self.mod("mete", objeto="firearm-magazine", cantidad=10 * k, tipos=["ammo-turret"], area=[caja[:2], caja[2:]], pagado=True)
         t = self.nueva(clase="defence", item="firearm-magazine", por_min=k, conectado=["power"], destino=n, caja=caja, piezas=self._lista(E))
-        return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("where enemies attacked it in the last 20 minutes" if A else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + ", with 10 magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
+        return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("where enemies attacked it or its belts in the last 20 minutes" if A else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + ", with 10 magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
     def torretas(self, n): c = self.F[n]["caja"]; return self.mod("torretas", area=[c[:2], c[2:]])
     agotados = {}
     def caidos(self):
