@@ -8,7 +8,7 @@ ACCIONES = {
  "status": ({}, "The whole base: research, labs, production, power, stock and your constructions."),
  "look": ({"x": NUM, "y": NUM}, "Terrain, ores, water, enemies and buildings around a point."),
  "search": ({"text": T}, "Finds the internal name of an item."),
- "inspect": ({"item": T}, "Everything about an item, fluid or machine, also of mods: recipes, what uses it, size in tiles, energy, modules, where its fluids go in and out, and if build can place it."),
+ "inspect": ({"item": T}, "Everything about an item, fluid or machine, also of mods: recipes, what uses it, size in tiles, energy, modules, where its fluids go in and out, and if build can place it. With one of your constructions (\"item\":\"F1\") it gives its whole status."),
  "blueprints": ({}, "Lists the blueprints that the player has left for you, with what each one makes and takes. It is the way to use machines of mods that build cannot place."),
  "place_blueprint": ({"name": T, "near": T}, "Places one of those blueprints on a free spot of the base (\"near\":\"base\") or as close as it fits to one of your constructions (\"near\":\"F1\"), whole and paid from the stock. It then works like a factory of yours: give it power and connect what it takes."),
  "requirements": ({"item": T, "per_min": NUM, "available": L}, "Full chain for an item at a rate: machine counts, inputs, missing technologies and how to split it into factories. \"available\": items you will bring from outside with connect. Needed before build."),
