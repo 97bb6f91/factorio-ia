@@ -360,15 +360,14 @@ class Mundo:
         if not n and not bloque: raise NoSePuede(f"no factory of yours delivers {item}; build one first")
         f = self.F[n or bloque]
         if n and "labs" in f["conectado"]: raise NoSePuede("already connected to the labs")
-        if bloque and item in self.F[bloque]["conectado"]: raise NoSePuede(f"{item} is already connected to {bloque}")
+        if bloque and item in self.F[bloque]["conectado"]: raise NoSePuede(f"{item} is already connected to {bloque}" + self._llegan(item, bloque))
         s0 = f["sale"]; nada = "every belt that feeds the labs has both lanes busy with other sciences"
         if not t["g"]: nada = "no belt feeds the labs; put the packs in by hand with feed, or build labs with the labs action"
         if bloque:
             x0, y0, x1, y1 = self.F[bloque]["caja"]; t["g"] = [g for g in t["g"] or [] if x0 <= g["cinta"][0][0] <= x1 and y0 <= g["cinta"][0][1] <= y1]
             if not t["g"]: nada = f"{bloque} has no belt of its own: its labs take the packs from their neighbours"
         for g in sorted(t["g"] or [], key=lambda g: -g["labs"]):
-            for l, vac in enumerate(g["vacio"]):
-                if not vac: continue
+            for l in self._carriles(g, item):
                 M = self.mapa(self._caja(*[c[:2] for c in g["cinta"]], m=4)); rectas = {(c[0], c[1]): c[2] for c in g["cinta"]}
                 for x, y, d, forma in reversed(g["cinta"][8:]):          # lejos del primer laboratorio, desde el principio de la cinta
                     dx, dy = PASO[d]; lx, ly = (dy, -dx) if l == 0 else (-dy, dx); c = (x + lx, y + ly)
@@ -379,9 +378,21 @@ class Mundo:
                     gasto = self.construye(ents, de=n or bloque)
                     if n: f["conectado"].append("labs")
                     if bloque: self.F[bloque]["conectado"].append(item)
+                    f.setdefault("carriles", []).append({"item": item, "l": l, "c": [c[:2] for c in g["cinta"]]})
                     self.guarda(); n = n or bloque
                     return f"CONNECTED: {item} from {'a belt of the base' if n == bloque else n} joins a free lane of the belt that feeds {g['labs']} labs, {len(ents)} pieces of belt." + self.espera(n), gasto
         raise NoSePuede(nada)
+
+    def _carriles(self, g, item):
+        """Lados (0, 1) de esa cinta por los que puede ir la ciencia. Un lado reservado para otra no vale aunque ahora esté vacío: puede que aún no le haya llegado nada."""
+        C = {tuple(c[:2]) for c in g["cinta"]}; res = {l: {r["item"] for f in self.F.values() for r in f.get("carriles", []) if r["l"] == l and C & set(map(tuple, r["c"]))} for l in (0, 1)}
+        return sorted((l for l, v in enumerate(g["vacio"]) if v and res[l] <= {item}), key=lambda l: item not in res[l])
+    def _llegan(self, item, bloque):
+        """Si ya está conectada, lo que de verdad quiere saber es por qué no llega."""
+        x0, y0, x1, y1 = self.F[bloque]["caja"]; d = self.J('''local s=game.surfaces.nauvis local a={{%d,%d},{%d,%d}} local n,t,c=0,0,0 for _,l in pairs(s.find_entities_filtered{name="lab",area=a}) do t=t+1 if l.get_inventory(defines.inventory.lab_input).get_item_count("%s")>0 then n=n+1 end end
+         for _,b in pairs(s.find_entities_filtered{type={"transport-belt","underground-belt"},area=a}) do for l=1,2 do c=c+b.get_transport_line(l).get_item_count("%s") end end rcon.print(helpers.table_to_json{n=n,t=t,c=c})''' % (x0, y0, x1 + 1, y1 + 1, item, item))
+        if d["n"] == d["t"]: return f", and all its {d['t']} labs have it. If they are not working, they lack another science"
+        return f": {d['n']} of its {d['t']} labs have it now, and there are {d['c']} on its belts. " + ("They are arriving; wait" if d["c"] > 4 * d["t"] else f"Few or none arrive: either the belt is still filling (wait a few minutes) or what feeds it does not give enough. Compare made and used of {item} in the status; if it falls short, build a factory of it and connect that to labs")
 
     def espera(self, n):
         """Lo que aún le falta a una fábrica para poder funcionar."""

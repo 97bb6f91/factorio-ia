@@ -80,6 +80,26 @@ class Partida:
         mal += [f"{f'only {q} of {tot} labs have' if q else 'no lab has'} {k} science, which {n} needs in about {m:.0f} min, so the other labs will stand still then: take {k} to more labs (connect a factory of yours that makes it, or feed), or queue first technologies that do not need it" for k, (n, m, q) in pocos.items() if m < PREVISION and q < .8 * tot]
         return s, mal, t
     @staticmethod
+    def limite(d):
+        """Qué frena la investigación, con la cuenta hecha: antes el modelo tenía que cruzar varios números y se perdía."""
+        labs = d_(d.get("labs")); tot = sum(labs.values()); w = labs.get("working", 0); vel = d.get("vel") or 0; hecho = {a: b for a, b, _ in l_(d["flujo"])}; maq = d_(d.get("maq")); hay = d_(d.get("hay")); packs = d_(d.get("packs")); C = {}
+        for i, (n, u, e, c) in enumerate(l_(d.get("plan"))):
+            for k, v in d_(c).items():
+                x = C.setdefault(k, [0, 0]); uso = v * vel / e if e else 0; x[0] = uso if not i else x[0]; x[1] = max(x[1], uso)
+        def puede(k):                              # las máquinas paradas con la salida llena también cuentan: arrancan en cuanto haya sitio
+            m = maq.get(k + "-science-pack"); h = hecho.get(k + "-science-pack", 0); return h * (m["w"] + m["llena"]) / m["w"] if m and m["w"] and m["llena"] else h
+        P = {k: puede(k) for k in C}; ya = [k for k in C if C[k][0]]; l = []
+        cortas = [k for k in ya if P[k] < .95 * C[k][0]]; faltan = [k for k in ya if packs.get(k, 0) < tot]
+        s = "What limits research now: "
+        if w < tot and faltan: s += f"{tot - w} of {tot} labs do not work, because " + " and ".join(f"only {packs.get(k, 0)} of them have {k} science" for k in faltan) + ". " + (f"Too little is made of {', '.join(cortas)}: make more, and connect it to labs." if cortas else "Enough is made, so the problem is that it does not reach them: see the labs below, and connect it to the block of labs that lacks it.")
+        elif w < tot: s += f"only {w} of {tot} labs work now."
+        elif cortas: s += f"THE SCIENCE MADE. All {tot} labs work, but they use up more {', '.join(cortas)} than is made, and live on what was stored. Make more of it before adding labs."
+        else:
+            f = min((P[k] / C[k][0] for k in ya), default=1); mas = int(tot * f) - tot; s += f"THE LABS. All {tot} work, and enough science is made for them: more science alone changes nothing. " + (f"The science made is enough for about {mas} more labs." if mas > 0 else "To go faster you need more labs and also more science, both.")
+        l.append(s + " A science that no lab receives blocks every technology that needs it.")
+        if C: l.append("Science per minute, each technology uses it at its own speed: " + "; ".join(f"{k}: {hecho.get(k + '-science-pack', 0):.0f} made" + (f" (up to {P[k]:.0f} if there is room, some machines only wait for it)" if P[k] > hecho.get(k + "-science-pack", 0) else "") + f", the current technology uses {a:.0f} with all labs working" + (f", a later one {b:.0f}" if b > a else "") for k, (a, b) in C.items()) + ".")
+        return l
+    @staticmethod
     def ritmo(d):
         """Lo que investigan ahora los laboratorios: (velocidad, cuántos trabajan, cuántos hay)."""
         labs = d_(d.get("labs")); tot = sum(labs.values()); w = labs.get("working", 0); return ((d.get("vel") or 0) * w / tot if tot else 0, w, tot)
@@ -87,7 +107,7 @@ class Partida:
         self.C.refresca(); d = self.W.J(ESTADO); self.ini = self.ini or self.ritmo(d); l = [f"Game time {d['hora']} h."]
         l.append(f"Research: {d['inv'][0]} at {d['inv'][1]}%; queue: {', '.join(l_(d['cola'])) or 'empty'}." if d.get("inv") else "Research: NOTHING is being researched; the queue is empty.")
         labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else "Labs: none.")
-        if d.get("inv") and tot: l.append((f"What limits research now: THE LABS. All {tot} are working and they cannot use more than about {d['tope']:.0f} packs/min of each science of the current research. More science than that does not make it faster; more labs do, as long as the science made keeps up with them." if labs.get("working") == tot else f"What limits research now: only {labs.get('working', 0)} of {tot} labs are working. With all of them working they could use about {d['tope']:.0f} packs/min of each science of the current research.") + " A science that no lab receives blocks every technology that needs it.")
+        if d.get("inv") and tot: l += self.limite(d)
         if d.get("inv"): l.append(f"Sciences that the queued research uses: {', '.join(d_(d['gasta']))}.")
         if tot and (pre := self.prevision(d)[0]): l += pre.split("\n")
         l.append("Technologies available now, by the science they need:"); l += [f"- {k}: {', '.join(v)}" for k, v in d_(d["tec"]).items()] or ["- none"]
@@ -184,9 +204,9 @@ class Partida:
             return f"GATHERED {r['n']} {it} by hand at {r['sitio']['x']},{r['sitio']['y']}."
         if k == "craft": return self._fabrica(self.item(a["item"]), min(2000, a["count"]))
         if k == "feed":
-            it = self.item(a["item"]); labs = a["to"].lower().startswith("lab"); f = None if labs else W.F[self.fab(a["to"])]
+            it = self.item(a["item"]); todos = a["to"].lower().startswith("lab"); f = None if todos else W.F[self.fab(a["to"])]; labs = todos or f["clase"] == "labs"
             if labs and not it.endswith("science-pack"): raise NoSePuede("labs only take science packs")
-            r = W.mod("mete", objeto=it, cantidad=a["count"], tipos=["lab"] if labs else ["boiler", "furnace"], **({} if labs else {"area": [f["caja"][:2], f["caja"][2:]]}))
+            r = W.mod("mete", objeto=it, cantidad=a["count"], tipos=["lab"] if labs else ["boiler", "furnace"], **({} if todos else {"area": [f["caja"][:2], f["caja"][2:]]}))
             if not r["n"]: raise NoSePuede("there are no labs" if labs and not r["sitios"] else f"nothing there takes {it}" if W.mod("materiales").get(it) else f"there is no {it} in stock")
             return f"FED {r['n']} {it} by hand into {r['sitios']} machines."
         if k == "research":

@@ -17,7 +17,7 @@ ACCIONES = {
  "labs": ({"count": INT}, "Adds more labs, so that research can use more packs per minute. The program gives them power and every science that the other labs have."),
  "gather": ({"item": T, "count": INT}, "Mines ore, stone or coal, or cuts wood, by hand. It takes game time."),
  "craft": ({"item": T, "count": INT}, "Makes items by hand from the stock, smelting plates too if there are stone furnaces and coal. It takes game time."),
- "feed": ({"item": T, "count": INT, "to": T}, "Puts items by hand into the labs (\"to\":\"labs\") or into the boilers or furnaces of one of your constructions (\"to\":\"F1\")."),
+ "feed": ({"item": T, "count": INT, "to": T}, "Puts items by hand into the labs (\"to\":\"labs\", or \"F2\" for one block of them) or into the boilers or furnaces of one of your constructions (\"to\":\"F1\")."),
  "research": ({"names": L}, "Replaces the research queue."),
  "wait": ({"minutes": NUM}, "Lets the game run, 1 to 30 minutes, and returns the new status. Time only passes with wait and with hand work."),
  "dismantle": ({"factory": T}, "Removes one of your constructions with its belts and gives the materials back."),

@@ -13,11 +13,21 @@ FORMA = {"search": '{"action":"search","text":"name"}', "requirements": '{"actio
          "build": '{"action":"build","steps":[{"make":"item","machine":"machine","count":1,"inputs":["item"]}]}', "answer": '{"action":"answer","text":"..."}',
          "report_issue": '{"action":"report_issue","problem":"what is wrong with the tools","evidence":"the results that show it"}'}
 
-def guarda_sospecha(partida, turno, frases, jugadas):
+def guarda_sospecha(partida, turno, frases, jugadas, tipo=None):
     """Un aviso que el modelo pensó pero no mandó (o mandó sin contar qué pasó antes). No le gasta ninguna acción."""
     AVISOS.parent.mkdir(exist_ok=True); u = jugadas[-1]
-    with open(AVISOS, "a", encoding="utf-8") as f: f.write(json.dumps({"cuando": time.strftime("%Y-%m-%d %H:%M:%S"), "tipo": "reporte" if u["accion"].get("action") == "report_issue" else "sospecha", "partida": partida, "turno": turno, "frases": frases,
+    with open(AVISOS, "a", encoding="utf-8") as f: f.write(json.dumps({"cuando": time.strftime("%Y-%m-%d %H:%M:%S"), "tipo": tipo or ("reporte" if u["accion"].get("action") == "report_issue" else "sospecha"), "partida": partida, "turno": turno, "frases": frases, "pensado": (u.get("pensado") or "")[-6000:] if tipo else "",
         "historia": [{"accion": x["accion"], "resultado": x["resultado"][:6000]} for x in jugadas[-6:]]}, ensure_ascii=False, default=str) + "\n")
+
+def resumen_avisos(cuantos=15):
+    """Lo apuntado en avisos.jsonl, para repasarlo: cuántos hay de cada tipo y los últimos."""
+    if not AVISOS.exists(): return "No hay avisos."
+    A = [json.loads(l) for l in AVISOS.read_text(encoding="utf-8").splitlines() if l.strip()]; T = {}
+    for a in A: T[a.get("tipo") or "reporte"] = T.get(a.get("tipo") or "reporte", 0) + 1
+    l = [f"{len(A)} avisos en {AVISOS}: " + ", ".join(f"{n} {t}" for t, n in T.items())]
+    for a in A[-cuantos:]:
+        h = a.get("historia") or []; l.append(f"{a['cuando']}  {a.get('tipo') or 'reporte'}  {a.get('partida', '')} turno {a.get('turno', '?')}: " + (" | ".join(a.get("frases") or []) or str(a.get("problema", "")))[:220] + (f"\n      tras {json.dumps(h[-1]['accion'], ensure_ascii=False)[:160]}" if h else ""))
+    return "\n".join(l)
 
 def accion(m):
     """La orden del modelo. Algunos la escriben al final del pensamiento y dejan la respuesta vacía: vale igual."""

@@ -69,6 +69,18 @@ def pasa(mira):
     mira("previsión: cola larga con ciencia de sobra", p(tec("a", 700, rojo=1))[1:] == ([], 70), p(tec("a", 700, rojo=1))); mira("previsión: cola corta", "lasts only 20 minutes" in p(tec("a", 200, rojo=1))[1][0]); mira("previsión: cola vacía", "empty" in p()[1][0])
     r = p(tec("a", 100, rojo=1), tec("b", 600, rojo=1, gris=6)); mira("previsión: ciencia que se agota", len(r[1]) == 1 and "gris science is not enough for b" in r[1][0] and "NOT ENOUGH" in r[0], r); r = p(tec("a", 700, rojo=1), tec("b", 100, gris=6)); mira("previsión: lo que queda lejos no estorba", not r[1] and "NOT ENOUGH" in r[0], r)
     J = finge("bien"); J.estado_ = {**base, "plan": [tec("a", 200, rojo=1)]}; a = {"action": "answer", "text": "Hecho."}; r = J._hace(a); mira("informe: avisa si la investigación se va a parar", "NOT SENT" in r and "lasts only 20" in r, r); r = J._hace(a); mira("informe: y lo añade si insiste", r == "" and "Aviso del programa" in a["text"], a)
+    # qué limita: con la cuenta hecha y sin contradecirse (lo que hizo dar vueltas a Bonsai)
+    lim = lambda w, tot, pk, flujo, maq={}: Partida.limite({"labs": {"working": w, **({"missing_science_packs": tot - w} if tot > w else {})}, "vel": 10, "packs": pk, "flujo": [[k + "-science-pack", v, 0] for k, v in flujo.items()], "maq": maq, "plan": [["a", 200, 1, {"rojo": 1, "verde": 1}], ["b", 100, .5, {"rojo": 1}]]})
+    r = lim(10, 10, {"rojo": 10, "verde": 10}, {"rojo": 30, "verde": 20}); mira("límite: sobra ciencia, faltan laboratorios", "THE LABS" in r[0] and "about 10 more labs" in r[0] and "a later one 20" in r[1], r)
+    r = lim(10, 10, {"rojo": 10, "verde": 10}, {"rojo": 30, "verde": 6}); mira("límite: falta ciencia aunque trabajen todos", "THE SCIENCE MADE" in r[0] and "use up more verde than" in r[0] and "THE LABS" not in r[0], r)
+    r = lim(7, 20, {"rojo": 20, "verde": 7}, {"rojo": 30, "verde": 21}); mira("límite: se fabrica pero no llega", "only 7 of them have verde" in r[0] and "does not reach them" in r[0], r)
+    r = lim(7, 20, {"rojo": 20, "verde": 7}, {"rojo": 30, "verde": 4}); mira("límite: no llega porque se fabrica poca", "Too little is made of verde" in r[0], r)
+    r = lim(10, 10, {"rojo": 10, "verde": 10}, {"rojo": 2, "verde": 20}, {"rojo-science-pack": {"n": 6, "w": 1, "llena": 5}}); mira("límite: las máquinas llenas cuentan", "THE LABS" in r[0] and "up to 12" in r[1], r)
+    # la pantalla del modelo se guarda en un archivo, sin colores y sin crecer para siempre
+    from factorio_ia.vivo import Copia
+    with tempfile.TemporaryDirectory() as d_:
+        ruta = pathlib.Path(d_) / "modelo.log"; c_ = Copia(N(write=lambda t: None, flush=lambda: None), ruta, 50); c_.write("\x1b[91mCORTADO\x1b[0m"); c_.flush(); uno = ruta.read_text(encoding="utf-8"); c_.write("x" * 60); c_.write("nuevo"); c_.flush(); c_.f.close()
+        mira("registro: copia la pantalla y rota", uno == "CORTADO" and ruta.read_text(encoding="utf-8") == "nuevo" and "xxx" in ruta.with_suffix(".anterior.log").read_text(encoding="utf-8"))
     # un laboratorio sin una de las ciencias no investiga: la previsión no puede contar con él
     p = lambda pk, *t: Partida.prevision({**base, "hay": {"rojo": 2000, "gris": 2000}, "packs": pk, "plan": list(t)}); a_, b_ = tec("a", 300, rojo=1), tec("b", 400, rojo=1, gris=1)
     r = p({"rojo": 10, "gris": 5}, a_, b_); mira("previsión: con media plantilla tarda el doble", r[2] == 110 and "ONLY 5 of 10 labs have gris" in r[0] and len(r[1]) == 1 and "only 5 of 10" in r[1][0] and "in about 30 min" in r[1][0], r)
@@ -183,6 +195,10 @@ def pasa(mira):
         return "", {}
     W._labs = llega; r, _ = W.laboratorios(5, lambda m: m); mira("laboratorios: solo junto a los completos", desde == [[0, 0, ["rojo", "azul"]]], desde); mira("laboratorios: el resto, aparte y con todas las ciencias", "adds 2 labs" in r and "separate block of 3 labs" in r and "connected to it: rojo, azul" in r and "NOT connected" not in r and "3 minutes passed" in r, r)
     pedidas[:] = []; W._labs = lambda i, o, n: llega("azul", o, n) if i == "azul" and not pedidas.clear() else ("", {}); r, _ = W.laboratorios(5); mira("laboratorios: si falta una ciencia, lo dice", "NOT connected: azul" in r, r)
+    # un carril reservado para una ciencia no se da a otra aunque esté vacío (visto con Bonsai: la roja tapó el de la verde)
+    W = Mundo.__new__(Mundo); g_ = {"cinta": [[0, 0, 4, "straight"], [1, 0, 4, "straight"]], "vacio": [True, True]}; W.F = {"F2": {"carriles": [{"item": "verde", "l": 0, "c": [[1, 0]]}]}, "F3": {}}
+    mira("carriles: el reservado no se da a otra", W._carriles(g_, "roja") == [1] and W._carriles(g_, "verde") == [0, 1])
+    W.F["F3"]["carriles"] = [{"item": "roja", "l": 1, "c": [[0, 0]]}]; mira("carriles: se prefiere el suyo", W._carriles(g_, "roja") == [1] and W._carriles(g_, "azul") == [] and W._carriles({**g_, "cinta": [[9, 9, 4, "straight"]]}, "azul") == [0, 1])
     # lo que el modelo sospecha se guarda aunque no lo mande, con las jugadas que lo provocaron y sin gastarle nada
     from factorio_ia import herramientas as he_
     J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; dice, pens = [], iter(["All good.", "This is a contradiction between build and status.", "All good."])
@@ -191,6 +207,15 @@ def pasa(mira):
         try: T_ = bucle.juega(J, N(pregunta=lambda m: ({"content": '{"action":"status"}', "reasoning_content": next(pens)}, {})), 3, "x", di=dice.append); av = [json.loads(l) for l in he_.AVISOS.read_text(encoding="utf-8").splitlines()]
         finally: bucle.RESULTADOS = f_; he_.AVISOS = v_
     mira("sospecha: se guarda sola", len(av) == 1 and av[0]["turno"] == 2 and av[0]["tipo"] == "sospecha" and len(av[0]["historia"]) == 2 and len(T_) == 3 and "AVISOS: 1" in dice[-1], (av, dice[-1]))
+    # cortes, falta de espacio y respuestas no válidas quedan apuntados con su motivo y el pensamiento
+    J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; dice = []; ok_ = '{"action":"status"}'
+    resp = iter([(ok_, "vueltas", {"corte": "cambia de opinión 15 veces"}), ("", "a medias", {"fin": "length"}), (ok_, "bien", {"fin": "stop"})])
+    with tempfile.TemporaryDirectory() as d_:
+        bucle.RESULTADOS = pathlib.Path(d_); v_, he_.AVISOS = he_.AVISOS, pathlib.Path(d_) / "avisos.jsonl"
+        try: bucle.juega(J, N(pregunta=lambda m: (lambda r: ({"content": r[0], "reasoning_content": r[1]}, r[2]))(next(resp))), 3, "x", di=dice.append); av = [json.loads(l) for l in he_.AVISOS.read_text(encoding="utf-8").splitlines()]; resu = he_.resumen_avisos()
+        finally: bucle.RESULTADOS = f_; he_.AVISOS = v_
+    mira("cortes: se guardan con motivo y pensamiento", [(a["tipo"], a["turno"]) for a in av] == [("corte", 1), ("sin espacio", 2), ("respuesta no válida", 2)] and av[0]["pensado"] == "vueltas" and "15 veces" in av[0]["frases"][0] and "CORTES: 3" in dice[-1], (av, dice[-1]))
+    mira("cortes: el resumen los enseña", "3 avisos" in resu and "1 corte" in resu and "15 veces" in resu, resu)
     # la IA sabe siempre cuántas acciones le quedan y que la última es para el informe
     J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; vistos = []
     M = N(pregunta=lambda msgs: vistos.append(msgs[-1]["content"]) or ({"content": '{"action":"status"}', "reasoning_content": ""}, {}))

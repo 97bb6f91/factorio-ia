@@ -22,7 +22,7 @@ def main():
     for n, h in (("jugar", "copia una partida tuya (o crea una nueva) y deja que la IA juegue"), ("seguir", "la IA sigue donde lo dejó")):
         q = s.add_parser(n, help=h); q.add_argument("--turnos", type=int, default=40, help="cuántas acciones hace (0: solo preparar y enseñar el estado)"); q.add_argument("--registro", help="nombre del archivo de resultados")
         if n == "jugar": q.add_argument("partida", nargs="?", help="nombre de tu partida guardada"); q.add_argument("--nueva", action="store_true", help="mapa nuevo"); q.add_argument("--sin-mods", action="store_true", help="solo el juego base"); q.add_argument("--semilla", help="semilla del mapa nuevo")
-    for n, h in (("estado", "enseña lo que ve la IA"), ("ver", "abre el juego para mirar la copia"), ("guardar", "guarda la copia"), ("encender", "arranca la copia y el simulador"), ("parar", "los cierra"), ("modelo", "arranca llama.cpp y enseña en directo lo que piensa"), ("mcp", "servidor MCP para usarlo desde otro programa"), ("probar", "pasa todas las pruebas")):
+    for n, h in (("estado", "enseña lo que ve la IA"), ("ver", "abre el juego para mirar la copia"), ("guardar", "guarda la copia"), ("encender", "arranca la copia y el simulador"), ("avisos", "enseña las sospechas del modelo y las veces que hubo que cortarlo"), ("parar", "los cierra"), ("modelo", "arranca llama.cpp y enseña en directo lo que piensa"), ("mcp", "servidor MCP para usarlo desde otro programa"), ("probar", "pasa todas las pruebas")):
         q = s.add_parser(n, help=h)
         if n == "mcp": q.add_argument("--config", action="store_true", help="enseña lo que hay que pegar en el programa que lo use")
         if n == "probar": q.add_argument("--rapido", action="store_true", help="solo las que no abren Factorio")
@@ -32,6 +32,8 @@ def main():
         elif c in ("jugar", "seguir"): jugar(a)
         elif c == "encender": juego.enciende(); print("Encendido.")
         elif c == "parar": juego.para(); print("Parado.")
+        elif c == "avisos":
+            from factorio_ia.herramientas import resumen_avisos; print(resumen_avisos())
         elif c == "guardar": print("Guardada en", juego.guarda())
         elif c == "ver": juego.enciende(); juego.ventana(); print("Abriendo Factorio...")
         elif c == "estado":

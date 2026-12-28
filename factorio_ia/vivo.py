@@ -1,6 +1,6 @@
 """Arranca llama-server y enseña en directo todo lo que piensa y escribe el modelo, con el ritmo limitado si se pide.
 El jugador habla con este programa en la dirección de [modelo] url, y este con llama-server en el puerto siguiente."""
-import ctypes, json, os, pathlib, select, signal, socket, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import ctypes, json, os, pathlib, re, select, signal, socket, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import config
 from .bucles import en_bucle, notas
@@ -55,14 +55,14 @@ class P(BaseHTTPRequestHandler):
                     motivo = en_bucle(msg[modo])
                     if motivo:
                         print(f"\n{ROJO}### CORTADO POR BUCLE: {motivo}{FIN}", flush=True)
-                        return msg, {"completion_tokens": n}, "bucle", tim
+                        return msg, {"completion_tokens": n, "corte": motivo}, "bucle", tim
         print(f"{FIN}\n--- {uso.get('completion_tokens', n)} tokens, {tim.get('predicted_per_second', 0):.0f} tok/s, fin: {fin}", flush=True)
         return msg, {"completion_tokens": n, **uso}, fin, tim
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         d.update(stream=True, stream_options={"include_usage": True})
         with turno:
-            print(f"\n{AZUL}{'='*70}\n>>> {d['messages'][-1]['content']}\n{'='*70}{FIN}", flush=True)
+            print(f"\n{AZUL}{'='*70}\n{time.strftime('%H:%M:%S')} >>> {d['messages'][-1]['content']}\n{'='*70}{FIN}", flush=True)
             try:
                 msg, uso, fin, tim = self._genera(d)
                 if fin == "bucle":
@@ -72,7 +72,7 @@ class P(BaseHTTPRequestHandler):
                     d["messages"] = d["messages"] + [{"role": "user", "content": "Your thinking was cut off because it was going in circles. Your notes until then:\n" + notas(cortado["reasoning_content"]) + "\n\nAnswer now, in the required format, with your best solution."}]
                     d["chat_template_kwargs"] = {**d.get("chat_template_kwargs", {}), "enable_thinking": False}
                     msg, uso2, fin, tim = self._genera(d)
-                    uso = {"completion_tokens": uso.get("completion_tokens", 0) + uso2.get("completion_tokens", 0), "cortes_por_bucle": 1}
+                    uso = {"completion_tokens": uso.get("completion_tokens", 0) + uso2.get("completion_tokens", 0), "cortes_por_bucle": 1, "corte": uso["corte"] + (f"; al responder, otra vez: {uso2['corte']}" if uso2.get("corte") else "")}
                     msg["reasoning_content"] = cortado["reasoning_content"] + "\n[CUT: LOOP]\n" + msg["reasoning_content"]
             except ConnectionAbortedError as e: print(f"{FIN}\n### {e}", flush=True); return
             except Exception as e:
@@ -81,9 +81,19 @@ class P(BaseHTTPRequestHandler):
         try: self._manda(200, json.dumps({"choices": [{"message": {"role": "assistant", **msg}, "finish_reason": fin}], "usage": uso, "timings": tim}).encode())
         except OSError: print(f"{FIN}\n### quien preguntó ya no está; respuesta descartada", flush=True)
 
+class Copia:
+    """Lo que sale por pantalla, también en un archivo: la terminal olvida lo antiguo."""
+    def __init__(self, pantalla, ruta, tope=30_000_000):
+        self.p, self.ruta, self.tope = pantalla, ruta, tope; ruta.parent.mkdir(exist_ok=True); self.f = open(ruta, "a", encoding="utf-8", errors="replace")
+    def write(self, t):
+        self.p.write(t); self.f.write(re.sub(r"\x1b\[[0-9;]*m", "", t))
+        if self.f.tell() > self.tope: self.f.close(); os.replace(self.ruta, self.ruta.with_suffix(".anterior.log")); self.f = open(self.ruta, "a", encoding="utf-8", errors="replace")
+    def flush(self): self.p.flush(); self.f.flush()
+    def __getattr__(self, k): return getattr(self.p, k)
+
 def arranca():
     global srv, URL
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace"); os.system("")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace"); os.system(""); sys.stdout = Copia(sys.stdout, RESULTADOS / "modelo.log"); print(time.strftime("\n##### %Y-%m-%d %H:%M:%S"))
     c, m = config.lee()["local"], config.lee()["modelo"]; u = urllib.parse.urlparse(m["url"]); p = u.port or 80; URL = f"http://127.0.0.1:{p + 1}"
     if u.hostname not in ("127.0.0.1", "localhost"): raise Falta("Este comando es para un modelo en tu equipo, pero [modelo] url apunta a " + str(u.hostname))
     for k in ("llama_server", "modelo"):

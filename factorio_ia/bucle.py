@@ -14,7 +14,7 @@ def _quedan(n):
 
 def juega(J, M, turnos, nombre, di=print):
     """J: Partida, M: Modelo. Devuelve la lista de jugadas."""
-    todo, informes, notas, tok, ia, dudas = [], [], [], 0, 0.0, 0; RESULTADOS.mkdir(exist_ok=True); f = RESULTADOS / f"{nombre}.json"
+    todo, informes, notas, tok, ia, dudas, cortes = [], [], [], 0, 0.0, 0, 0; RESULTADOS.mkdir(exist_ok=True); f = RESULTADOS / f"{nombre}.json"
     def empieza(quedan):
         t = INICIO + f"You have {quedan} actions in total; each reply uses one, answer included. "
         if informes: t += "The user is away and wants you to keep playing: choose the next goal, different from what is already done. Your earlier reports: " + " || ".join(informes[-3:]) + "\n"
@@ -34,6 +34,10 @@ def juega(J, M, turnos, nombre, di=print):
         di(f"[{i+1}] {json.dumps(a, ensure_ascii=False)[:1500]}\n    -> {res[:600]!r}  ({u.get('completion_tokens')} tok, contexto {u.get('prompt_tokens')}, {time.time()-t0:.0f}s)")
         if (s := sospechas(m["reasoning_content"] or "")) or a["action"] == "report_issue":
             dudas += 1; guarda_sospecha(nombre, i + 1, s, todo); di("    (aviso guardado: " + (s[0] if s else str(a.get("problem")))[:200] + ")")
+        # lo que interrumpe al modelo también se guarda, con lo que estaba pensando: suele señalar un mensaje que no se entiende
+        c = [("corte", u.get("corte") or ("daba vueltas" if u.get("cortes_por_bucle") else None)), ("sin espacio", "se quedó sin tokens antes de terminar" if u.get("fin") == "length" else None), ("respuesta no válida", (m.get("content") or "(vacía)")[:300] if a["action"] == "?" else None), ("fallo", fallo)]
+        for tipo, por in c:
+            if por: cortes += 1; guarda_sospecha(nombre, i + 1, [por], todo, tipo); di(f"    ({tipo} guardado: {por[:200]})")
         if a["action"] == "note": notas.append(a["text"])
         if a["action"] == "answer" and not res:
             informes.append(a["text"])
@@ -41,4 +45,4 @@ def juega(J, M, turnos, nombre, di=print):
             msgs = empieza(quedan); continue
         msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}, {"role": "user", "content": "Result: " + res + _quedan(quedan)}]
         if sum(len(x["content"]) for x in msgs) > 90000: msgs = [msgs[0], {"role": "user", "content": "Summary of your last moves: " + " | ".join(json.dumps(x["accion"], ensure_ascii=False)[:160] + " -> " + x["resultado"].split("\n")[0][:140] for x in todo[-14:]) + "\nCurrent state:\n" + J.estado()}]
-    di(f"FIN: {len(todo)} turnos, {tok} tokens, IA {ia:.0f}s, {sum(bool(x['fallo']) for x in todo)} errores de las herramientas" + (f"\nAVISOS: {dudas} turnos con sospechas sobre las herramientas, guardados en resultados/avisos.jsonl" if dudas else "")); return todo
+    di(f"FIN: {len(todo)} turnos, {tok} tokens, IA {ia:.0f}s, {sum(bool(x['fallo']) for x in todo)} errores de las herramientas" + (f"\nAVISOS: {dudas} turnos con sospechas sobre las herramientas, guardados en resultados/avisos.jsonl" if dudas else "") + (f"\nCORTES: {cortes} veces se cortó o falló un turno; míralos con: python ia.py avisos" if cortes else "")); return todo

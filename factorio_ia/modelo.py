@@ -22,8 +22,8 @@ class Modelo:
             elif self.forma == "json": d["response_format"] = {"type": "json_object"}
             if self.presupuesto: d.update(thinking_budget_tokens=c["pensar"], reasoning_budget_tokens=c["pensar"])
             try:
-                r = self._pide(self.url + "/chat/completions", d, c["espera"]); m = r["choices"][0]["message"]
-                return {"content": m.get("content") or "", "reasoning_content": m.get("reasoning_content") or m.get("reasoning") or ""}, r.get("usage") or {}
+                r = self._pide(self.url + "/chat/completions", d, c["espera"]); m = r["choices"][0]["message"]; fin = r["choices"][0].get("finish_reason")
+                return {"content": m.get("content") or "", "reasoning_content": m.get("reasoning_content") or m.get("reasoning") or ""}, {**(r.get("usage") or {}), "fin": fin}
             except urllib.error.HTTPError as e:
                 t = e.read()[:1500].decode(errors="replace")
                 if e.code in (401, 403): raise config.Falta(f"El servidor del modelo no acepta la clave ({e.code}). Revisa [modelo] en config.toml.")
