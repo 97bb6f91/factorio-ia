@@ -6,15 +6,20 @@ from .herramientas import accion
 
 INICIO = "Take a look at the base, decide what comes next and try to move it forward. "
 
+def _quedan(n):
+    """Cuántas acciones le quedan, contando la que va a mandar ahora."""
+    if n == 1: return "\n(LAST ACTION: your next reply is the last one. Send answer now; anything else could not be finished or checked.)"
+    return f"\n({n} actions left, counting your next reply" + ("; finish what you have started and keep the last one for answer.)" if n <= 6 else ".)")
+
 def juega(J, M, turnos, nombre, di=print):
     """J: Partida, M: Modelo. Devuelve la lista de jugadas."""
     todo, informes, notas, tok, ia = [], [], [], 0, 0.0; RESULTADOS.mkdir(exist_ok=True); f = RESULTADOS / f"{nombre}.json"
-    def empieza():
-        t = INICIO
+    def empieza(quedan):
+        t = INICIO + f"You have {quedan} actions in total; each reply uses one, answer included. "
         if informes: t += "The user is away and wants you to keep playing: choose the next goal, different from what is already done. Your earlier reports: " + " || ".join(informes[-3:]) + "\n"
         if notas: t += "Your notes: " + " || ".join(notas[-3:]) + "\n"
         return [{"role": "system", "content": SISTEMA}, {"role": "user", "content": t + "Current state:\n" + J.estado()}]
-    msgs = empieza()
+    msgs = empieza(turnos)
     for i in range(turnos):
         t0 = time.time(); m, u = M.pregunta(msgs); ia += time.time() - t0; tok += u.get("completion_tokens") or 0; quedan = turnos - i - 1; fallo = None
         a = accion(m)
@@ -30,7 +35,7 @@ def juega(J, M, turnos, nombre, di=print):
         if a["action"] == "answer" and not res:
             informes.append(a["text"])
             if quedan < 6: break
-            msgs = empieza(); continue
-        msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}, {"role": "user", "content": "Result: " + res + (f"\n({quedan} turns left; finish what you have started and send answer.)" if quedan <= 6 else "")}]
+            msgs = empieza(quedan); continue
+        msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}, {"role": "user", "content": "Result: " + res + _quedan(quedan)}]
         if sum(len(x["content"]) for x in msgs) > 90000: msgs = [msgs[0], {"role": "user", "content": "Summary of your last moves: " + " | ".join(json.dumps(x["accion"], ensure_ascii=False)[:160] + " -> " + x["resultado"].split("\n")[0][:140] for x in todo[-14:]) + "\nCurrent state:\n" + J.estado()}]
     di(f"FIN: {len(todo)} turnos, {tok} tokens, IA {ia:.0f}s, {sum(bool(x['fallo']) for x in todo)} errores de las herramientas"); return todo

@@ -65,15 +65,19 @@ class Partida:
         P = l_(d.get("plan")); vel = d.get("vel") or 0
         if not P: return "", ["the research queue is empty, so the labs do nothing"], 0
         if not vel: return "", [], 0
-        hecho = {a.replace("-science-pack", ""): b for a, b, _ in l_(d["flujo"]) if a.endswith("-science-pack")}; hay = d_(d.get("hay")); t = 0; pide = Counter(); antes = {}; filas = []
+        hecho = {a.replace("-science-pack", ""): b for a, b, _ in l_(d["flujo"]) if a.endswith("-science-pack")}; hay = d_(d.get("hay")); t = 0; pide = Counter(); antes = {}; filas = []; pocos = {}
+        tot = sum(d_(d.get("labs")).values()); packs = d.get("packs"); tiene = lambda k: d_(packs).get(k, 0) if packs is not None else tot          # laboratorios que tienen ahora esa ciencia
         for n, u, e, c in P:
-            m = u * e / vel; t += m; pide.update({k: u * v for k, v in c.items()}); filas.append(f"{n} {m:.0f} min ({', '.join(f'{u * v:.0f} {k}' for k, v in c.items())})")
+            k0 = min(c, key=tiene, default=None); n0 = tiene(k0) if k0 else tot; m = u * e / vel * (tot / n0 if n0 else 1)          # solo investigan los que tienen todas sus ciencias
+            if n0 < tot and k0 not in pocos: pocos[k0] = (n, t, n0)
+            t += m; pide.update({k: u * v for k, v in c.items()}); filas.append(f"{n} {m:.0f} min ({', '.join(f'{u * v:.0f} {k}' for k, v in c.items())}" + (f"; {f'ONLY {n0} of {tot} labs have' if n0 else 'NO lab has'} {k0} now, the others cannot work on it" if n0 < tot else "") + ")")
             for k in c:
                 if k not in antes and pide[k] > hay.get(k, 0) + hecho.get(k, 0) * t: antes[k] = (n, t)
-        s = "Forecast of the queue at the full speed of the labs you have: " + "; ".join(filas) + f". Total {t:.0f} min, then research stops unless you queue more.\nPacks for the whole queue: " + "; ".join(f"{k} needs {v:.0f}, there are {hay.get(k, 0)} on belts, in chests and in labs, made {hecho.get(k, 0)}/min" + (f" -> NOT ENOUGH, it slows down or stops at {antes[k][0]}" if k in antes else "") for k, v in pide.items()) + "."
+        s = "Forecast of the queue at the full speed of the labs you have that hold its sciences: " + "; ".join(filas) + f". Total {t:.0f} min, then research stops unless you queue more.\nPacks for the whole queue: " + "; ".join(f"{k} needs {v:.0f}, there are {hay.get(k, 0)} on belts, in chests and in labs, made {hecho.get(k, 0)}/min" + (f" -> NOT ENOUGH, it slows down or stops at {antes[k][0]}" if k in antes else "") for k, v in pide.items()) + "."
         mal = [f"the research queue lasts only {t:.0f} minutes, then the labs stop: queue more technologies"] if t < PREVISION else []
         # una ciencia que frena algo que empieza dentro de la previsión
         mal += [f"{k} science is not enough for {n} ({hay.get(k, 0)} left, {hecho.get(k, 0)}/min made), so the labs will slow down or stop there: make more of it, or queue first technologies that do not need it" for k, (n, m) in antes.items() if m - next(u * e / vel for q, u, e, _ in P if q == n) < PREVISION]
+        mal += [f"{f'only {q} of {tot} labs have' if q else 'no lab has'} {k} science, which {n} needs in about {m:.0f} min, so the other labs will stand still then: take {k} to more labs (connect a factory of yours that makes it, or feed), or queue first technologies that do not need it" for k, (n, m, q) in pocos.items() if m < PREVISION and q < .8 * tot]
         return s, mal, t
     @staticmethod
     def ritmo(d):

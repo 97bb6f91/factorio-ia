@@ -90,13 +90,17 @@ La prueba: Qwen 27B juega 40 turnos sobre una base ya avanzada, con 10 laborator
 | 3 | −24 % | −16 % | −15 % | No: gastó ciencia militar, que la medida cuenta como nueva, pero investigó más despacio y dejó fábricas sin funcionar |
 | 4 | +50 % | +7 % | +12 % | No: había fallos de las herramientas que el contador no veía |
 | 5 | −50 % | 0 % | −11 % | No |
-| **6 (esta versión)** | **−50 %** | **−28 %** | **+50 %** | **No: solo mejora 1 de 3** |
+| **6** | **−50 %** | **−28 %** | **+50 %** | **No: solo mejora 1 de 3** |
 
 En la ronda 6 no hubo errores internos de las herramientas; sí rechazaron algunas acciones, explicando el motivo.
 
 **Por qué falla.** La IA aumenta las ciencias básicas, pero la cola de investigación llega a tecnologías que piden ciencia militar. En esa base solo la reciben 5 de los 10 laboratorios, así que los demás se paran. La IA lo ve tarde y no le da tiempo a terminar la cadena militar, que es larga. La base sin tocar también se frena al llegar a esas tecnologías: comparada con ella en los mismos minutos, la ronda 6 investiga más en las tres partidas, pero la medida fijada antes de jugar es la del mejor tramo y no se ha cambiado.
 
-**En una partida nueva, sin mods, avanza muy despacio.** En 40 turnos montó una central pequeña y un laboratorio, que se quedó sin conectar a la luz. No llegó a investigar nada.
+**Con otro modelo pasa algo parecido.** Muse Glimmer 1.5 30B, con la misma versión y la misma medida que la ronda 6, dio +17 %, +2 % y 0 %: también 1 de 3. Es bastante más rápido (de 2 a 5 minutos pensando por partida, frente a 22–37 de Qwen), pero a veces se atasca repitiendo lo mismo hasta agotar el límite de tokens del turno.
+
+**Qué ha cambiado desde esas pruebas.** La previsión ya cuenta cuántos laboratorios tienen cada ciencia, y avisa si los demás se van a parar. La IA sabe en todo momento cuántas acciones le quedan. **Todavía no se ha medido si con esto mejora.**
+
+**En una partida nueva, sin mods, avanza muy despacio.** En 40 turnos montó una central pequeña y un laboratorio, que se quedó sin conectar a la luz. No llegó a investigar nada. A Muse le pasó lo mismo.
 
 ### Otros límites
 

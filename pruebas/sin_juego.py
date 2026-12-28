@@ -69,6 +69,12 @@ def pasa(mira):
     mira("previsión: cola larga con ciencia de sobra", p(tec("a", 700, rojo=1))[1:] == ([], 70), p(tec("a", 700, rojo=1))); mira("previsión: cola corta", "lasts only 20 minutes" in p(tec("a", 200, rojo=1))[1][0]); mira("previsión: cola vacía", "empty" in p()[1][0])
     r = p(tec("a", 100, rojo=1), tec("b", 600, rojo=1, gris=6)); mira("previsión: ciencia que se agota", len(r[1]) == 1 and "gris science is not enough for b" in r[1][0] and "NOT ENOUGH" in r[0], r); r = p(tec("a", 700, rojo=1), tec("b", 100, gris=6)); mira("previsión: lo que queda lejos no estorba", not r[1] and "NOT ENOUGH" in r[0], r)
     J = finge("bien"); J.estado_ = {**base, "plan": [tec("a", 200, rojo=1)]}; a = {"action": "answer", "text": "Hecho."}; r = J._hace(a); mira("informe: avisa si la investigación se va a parar", "NOT SENT" in r and "lasts only 20" in r, r); r = J._hace(a); mira("informe: y lo añade si insiste", r == "" and "Aviso del programa" in a["text"], a)
+    # un laboratorio sin una de las ciencias no investiga: la previsión no puede contar con él
+    p = lambda pk, *t: Partida.prevision({**base, "hay": {"rojo": 2000, "gris": 2000}, "packs": pk, "plan": list(t)}); a_, b_ = tec("a", 300, rojo=1), tec("b", 400, rojo=1, gris=1)
+    r = p({"rojo": 10, "gris": 5}, a_, b_); mira("previsión: con media plantilla tarda el doble", r[2] == 110 and "ONLY 5 of 10 labs have gris" in r[0] and len(r[1]) == 1 and "only 5 of 10" in r[1][0] and "in about 30 min" in r[1][0], r)
+    r = p({"rojo": 10}, a_, b_); mira("previsión: ciencia que no tiene ningún laboratorio", "NO lab has gris" in r[0] and "no lab has gris" in r[1][0], r)
+    r = p({"rojo": 10, "gris": 10}, a_, b_); mira("previsión: si la tienen todos no se avisa", r[2] == 70 and not r[1] and "labs have" not in r[0], r); r = p({"rojo": 9, "gris": 10}, a_, b_); mira("previsión: uno vacío un momento no frena el informe", not r[1] and "ONLY 9 of 10" in r[0], r)
+    r = p({"rojo": 10, "gris": 5}, tec("a", 700, rojo=1), b_); mira("previsión: si falta más de una hora no frena el informe", not r[1] and "ONLY 5 of 10" in r[0], r)
     # Factorio corta el fluido de una red de tuberías demasiado larga
     from factorio_ia.mundo import Mundo, NoSePuede
     W = Mundo.__new__(Mundo); W.F = {"F1": {"caja": [100, 0, 110, 10]}}; W.J = lambda s: {"t": [[50, 0, "7"]], "redes": {"7": [-240, 0, 50, 5]}, "tope": 320}
@@ -105,6 +111,14 @@ def pasa(mira):
         try: t = bucle.juega(J, M, 1, "x", di=lambda *_: None)
         finally: bucle.RESULTADOS = f_
     mira("informe: en el último turno sale con la verdad", t[0]["resultado"] == "" and "no funcionan F1" in t[0]["accion"]["text"], t)
+    # la IA sabe siempre cuántas acciones le quedan y que la última es para el informe
+    J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; vistos = []
+    M = N(pregunta=lambda msgs: vistos.append(msgs[-1]["content"]) or ({"content": '{"action":"status"}', "reasoning_content": ""}, {}))
+    with tempfile.TemporaryDirectory() as d_:
+        bucle.RESULTADOS = pathlib.Path(d_)
+        try: bucle.juega(J, M, 8, "x", di=lambda *_: None)
+        finally: bucle.RESULTADOS = f_
+    mira("turnos: se dicen todos", "8 actions in total" in vistos[0] and all(f"({8 - i} actions left" in v for i, v in enumerate(vistos[1:-1], 1)) and "keep the last one" in vistos[-2] and "keep the last one" not in vistos[1], vistos); mira("turnos: el último se dice claro", "LAST ACTION" in vistos[-1] and sum("LAST ACTION" in v for v in vistos) == 1, vistos[-1])
     # "listo para traer" solo si de verdad cabe el divisor
     W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W._pura = lambda t, i: True; W.caudal = lambda t, i: (60, 0)
     lleno = {(x, y) for x in range(12) for y in range(12)}; W.mapa = lambda c: N(lleno=lleno); mira("traer: una cinta sin sitio al lado no vale", not W.traible("x")); W.mapa = lambda c: N(lleno={(5, 5)}); mira("traer: con sitio al lado sí", W.traible("x"))
