@@ -181,8 +181,9 @@ class Partida:
                 l[-1] += va[1:]
                 if not suelta: breves[n] = corto
         fin = [*filas.values(), len(l)][1:]; self.detalle = {n: "\n".join(l[a:b]) for (n, a), b in zip(filas.items(), fin)}
-        vetas = self.W.vetas_libres() if any(f["clase"] == "radar" for f in self.W.F.values()) else []
+        vetas, otras = self.W.vetas_libres(True) if any(f["clase"] == "radar" for f in self.W.F.values()) else ([], [])
         if vetas: l.append("Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas) + ". mine uses the nearest one with room.")
+        if otras: l.append("Other free resources known within 450 tiles (mine only places electric drills on dry ores; no tool places pumpjacks or fluid mining, so the player has to set these up): " + "; ".join(otras) + ".")
         largo = lambda: sum(map(len, l)) + len(l) > TOPE_ESTADO      # una base grande se pliega por partes, sin ocultar ningún problema: algunos programas no dejan leer a la IA un texto más largo
         ver = ' inspect with the name of one, for example "F1", shows all about it.'
         def cambia(pref, txt):
@@ -220,6 +221,7 @@ class Partida:
         if largo() and medias: cambia("These work, but not with all their machines:", "These work, but not with all their machines: " + "; ".join(cortos[n] for n in medias) + "." + ("" if breves else ver))
         if largo() and breves: cambia("These others work, with everything connected and nothing stopped:", "These others work, with everything connected and nothing stopped: " + "; ".join(f"{n} {self.W.F[n]['item'] if self.W.F[n]['clase'] in ('factory', 'mine', 'train') else self.W.F[n]['clase']}" for n in breves) + "." + ver)
         if largo() and len(vetas) > 6: cambia("Free ore patches known", "Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas[:6]) + f"; and {len(vetas) - 6} more. mine uses the nearest one with room.")
+        if largo() and len(otras) > 4: cambia("Other free resources known", "Other free resources known within 450 tiles (mine only places electric drills on dry ores; no tool places pumpjacks or fluid mining, so the player has to set these up): " + "; ".join(otras[:4]) + f"; and {len(otras) - 4} more.")
         if largo() and len(l_(d["flujo"])) > 15: cambia("Production ", f"Production (made / used per minute, last 10 min), top 15 of {len(l_(d['flujo']))}: " + "; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:15]))
         if largo() and len(M) > 15: cambia("Stock", f"Stock (chests, inventories, and finished items piling up inside machines), the 15 largest of {len(M)} kinds: " + ", ".join(f"{a} {b}" for a, b in M[:15]))
         if largo() and d_(d["tec"]):
@@ -315,7 +317,8 @@ class Partida:
             return t
         if k == "gather":
             it = self.item(a["item"]); n = min(500, a["count"])
-            if it != "wood" and (it not in self.C.d["crudos"] or it in self.C.d["fluidos"]): raise NoSePuede(f"{it} cannot be gathered by hand; use craft")
+            if it != "wood" and (it not in self.C.d["crudos"] or it in self.C.d["fluidos"] or it in (self.C.d.get("con_fluido") or {})):
+                raise NoSePuede(f"{it} cannot be gathered by hand" + ("; connect brings water automatically from the shore" if it == "water" else "; no tool places pumpjacks, the player has to set them up" if it in self.C.d["crudos"] and it in self.C.d["fluidos"] else f"; it needs {self.C.d['con_fluido'][it]} piped into drills (no tool sets up fluid mining)" if it in (self.C.d.get("con_fluido") or {}) else "; use craft"))
             x, y = W.centro(); r = W.mod("recoge", objeto=it, cantidad=n, x=x, y=y); W.segundos += r["segundos"]
             if not r["n"]: raise NoSePuede(f"there is no room for {it} in your bag: put things to use first" if r.get("llena") else f"no {it} seen near the base")
             return f"GATHERED {r['n']} {it} by hand at {r['sitio']['x']},{r['sitio']['y']}. {W.mod('materiales').get(it, 0)} in stock now."
@@ -369,8 +372,11 @@ class Partida:
             H = self.H; i = self.C.id(a["item"]); P = [f["sale"] for f in H.lista]
             if (x := [p for p in P if p in hay and p != i and p in self.C.d["fluidos"]]) and i == P[-1]: t += f"\nThe plan above makes {', '.join(x)}, which connect can already bring from the base. If the base makes enough of it, add it to \"available\" and ask again: the plan gets shorter."
             if i in P[:-1]: t += f"\nNOTE: this is factory {P.index(i) + 1} of {len(P)} of the plan in progress for {P[-1]}. build designs it as a part of that plan, and nothing is placed until all {len(P)} are designed. To give the plan up and build {i} on its own, send dismantle with factory \"plan\" first."
-            crudas = sorted(i for i in faltan if i in self.C.d["crudos"] and i not in self.C.d["fluidos"]); faltan = faltan - set(crudas)
+            con_f = self.C.d.get("con_fluido") or {}
+            crudas_fl = sorted(i for i in faltan if i in self.C.d["crudos"] and (i in self.C.d["fluidos"] and i != "water" or i in con_f))
+            crudas = sorted(i for i in faltan if i in self.C.d["crudos"] and i not in self.C.d["fluidos"] and i not in con_f); faltan = faltan - set(crudas) - set(crudas_fl)
             if crudas: t += f"\nNothing brings {', '.join(crudas)} yet: it comes out of the ground, so place a mine of it first (mine) and connect it to the factory."
+            if crudas_fl: t += f"\nNo pipe or belt in the base brings {', '.join(crudas_fl)} yet, and no tool places pumpjacks or fluid mining: the player has to set it up first, and then connect can bring it."
             if faltan: t += f"\nNo belt or pipe with room to take from carries only {', '.join(sorted(faltan))}, so connect cannot bring it: leave it out of \"available\" and the factory will make it inside."
         if k == "build" and r and r["ok"] and self.H.hecho:
             self.H.hecho = False; t = t.split(' Now send "answer"')[0].replace("ORDER COMPLETE. The factory is built and works: it can deliver", "DESIGN READY: in the simulator it delivers") + " " + self.coloca()

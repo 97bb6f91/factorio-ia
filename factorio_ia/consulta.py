@@ -15,7 +15,7 @@ APODOS = {"automation-science-pack": "ciencia roja, red science", "logistic-scie
           "assembling-machine-1": "ensambladora, ensambladora 1, assembler, assembler 1, maquina de ensamblaje, assembling machine", "assembling-machine-2": "ensambladora 2, assembler 2", "assembling-machine-3": "ensambladora 3, assembler 3",
           "stone-furnace": "horno, furnace, horno de piedra", "steel-furnace": "horno de acero", "electric-furnace": "horno electrico"}
 VACIAS = set("min minuto minute per normales quiero hazme haz necesito fabrica fabricar dame hacer de del la el los las un una unos unas por para con y a en of the for some i want need make please".split())
-LUA = """local f=game.forces.player local o={recetas={},maquinas={},tec={},crudos={},mods={},fluidos={}}
+LUA = """local f=game.forces.player local o={recetas={},maquinas={},tec={},crudos={},con_fluido={},mods={},fluidos={}}
 for n in pairs(prototypes.fluid) do o.fluidos[n]=true end
 for n in pairs(script.active_mods) do o.mods[#o.mods+1]=n end
 local function lista(t) local r={} for k,v in pairs(t or {}) do if type(k)=='number' then r[v]=true else r[k]=true end end return r end
@@ -28,7 +28,7 @@ for _,t in pairs({'assembling-machine','furnace','rocket-silo'}) do for n,m in p
  o.maquinas[n]={v=m.get_crafting_speed(),cat=lista(m.crafting_categories),w=m.get_max_energy_usage()*60,carbon=m.burner_prototype~=nil,comb=m.burner_prototype and lista(m.burner_prototype.fuel_categories) or nil,extra=type(extra)=='number' and extra or 0,ok=f.recipes[n]~=nil and f.recipes[n].enabled} end end end
 for n,t in pairs(f.technologies) do local d,a={},{} for _,e in pairs(t.prototype.effects) do if e.type=='unlock-recipe' then a[#a+1]=e.recipe end end for q in pairs(t.prerequisites) do d[#d+1]=q end
  local c={} for _,x in pairs(t.research_unit_ingredients) do c[#c+1]=x.name end o.tec[n]={ok=t.researched,pre=d,da=a,n=t.research_unit_count,c=c} end
-for n,e in pairs(prototypes.get_entity_filtered{{filter='type',type='resource'}}) do for _,x in pairs(e.mineable_properties.products or {}) do o.crudos[x.name]=true end end
+for n,e in pairs(prototypes.get_entity_filtered{{filter='type',type='resource'}}) do local rf=e.mineable_properties.required_fluid for _,x in pairs(e.mineable_properties.products or {}) do o.crudos[x.name]=true if rf then o.con_fluido[x.name]=rf end end end
 rcon.print(helpers.table_to_json(o))"""
 sin = lambda t: "".join(c for c in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(c) != "Mn")
 uno = lambda w: w[:-2] if len(w) > 5 and w.endswith("es") and w[-3] not in "aeiou" else w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w      # plural -> singular, a ojo
@@ -68,7 +68,7 @@ class Consulta:
         if todo: r.lua("game.forces.player.research_all_technologies() rcon.print(1)")
         t = r.lua(LUA.replace("\n", " "))
         if not t.startswith("{"): raise RuntimeError(t[:600])
-        self.d = json.loads(t); self.d["crudos"] = dict(self.d["crudos"] or {}, water=True)
+        self.d = json.loads(t); self.d["crudos"] = dict(self.d["crudos"] or {}, water=True); self.d["con_fluido"] = self.d["con_fluido"] if isinstance(self.d.get("con_fluido"), dict) else {}
         ingles = _nombres(self.d["mods"], "en"); self.nom = {**ingles, **_nombres(self.d["mods"], "es-ES")}
         self.items = {x for r in self.d["recetas"].values() for x in (*r["p"], *r["e"])} | set(self.d["crudos"])
         revision.ALIAS.update({i: r for i in self.items if i not in self.d["recetas"] and (r := self.receta(i))})
@@ -164,7 +164,9 @@ class Consulta:
         baja(item); pide = {item: por_min}; l, carbon, sobra = [], 0, {}
         avisos = [x for x in dict.fromkeys(avisos) if x]
         if not orden:
-            return " ".join(avisos + [f"{item} ({self.nom.get(item, item)}) " + ("has a recipe but no machine makes it: it is crafted by hand." if item in sin_maq else "is a raw resource: it is mined, pumped or gathered, not made in a machine.")])
+            req = (self.d.get("con_fluido") or {}).get(item)
+            como = "has a recipe but no machine makes it: it is crafted by hand." if item in sin_maq else "is pumped from water shores automatically by connect (with an offshore pump) when a factory needs it." if item == "water" else "is a raw fluid pumped from wells with pumpjacks (no tool places pumpjacks: the player has to set them up and pipe it into the base, then connect can bring it)." if item in self.d["fluidos"] else f"is mined with drills supplied with {req} (no tool sets up fluid mining: the player has to set it up)." if req else "is a raw resource: mine places electric drills on it, or gather mines it by hand."
+            return " ".join(avisos + [f"{item} ({self.nom.get(item, item)}) " + como])
         for i in reversed(orden):
             r = self.receta(i); R = self.d["recetas"][r]; m, M = self.maquina(r); q = pide[i]; crafts = q / R["p"][i] / (1 + M["extra"])
             for g, k in R["e"].items(): pide[g] = pide.get(g, 0) + crafts * k

@@ -465,7 +465,7 @@ class Mundo(Planoteca, Trenes):
          local function mete(q) if q and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end
          while cola[i] and i<6000 do local e=cola[i] i=i+1 for k,c in pairs(S) do if math.abs(e.position.x-c[1]-.5)<=1 and math.abs(e.position.y-c[2]-.5)<=1 then o[k]=1 end end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end end rcon.print(helpers.table_to_json(o))''' % (p[0], p[1], ",".join(f"{k}={{{x},{y}}}" for k, (x, y) in S.items())))
         return sorted(r) if isinstance(r, dict) else []
-    def otra(self, item): return f"place another mine of {item} with mine" if item not in self.C.d["recetas"] else f"build another factory of {item}"
+    def otra(self, item): return f"place another mine of {item} with mine" if item not in self.C.d["recetas"] and item not in self.C.d["fluidos"] and item not in (self.C.d.get("con_fluido") or {}) else f"build another factory of {item}"
     def _ociosa(self, n):
         """¿Está parada, porque nadie se lleva lo que hace, al menos la mitad de una construcción nuestra?"""
         P = [q[1:3] for q in self.F[n].get("piezas", ()) if any(k in q[0] for k in ("mining-drill", "furnace", "assembling-machine", "chemical-plant", "centrifuge"))]
@@ -810,7 +810,7 @@ class Mundo(Planoteca, Trenes):
         """Sacar algo de una cinta que ya va a otro sitio pide un divisor: al principio de la partida no lo hay."""
         T = self.mod("materiales"); return any(self.C.d["recetas"].get(s, {}).get("ok") or (T if isinstance(T, dict) else {}).get(s) for s in ("splitter", "fast-splitter", "express-splitter"))
     def sin_divisor(self, item):
-        return f"every belt with {item} already goes somewhere, and to branch it you need a splitter, not unlocked yet:{self._bloqueado('splitter')}. Until then, " + (f"place another mine of {item} and connect it" if item in self.C.d["crudos"] else f"build another factory of {item} and connect it") + ", or put it in by hand with feed"
+        return f"every belt with {item} already goes somewhere, and to branch it you need a splitter, not unlocked yet:{self._bloqueado('splitter')}. Until then, " + (f"place another mine of {item} and connect it" if item in self.C.d["crudos"] and item not in self.C.d["fluidos"] and item not in (self.C.d.get("con_fluido") or {}) else f"build another factory of {item} and connect it") + ", or put it in by hand with feed"
     def fuentes(self, items):
         """Dónde está lo más cercano de cada cosa: la salida libre de una fábrica nuestra o una cinta de la base."""
         c = self.centro(); r = []
@@ -884,7 +884,10 @@ class Mundo(Planoteca, Trenes):
     def mina(self, item, por_min):
         """Taladros eléctricos a los dos lados de una cinta, sobre la veta más cercana con sitio."""
         T = "electric-mining-drill"; R = self.C.d["recetas"].get(T, {})
-        if item not in self.C.d["crudos"] or item in self.C.d["fluidos"]: raise NoSePuede(f"{item} is not an ore that drills can mine")
+        if item == "water": raise NoSePuede("water is a fluid, not an ore that electric drills can mine. connect brings water automatically from the nearest shore with an offshore pump when a factory needs it")
+        if item in self.C.d["fluidos"] and item in self.C.d["crudos"]: raise NoSePuede(f"{item} is a fluid pumped with pumpjacks, not an ore that electric drills can mine. No tool can place pumpjacks on wells: " + (f"a pipe in the base already carries {item}, so connect can bring it to a factory" if item in self.llevan() else f"the player has to place pumpjacks and pipe {item} into the base; once a pipe carries {item}, connect can bring it to a factory"))
+        if (req := (self.C.d.get("con_fluido") or {}).get(item)): raise NoSePuede(f"{item} needs {req} piped into the drills, and mine only places dry electric drills. No tool sets up fluid mining: the player has to place those drills and supply {req}" + (f" (or connect can take {item} from an existing belt of the base)" if item in self.llevan() else ""))
+        if item not in self.C.d["crudos"] or item in self.C.d["fluidos"]: raise NoSePuede(f"{item} is not an ore that drills can mine" + ("; use requirements and build to make it in a factory" if self.C.recetas(item) else ""))
         if not R.get("ok") and self.mod("materiales").get(T, 0) < 2: raise NoSePuede(f"{T} is not researched yet; gather by hand meanwhile")
         cx, cy = self.centro()
         d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local it="%s" local o={v={},x={},n={},r=0} for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy",position={%d,%d},radius=500}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o.n[#o.n+1]={e.position.x,e.position.y} end end local p=prototypes.entity["electric-mining-drill"] local mt=1
@@ -1118,18 +1121,20 @@ class Mundo(Planoteca, Trenes):
         x, y = self.F[n]["piezas"][0][1:3]
         r = self.J('local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local e=s.find_entity("radar",{%s,%s}) local a,b=math.floor(%s/32),math.floor(%s/32) local v=0 for i=-14,14 do for j=-14,14 do local c={a+i,b+j} if f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) then v=v+1 end end end rcon.print(helpers.table_to_json{v=v,w=e and e.status==defines.entity_status.working or false,p=e and e.energy>0 or false,e=e~=nil})' % (x, y, x, y))
         return f" It {'is exploring' if r['w'] or r['p'] else 'is NOT exploring, for lack of electricity' if r['e'] else 'is NOT exploring, because the radar itself is gone'}: {r['v']} of the 841 pieces of land (32x32 tiles) within its reach are known."
-    def vetas_libres(self):
-        """Vetas conocidas sin taladros, cerca de la base: textos, de más a menos mineral."""
+    def vetas_libres(self, separa=False):
+        """Vetas conocidas sin taladros, cerca de la base: textos (o (minables, otras) si separa=True)."""
         cx, cy = self.centro()
-        d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local o={} local m={} for _,e in pairs(s.find_entities_filtered{type="mining-drill",force=f}) do m[math.floor(e.position.x/32).." "..math.floor(e.position.y/32)]=true end
-         for _,e in pairs(s.find_entities_filtered{type="resource",position={%d,%d},radius=450}) do local x,y=math.floor(e.position.x/32),math.floor(e.position.y/32) local k=e.name.." "..x.." "..y local q=o[k] if q==nil then q=(todo or f.is_chunk_charted(s,{x,y})) and {n=e.name,x=x,y=y,a=0,c=0,sx=0,sy=0,t=m[x.." "..y] or false} or false o[k]=q end if q then q.a=q.a+e.amount q.c=q.c+1 q.sx=q.sx+e.position.x q.sy=q.sy+e.position.y end end
-         local z={} for _,q in pairs(o) do if q then z[#z+1]=q end end rcon.print(helpers.table_to_json(z))''' % (cx, cy)); T = {(q["n"], q["x"], q["y"]): q for q in d} if isinstance(d, list) else {}; r = []
+        d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local cats=prototypes.entity["electric-mining-drill"].resource_categories or {} local o={} local m={} for _,e in pairs(s.find_entities_filtered{type="mining-drill",force=f}) do m[math.floor(e.position.x/32).." "..math.floor(e.position.y/32)]=true end
+         for _,e in pairs(s.find_entities_filtered{type="resource",position={%d,%d},radius=450}) do local x,y=math.floor(e.position.x/32),math.floor(e.position.y/32) local k=e.name.." "..x.." "..y local q=o[k] if q==nil then local mp=e.prototype.mineable_properties q=(todo or f.is_chunk_charted(s,{x,y})) and {n=e.name,x=x,y=y,a=0,c=0,sx=0,sy=0,t=m[x.." "..y] or false,ok=cats[e.prototype.resource_category] and not mp.required_fluid or false,rf=mp.required_fluid,fl=e.prototype.resource_category=="basic-fluid"} or false o[k]=q end if q then q.a=q.a+e.amount q.c=q.c+1 q.sx=q.sx+e.position.x q.sy=q.sy+e.position.y end end
+         local z={} for _,q in pairs(o) do if q then z[#z+1]=q end end rcon.print(helpers.table_to_json(z))''' % (cx, cy)); T = {(q["n"], q["x"], q["y"]): q for q in d} if isinstance(d, list) else {}; r, otras = [], []
         while T:
             k = next(iter(T)); pila = [k]; v = [T.pop(k)]
             while pila: i, x, y = pila.pop(); c = [z for a in (-1, 0, 1) for b in (-1, 0, 1) if (z := (i, x + a, y + b)) in T]; v += [T.pop(z) for z in c]; pila += c
             if any(q["t"] for q in v): continue
-            c = sum(q["c"] for q in v); a = sum(q["a"] for q in v); x, y = round(sum(q["sx"] for q in v) / c), round(sum(q["sy"] for q in v) / c); r.append((a, f"{v[0]['n']} {a / 1000:.0f}k around ({x},{y})" if k[0] not in self.C.d["fluidos"] else f"{k[0]}, {c} wells around ({x},{y})", math.dist((x, y), (cx, cy))))
-        return [f"{t}, {d:.0f} tiles away" for _, t, d in sorted(r, key=lambda q: q[2])[:10]]
+            c = sum(q["c"] for q in v); a = sum(q["a"] for q in v); x, y = round(sum(q["sx"] for q in v) / c), round(sum(q["sy"] for q in v) / c); fl = v[0].get("fl") or k[0] in self.C.d["fluidos"]; req = v[0].get("rf")
+            (r if v[0].get("ok") and not fl else otras).append((a, f"{k[0]}, {c} wells around ({x},{y})" if fl else f"{v[0]['n']} {a / 1000:.0f}k{f' (needs {req})' if req else ''} around ({x},{y})", math.dist((x, y), (cx, cy))))
+        fmt = lambda L: [f"{t}, {d:.0f} tiles away" for _, t, d in sorted(L, key=lambda q: q[2])[:10]]
+        return (fmt(r), fmt(otras)) if separa else fmt(r + otras)
     def torretas(self, n): c = self.F[n]["caja"]; return self.mod("torretas", area=[c[:2], c[2:]])
     agotados = {}; usa_plano = None      # usa_plano: el que se está conectando, que sí puede usar sus casillas reservadas
     def caidos(self):

@@ -21,7 +21,9 @@ class Planoteca:
             q = R[r]; M = sorted((n for n, m in C.d["maquinas"].items() if set(m["cat"]) & set(q["cat"])), key=lambda n: (not C.d["maquinas"][n]["ok"], n))
             l.append(f"Made {'by hand or ' if 'crafting' in q['cat'] else ''}with recipe {r}: {cuanto(q['e'])} -> {cuanto(q['p'])}, {q['s']:g} s at speed 1. Machines: {', '.join(n + ('' if C.d['maquinas'][n]['ok'] else ' (locked)') for n in M[:6]) or 'none'}." + ("" if q["ok"] else f" LOCKED: research {C.tec.get(r, 'something')} first."))
         if len(H) > 4: l.append(f"{len(H) - 4} more recipes make it: {', '.join(H[4:12])}.")
-        if not H: l.append("It is mined, pumped or gathered." if i in C.d["crudos"] else "No recipe makes it.")
+        if not H:
+            req = (C.d.get("con_fluido") or {}).get(i)
+            l.append("It is pumped from water shores: connect brings water automatically with an offshore pump when a factory needs it, and power_plant builds its own." if i == "water" else "It is pumped from wells with pumpjacks. No tool can place pumpjacks on wells: the player has to set them up and pipe it into the base, and then connect can bring it from that pipe." if i in C.d["crudos"] and i in C.d["fluidos"] else f"It is mined with electric drills fed with {req}. No tool sets up fluid mining: the player has to set it up, and then connect can bring it from a belt." if req else "It is a raw ore: mine places electric drills on it, or gather mines it by hand." if i in C.d["crudos"] else "No recipe makes it.")
         U = [r for r, q in R.items() if i in q["e"] and not any(z in r for z in ("recycling", "barrel", "parameter-"))]
         if U: l.append(f"Used in {len(U)} recipes: {', '.join(U[:12])}{'...' if len(U) > 12 else ''}.")
         if o: l.append(f"As an item: {o['pila']} per stack" + (f"; it burns: {o['energia'] / 1e6:g} MJ" if o.get("energia") else "") + (f"; module effects: {', '.join(f'{k} {v:+.0%}' for k, v in d['modulo'].items() if isinstance(v, (int, float)))}" if d.get("modulo") else "") + ".")
@@ -38,6 +40,8 @@ class Planoteca:
                 P = sorted(r for r, q in R.items() if set(q["cat"]) & set(C.d["maquinas"][e["n"]]["cat"]) and not any(z in r for z in ("recycling", "barrel", "parameter-"))); S = [r for r in P if R[r]["ok"]]
                 l.append(f"It can make {len(P)} recipes, {len(S)} unlocked: {', '.join(S[:25])}{'...' if len(S) > 25 else ''}.")
                 l.append("build knows how to place it." if e["n"] in MAQUINAS else "build does not know how to place this machine: it only goes on the map inside a blueprint made by the player (see blueprints).")
+            elif e["tipo"] == "mining-drill" and e["n"] != "electric-mining-drill":
+                l.append("mine only places electric-mining-drill on dry ores; no tool places this extractor on resource patches (the player has to place it).")
         return "\n".join(l)
 
     # --- planos
