@@ -130,14 +130,17 @@ class Mundo(Planoteca, Trenes):
         """Qué se gasta para tener esas cosas: (gasto, lo fabricado a mano, segundos, lo que falta). forzar: fabricarlas aunque ya las haya. todo: contar también lo que aún no está desbloqueado."""
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; gasto, falta, hecho, seg = Counter(), Counter(), Counter(), 0.0
         hornos = min(8, sum(T.get(h, 0) for h in ("stone-furnace", "steel-furnace"))) if fundir else 0
-        if todo: hornos = max(1, hornos)
         sobra = Counter()      # las recetas que dan varias piezas: lo que no se usa aquí vale para lo siguiente, y al final vuelve a la bolsa
         def coge(i, n, nivel=0, forzar=False):
-            nonlocal seg
+            nonlocal seg, hornos
             if not forzar: ya = min(n, sobra[i]); sobra[i] -= ya; n -= ya
             hay = 0 if forzar else min(n, max(0, T.get(i, 0) - gasto[i])); gasto[i] += hay; n -= hay
             if n <= 0: return
             r = self.C.receta(i) if nivel < 9 else None; R = self.C.d["recetas"].get(r) if r else None
+            if fundir and not hornos and R and (R["ok"] or todo) and "smelting" in R["cat"] and not any(g in self.C.d["fluidos"] for g in (*R["e"], *R["p"])):
+                if hecho["stone-furnace"] or gasto["stone-furnace"]: hornos = 1
+                elif (H := self.C.d["recetas"].get("stone-furnace")) and (H["ok"] or todo): hornos = 1; coge("stone-furnace", 1); sobra["stone-furnace"] += 1
+                elif todo: hornos = 1
             funde = bool(R) and "smelting" in R["cat"] and hornos > 0
             if not R or not (R["ok"] or todo) or not ("crafting" in R["cat"] or funde) or any(g in self.C.d["fluidos"] for g in (*R["e"], *R["p"])): falta[i] += n; return
             v = math.ceil(n / R["p"][i] - 1e-9); seg += v * R["s"] / (hornos if funde else 1); hecho[i] += v * R["p"][i]; sobra[i] += v * R["p"][i] - n
@@ -161,14 +164,15 @@ class Mundo(Planoteca, Trenes):
         """Si la receta aún no está desbloqueada, con qué se desbloquea."""
         t = self.L('''local f=game.forces.player local o="" for _,r in pairs(f.recipes) do if not r.enabled then for _,p in pairs(r.products) do if p.name=="%s" then for n,t in pairs(f.technologies) do if o=="" and not t.researched then for _,e in pairs(t.prototype.effects) do if e.type=="unlock-recipe" and e.recipe==r.name then o=n end end end end end end elseif r.enabled then for _,p in pairs(r.products) do if p.name=="%s" then rcon.print("") return end end end end rcon.print(o)''' % (item, item)).strip()
         return f" [LOCKED: research {t} first]" if t else ""
-    def a_mano(self, cuenta):
+    def a_mano(self, cuenta, para="this"):
         """La lista entera de lo que hay que recoger para hacerlo todo a mano, o "" si hay algo que no se recoge."""
         if (b := [i for i in self.cuentas(cuenta, fundir=True, forzar=False)[3] if self._bloqueado(i)]): return f". {', '.join(b)} cannot be made until that research is done, whatever you gather"
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; _, h_, _, f_ = self.cuentas(cuenta, fundir=True, forzar=False, todo=True)
-        funde = any("smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"] for i in (*h_, *f_)); horno = not funde or any(T.get(h) for h in ("stone-furnace", "steel-furnace"))      # sin nada que fundir no hace falta horno
-        falta = {i: n for i, n in self.cuentas({**cuenta, **({} if horno else {"stone-furnace": cuenta.get("stone-furnace", 0) + 1})}, fundir=True, forzar=False, todo=True)[3].items() if n > 0}
-        if any(i != "wood" and (i not in self.C.d["crudos"] or i in self.C.d["fluidos"]) for i in falta) or not falta and horno: return ""
-        return (". Everything still to gather by hand for this: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ("" if not funde else "; the plates are then smelted on the spot, no need to craft them" if horno else "; there is no furnace left to smelt the plates: craft 1 stone-furnace, and then try this again")
+        funde = list(dict.fromkeys(i for i in (*h_, *f_) if "smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"])); horno = not funde or any(T.get(h) for h in ("stone-furnace", "steel-furnace"))      # sin nada que fundir no hace falta horno
+        falta = {i: n for i, n in f_.items() if n > 0}; puede_h = horno or bool(self.C.d["recetas"].get("stone-furnace", {}).get("ok"))
+        if any(i != "wood" and (i not in self.C.d["crudos"] or i in self.C.d["fluidos"]) for i in falta) or not falta and puede_h: return ""
+        qu = ", ".join(funde); pl = len(funde) != 1
+        return (f". Everything still to gather by hand for {para}: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ("" if not funde else f"; {qu} {'are' if pl else 'is'} then smelted on the spot, no need to craft {'them' if pl else 'it'}" if horno else f"; a stone-furnace is then made to smelt {qu} on the spot, no need to craft {'them' if pl else 'it'}" if puede_h else f"; there is no furnace left to smelt {qu}: craft 1 stone-furnace, and then try this again")
     segundos = 0.0      # trabajo a mano pendiente de cobrar en tiempo de juego
 
     def construye(self, ents, quita=(), de=None):
@@ -1136,13 +1140,18 @@ class Mundo(Planoteca, Trenes):
         for n, L in self.sin_cinta().items():
             if (L := [e for e in L if "dir" in e]): C.setdefault(n, []).extend(L)
         if not C: raise NoSePuede("nothing is missing: enemies have destroyed none of your pieces, or they are already back")
-        bien, mal, gasto = [], [], Counter()
-        for n, L in sorted(C.items(), key=lambda q: (q[0] is None, len(q[1]))):
+        def usa_horno(L): g, h, _, _ = self.cuentas(self._cuesta(L), fundir=True, forzar=False); return g.get("stone-furnace", 0) + h.get("stone-furnace", 0) - self.sobra.get("stone-furnace", 0) + g.get("steel-furnace", 0) > 0
+        orden = {n: usa_horno(L) for n, L in C.items()} if len(C) > 1 and any(self.cuentas(self._cuesta(L))[3] for L in C.values()) else {}      # si algo necesita fundir, lo que gasta hornos va después
+        bien, mal, gasto, faltan = [], [], Counter(), []
+        for n, L in sorted(C.items(), key=lambda q: (q[0] is None, orden.get(q[0], False), len(q[1]))):
             q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
             try: gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L])); bien.append(q)
-            except NoSePuede as e: mal.append(f"{q}: {e}")
-        if not bien: raise NoSePuede("; ".join(mal))
-        return "REPAIRED: " + "; ".join(bien) + "." + (" Still missing: " + "; ".join(mal) + "." if mal else ""), gasto
+            except NoSePuede as e:
+                mal.append(f"{q}: {e}")
+                if "not enough materials" in str(e): faltan.append(self._cuesta(L))
+        tot = self.a_mano(sum(faltan, Counter()), "all of them together") if len(faltan) > 1 else ""
+        if not bien: raise NoSePuede("; ".join(mal) + tot)
+        return "REPAIRED: " + "; ".join(bien) + "." + (" Still missing: " + "; ".join(mal) + tot + "." if mal else ""), gasto
     def alimenta(self, n, item):
         """Las construcciones nuestras que le llevan ese material."""
         return [k for k, q in self.F.items() if q["item"] == item and (q.get("destino") == n or n in q.get("ramas", ()))]
