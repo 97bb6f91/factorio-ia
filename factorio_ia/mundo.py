@@ -130,17 +130,14 @@ class Mundo(Planoteca, Trenes):
         """Qué se gasta para tener esas cosas: (gasto, lo fabricado a mano, segundos, lo que falta). forzar: fabricarlas aunque ya las haya. todo: contar también lo que aún no está desbloqueado."""
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; gasto, falta, hecho, seg = Counter(), Counter(), Counter(), 0.0
         hornos = min(8, sum(T.get(h, 0) for h in ("stone-furnace", "steel-furnace"))) if fundir else 0
+        if todo: hornos = max(1, hornos)
         sobra = Counter()      # las recetas que dan varias piezas: lo que no se usa aquí vale para lo siguiente, y al final vuelve a la bolsa
         def coge(i, n, nivel=0, forzar=False):
-            nonlocal seg, hornos
+            nonlocal seg
             if not forzar: ya = min(n, sobra[i]); sobra[i] -= ya; n -= ya
             hay = 0 if forzar else min(n, max(0, T.get(i, 0) - gasto[i])); gasto[i] += hay; n -= hay
             if n <= 0: return
             r = self.C.receta(i) if nivel < 9 else None; R = self.C.d["recetas"].get(r) if r else None
-            if fundir and not hornos and R and (R["ok"] or todo) and "smelting" in R["cat"] and not any(g in self.C.d["fluidos"] for g in (*R["e"], *R["p"])):
-                if hecho["stone-furnace"] or gasto["stone-furnace"]: hornos = 1
-                elif (H := self.C.d["recetas"].get("stone-furnace")) and (H["ok"] or todo): hornos = 1; coge("stone-furnace", 1); sobra["stone-furnace"] += 1
-                elif todo: hornos = 1
             funde = bool(R) and "smelting" in R["cat"] and hornos > 0
             if not R or not (R["ok"] or todo) or not ("crafting" in R["cat"] or funde) or any(g in self.C.d["fluidos"] for g in (*R["e"], *R["p"])): falta[i] += n; return
             v = math.ceil(n / R["p"][i] - 1e-9); seg += v * R["s"] / (hornos if funde else 1); hecho[i] += v * R["p"][i]; sobra[i] += v * R["p"][i] - n
@@ -169,10 +166,11 @@ class Mundo(Planoteca, Trenes):
         if (b := [i for i in self.cuentas(cuenta, fundir=True, forzar=False)[3] if self._bloqueado(i)]): return f". {', '.join(b)} cannot be made until that research is done, whatever you gather"
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; _, h_, _, f_ = self.cuentas(cuenta, fundir=True, forzar=False, todo=True)
         funde = list(dict.fromkeys(i for i in (*h_, *f_) if "smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"])); horno = not funde or any(T.get(h) for h in ("stone-furnace", "steel-furnace"))      # sin nada que fundir no hace falta horno
-        falta = {i: n for i, n in f_.items() if n > 0}; puede_h = horno or bool(self.C.d["recetas"].get("stone-furnace", {}).get("ok"))
-        if any(i != "wood" and (i not in self.C.d["crudos"] or i in self.C.d["fluidos"]) for i in falta) or not falta and puede_h: return ""
+        if not horno: f_ = self.cuentas({**cuenta, "stone-furnace": cuenta.get("stone-furnace", 0) + 1}, fundir=True, forzar=False, todo=True)[3]      # hace falta uno más, para fundir
+        falta = {i: n for i, n in f_.items() if n > 0}
+        if any(i != "wood" and (i not in self.C.d["crudos"] or i in self.C.d["fluidos"]) for i in falta) or not falta and horno: return ""
         qu = ", ".join(funde); pl = len(funde) != 1
-        return (f". Everything still to gather by hand for {para}: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ("" if not funde else f"; {qu} {'are' if pl else 'is'} then smelted on the spot, no need to craft {'them' if pl else 'it'}" if horno else f"; a stone-furnace is then made to smelt {qu} on the spot, no need to craft {'them' if pl else 'it'}" if puede_h else f"; there is no furnace left to smelt {qu}: craft 1 stone-furnace, and then try this again")
+        return (f". Everything still to gather by hand for {para}: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ("" if not funde else f"; {qu} {'are' if pl else 'is'} then smelted on the spot, no need to craft {'them' if pl else 'it'}" if horno else f"; there is no furnace left to smelt {qu}: craft 1 stone-furnace, and then try this again")
     segundos = 0.0      # trabajo a mano pendiente de cobrar en tiempo de juego
 
     def construye(self, ents, quita=(), de=None):

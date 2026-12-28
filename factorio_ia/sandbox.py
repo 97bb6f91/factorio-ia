@@ -62,10 +62,15 @@ class Rcon:
         return struct.unpack("<i", b[:4])[0], b[8:-2].decode()
 
     def lua(self, codigo):
+        """Ejecuta una orden. Si se corta la conexión, la repite solo si Factorio no llegó a ejecutarla: hacerla dos veces cobraría o pondría cosas de más."""
+        marca = uuid.uuid4().int % 10 ** 12
         for i in range(3):
             try:
                 if not self.s: self._conecta()
-                self._env(2, "/silent-command " + codigo)
+                if i:
+                    self._env(2, "/silent-command rcon.print(_ia_ultima or 0)")
+                    if self._rec()[1].strip() == str(marca): break
+                self._env(2, f"/silent-command _ia_ultima='{marca}' {codigo}")
                 return self._rec()[1]
             except TimeoutError:
                 self.cierra(); raise
@@ -73,6 +78,7 @@ class Rcon:
                 self.cierra()
                 if i == 2: raise
                 if i: time.sleep(.5)
+        raise ConnectionError("se cortó la conexión y Factorio ya había ejecutado la orden: no se repite, pero su respuesta se ha perdido")
 
     def llama(self, f, datos=None):
         arg = "" if datos is None else ", " + texto_lua(datos)

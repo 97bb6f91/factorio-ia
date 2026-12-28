@@ -241,6 +241,16 @@ def con_juego(J, mira):
         J.obra, J.avisado = ob_, av_
         if isinstance(W.r.s, _Roto): W.r = type(W.r)(getattr(W.r, "puerto", J.C.puerto))
     mira("rcon: reconecta tras un corte de socket sin perder la sesión", not mal and r.startswith("Report accepted.") and s_.J is J and W.L("rcon.print(1)") == "1", (mal, r))
+    class _Tarde:      # la orden llega y se ejecuta, pero la respuesta se pierde
+        def __init__(self, s): self.s = s
+        def sendall(self, b): self.s.sendall(b)
+        def recv(self, n): self.s.recv(n); raise ConnectionResetError(10054, "reset")
+        def close(self): self.s.close()
+    W.L("_ia_veces=0 rcon.print(1)"); W.r.s = _Tarde(W.r.s)
+    try: W.L("_ia_veces=_ia_veces+1 rcon.print(1)"); aviso = ""
+    except ConnectionError as e: aviso = str(e)
+    veces = W.L("rcon.print(_ia_veces)")
+    mira("rcon: una orden que ya se ejecutó no se repite aunque se pierda su respuesta", veces == "1" and "no se repite" in aviso, (veces, aviso))
     s2 = mcp.Servidor(); s2.J = type("J", (), {"ejecuta": lambda *a: (_ for _ in ()).throw(ConnectionResetError(10054, "reset"))})()
     with contextlib.redirect_stderr(io.StringIO()): r2, mal2 = s2.llama("answer", {"text": "ok"})
     mira("mcp: si Factorio no vuelve, devuelve error reintentable y limpia la sesión", mal2 and "lost connection to Factorio" in r2 and "Try again" in r2 and s2.J is None, (mal2, r2))
@@ -266,7 +276,7 @@ def con_juego(J, mira):
     r3 = W.mod("piezas", ents=[{"name": "splitter", "x": lx + 4, "y": ly + .5, "dir": 8, "cambia": True}]); r4 = W.mod("piezas", ents=[{"name": "splitter", "x": lx + 5, "y": ly + 2.5, "dir": 8}])
     W.F.pop("F964", None); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx - 2, ly - 3, lx + 7, ly + 4)); W.caidos()
     mira("reparar: un divisor caído no choca con su cinta ni devuelve nil", "F964" not in sc_ and r1.startswith("REPAIRED") and "Still missing" not in r1 and d1 == "8" and r2.startswith("REPAIRED") and "Still missing" not in r2 and d2 == "8" and not r3["ok"] and "stone-wall" in " ".join(r3["mal"]) and not r4["ok"] and "nil" not in " ".join(r4["mal"]) and "transport-belt" in " ".join(r4["mal"]), (sc_.get("F964"), r1, d1, r2, d2, r3, r4))
-    # reparar no gasta el último horno antes de fundir, fabrica uno si falta piedra-horno y dice qué funde y el total a recoger
+    # reparar no gasta el último horno antes de fundir, pide uno si no queda y dice qué funde y el total a recoger
     for i in ("stone-furnace", "steel-furnace", "stone-brick", "stone"):
         if (k := hay().get(i, 0)): W.mod("cobra", q={i: k})
     W.L(S + 'local c=s.find_entities_filtered{name="steel-chest"}[1] for k,v in pairs{["stone-furnace"]=1,stone=20,["steel-plate"]=30,coal=20,["transport-belt"]=10} do c.insert{name=k,count=v} end s.create_entity{name="stone-furnace",position={%d,%d},force=f}.die("enemy") s.create_entity{name="steel-furnace",position={%d,%d},force=f}.die("enemy") for i=0,2 do s.create_entity{name="transport-belt",position={%s+i,%s},direction=4,force=f}.die("enemy") end rcon.print(1)' % (lx, ly, lx + 4, ly, lx + 3.5, ly + 2.5)); J.corre(.01)
@@ -276,13 +286,14 @@ def con_juego(J, mira):
     for i in ("stone-furnace", "steel-furnace", "stone-brick", "stone"):
         if (k := hay().get(i, 0)): W.mod("cobra", q={i: k})
     W.L(S + 's.find_entities_filtered{name="steel-chest"}[1].insert{name="stone",count=25} s.find_entity("steel-furnace",{%d,%d}).die("enemy") rcon.print(1)' % (lx + 4, ly)); J.corre(.01)
+    r0 = J.ejecuta({"action": "repair"}); W.mod("cobra", q={"stone": 5}); W.L(S + 's.find_entities_filtered{name="steel-chest"}[1].insert{name="stone-furnace",count=1} rcon.print(1)')      # pide un horno, y con uno basta
     r2 = J.ejecuta({"action": "repair"}); h2 = hay().get("stone-furnace", 0)
     for i in ("stone-furnace", "steel-furnace", "stone-brick", "stone"):
         if (k := hay().get(i, 0)): W.mod("cobra", q={i: k})
     W.L(S + 's.find_entities_filtered{name="steel-chest"}[1].insert{name="stone",count=10} s.find_entity("steel-furnace",{%d,%d}).die("enemy") s.create_entity{name="steel-furnace",position={%d,%d},force=f}.die("enemy") rcon.print(1)' % (lx + 4, ly, lx + 7, ly)); J.corre(.01)
     W.F["F965"]["piezas"].append(["steel-furnace", lx + 7, ly]); r3 = J.ejecuta({"action": "repair"})
     W.desmonta("F965"); W.desmonta("F966"); W.L(S + 's.find_entities_filtered{name="steel-chest"}[1].insert{name="stone-furnace",count=2} rcon.print(1)')
-    mira("reparar: funde antes de gastar el último horno, hace uno si no hay y suma lo que falta", r1.startswith("REPAIRED") and "Still missing" not in r1 and "F965" in r1 and "F966" in r1 and r2.startswith("REPAIRED") and "Still missing" not in r2 and h2 == 1 and r3.startswith("NOT DONE") and "stone-brick" in r3 and "plates" not in r3 and "for all of them together: 35 stone" in r3, (r1, r2, h2, r3))
+    mira("reparar: funde antes de gastar el último horno, pide uno si no hay, le basta con ese, y suma lo que falta", r0.startswith("NOT DONE") and "craft 1 stone-furnace" in r0 and r1.startswith("REPAIRED") and "Still missing" not in r1 and "F965" in r1 and "F966" in r1 and r2.startswith("REPAIRED") and "Still missing" not in r2 and h2 == 1 and r3.startswith("NOT DONE") and "stone-brick" in r3 and "plates" not in r3 and "for all of them together: 35 stone" in r3, (r1, r0, r2, h2, r3))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
