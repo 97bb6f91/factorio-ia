@@ -2,16 +2,26 @@
 import re
 from collections import Counter
 
+PEGADAS = re.compile(r'\}\s*\{\s*"action"\s*:')      # una acción escrita justo detrás de otra
+TOPE = 8                                             # Qwen no lo hizo nunca en 755 turnos; Muse, atascado, 65, 142 y 179 veces
+
+def notas(texto, n=2500):
+    """Lo que merece la pena conservar de un pensamiento cortado: si se puso a encadenar acciones, lo de antes y la primera."""
+    if len(PEGADAS.findall(texto)) >= TOPE: texto = texto[:PEGADAS.search(texto).start() + 1]
+    return texto[-n:]
+
 def en_bucle(texto):
     """Devuelve el motivo si está en bucle, o None."""
     cola = texto[-6000:]
+    # 0) En vez de decidir una acción, escribe una detrás de otra, como si jugara sin esperar respuesta.
+    if (n := len(PEGADAS.findall(cola))) >= TOPE: return f"encadena {n + 1} acciones sin esperar respuesta"
     # 1) El mismo trozo pegado muchas veces seguidas ("la la la", o un párrafo idéntico en cadena).
     m = re.search(r"(.{4,600}?)\1{5,}\s*\S{0,40}$", cola[-4200:], re.S)
     if m and re.search(r"\w", m[1]):
         return f"repite seguido: {m[1].strip()[:60]!r}"
     # 2) La misma frase larga una y otra vez, aunque haya otras en medio. Con los números iguales basta con 6;
     #    si solo cambia el número puede ser una lista ("Furnace 0:...", "Furnace 1:..."), así que se exige el doble.
-    trozos = re.split(r"[.!?\n]+", cola)
+    trozos = re.split(r"[.!?\n]+|(?<=\})\s*(?=\{)", cola)          # un JSON pegado a otro también separa
     for quita, tope in ((r"[\W_]+", 6), (r"[\W\d_]+", 14)):
         frases = [f for f in (re.sub(quita, " ", t).strip().lower() for t in trozos) if len(f) >= 30]
         if frases:

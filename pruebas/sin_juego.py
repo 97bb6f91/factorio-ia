@@ -1,5 +1,5 @@
 """Pruebas que no necesitan Factorio: configuración, cliente del modelo con un servidor de mentira, protocolo MCP y limpieza del repositorio."""
-import http.server, json, math, os, pathlib, re, socket, struct, subprocess, sys, tempfile, threading
+import contextlib, http.server, io, json, math, os, pathlib, re, socket, struct, subprocess, sys, tempfile, threading, urllib.request
 from factorio_ia import config, mcp, modelo
 from factorio_ia.acciones import ACCIONES, MOLDE, SISTEMA, esquema
 from factorio_ia.herramientas import accion
@@ -75,6 +75,27 @@ def pasa(mira):
     r = p({"rojo": 10}, a_, b_); mira("previsión: ciencia que no tiene ningún laboratorio", "NO lab has gris" in r[0] and "no lab has gris" in r[1][0], r)
     r = p({"rojo": 10, "gris": 10}, a_, b_); mira("previsión: si la tienen todos no se avisa", r[2] == 70 and not r[1] and "labs have" not in r[0], r); r = p({"rojo": 9, "gris": 10}, a_, b_); mira("previsión: uno vacío un momento no frena el informe", not r[1] and "ONLY 9 of 10" in r[0], r)
     r = p({"rojo": 10, "gris": 5}, tec("a", 700, rojo=1), b_); mira("previsión: si falta más de una hora no frena el informe", not r[1] and "ONLY 5 of 10" in r[0], r)
+    # bucles del modelo: el de verdad que se escapó (sin puntos ni saltos, y cambiando solo un número) y lo que no es un bucle
+    from factorio_ia import vivo
+    from factorio_ia.bucles import en_bucle, notas
+    acc = lambda i: '{"action": "requirements", "item": "logistic-science-pack", "per_min": %d}' % i
+    malo = "Need more logistic science. Check requirements." + "".join(acc(10 * i) for i in range(1, 60)); mira("bucle: acciones encadenadas", "encadena" in str(en_bucle(malo)) and "encadena" in str(en_bucle(malo[:900])), en_bucle(malo))
+    mira("bucle: otros JSON encadenados", en_bucle("".join('{"make": "iron-gear-wheel", "machine": "assembling", "count": %d}' % i for i in range(20)))); mira("bucle: frases repetidas", en_bucle("Wait, the player cannot place iron plates onto the belt directly. " * 8))
+    bueno = "I could use " + acc(10) + " or maybe " + acc(20) + acc(30) + ". The first is enough.\n"; mira("bucle: comparar unas pocas acciones es pensar", not en_bucle(bueno)); plan = json.dumps({"action": "build", "steps": [{"make": f"cosa-{i}", "machine": "assembling-machine-2", "count": 1, "inputs": ["iron-plate"]} for i in range(20)]}); mira("bucle: un plan largo no lo es", not en_bucle(plan), en_bucle(plan))
+    mira("bucle: se conserva lo pensado antes", notas(malo) == "Need more logistic science. Check requirements." + acc(10) and notas(bueno) == bueno, notas(malo))
+    pedidos_ = []
+    class Llama(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_POST(self):
+            d = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); pedidos_.append(d); self.send_response(200); self.end_headers(); k, T_ = ("reasoning_content", malo * 9) if len(pedidos_) == 1 else ("content", acc(12))
+            try:
+                for i in range(0, len(T_), 4): self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": {k: T_[i:i + 4]}}]}).encode() + b"\n\n")
+            except OSError: pass
+    S1, S2 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Llama), http.server.ThreadingHTTPServer(("127.0.0.1", 0), vivo.P); [threading.Thread(target=s.serve_forever, daemon=True).start() for s in (S1, S2)]; url_, vivo.URL = vivo.URL, f"http://127.0.0.1:{S1.server_port}"
+    try:
+        with contextlib.redirect_stdout(io.StringIO()): r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{S2.server_port}/v1/chat/completions", json.dumps({"messages": [{"role": "user", "content": "x"}]}).encode()), timeout=30))
+    finally: vivo.URL = url_; S1.shutdown(); S2.shutdown()
+    mira("bucle: se corta pronto y responde al segundo intento", r["choices"][0]["message"]["content"] == acc(12) and r["usage"]["completion_tokens"] < 500 and len(pedidos_) == 2 and pedidos_[1]["messages"][-1]["content"].count('"action"') == 1, (r["usage"], len(pedidos_)))
     # Factorio corta el fluido de una red de tuberías demasiado larga
     from factorio_ia.mundo import Mundo, NoSePuede
     W = Mundo.__new__(Mundo); W.F = {"F1": {"caja": [100, 0, 110, 10]}}; W.J = lambda s: {"t": [[50, 0, "7"]], "redes": {"7": [-240, 0, 50, 5]}, "tope": 320}
