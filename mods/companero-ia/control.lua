@@ -82,11 +82,19 @@ local function piezas(s, f, d)
   local mal, q, tapados = {}, {}, {}; local van = {}; for _, e in ipairs(d.ents) do van[e.name .. e.x .. "," .. e.y .. (e.name == "straight-rail" and "d" .. (e.dir or 0) % 8 or "")] = true end
   for _, c in pairs(storage.caidos or {}) do local recto = c.tipo == "straight-rail"; if van[c.name .. c.x .. "," .. c.y .. (recto and "d" .. c.dir % 8 or "")] then for _, g in pairs(s.find_entities_filtered{ type = "entity-ghost", force = f, position = { c.x, c.y }, radius = .3 }) do if g.ghost_name == c.name and (not recto or g.direction % 8 == c.dir % 8) then g.destroy(); tapados[#tapados + 1] = c end end end end
   for _, c in pairs(d.quita or {}) do q[FL(c[1]) .. "," .. FL(c[2])] = true end
+  local function estorbo(e)
+    local p = prototypes.entity[e.name]; local w, h = p.tile_width / 2 - .01, p.tile_height / 2 - .01
+    if (e.dir or 0) % 8 == 4 then w, h = h, w end
+    local u, l, a = {}, {}, { { e.x - w, e.y - h }, { e.x + w, e.y + h } }
+    for _, z in pairs(s.find_entities_filtered{ area = a }) do if z.type ~= "corpse" and z.type ~= "item-entity" and z.type ~= "resource" and z.type ~= "entity-ghost" and z.type ~= "tile-ghost" and z.type ~= "smoke" and z.type ~= "particle-source" then u[z.name] = true end end
+    for k in pairs(u) do l[#l + 1] = k end
+    return #l > 0 and ("blocked by " .. table.concat(l, ", ")) or s.count_tiles_filtered{ area = a, collision_mask = "water_tile", limit = 1 } > 0 and "water" or "cannot be placed there"
+  end
   for _, e in ipairs(d.ents) do
     if not prototypes.entity[e.name] then repon_fantasmas(s, tapados) return { ok = false, mal = { "unknown entity " .. e.name } } end
     if e.recipe and not (f.recipes[e.recipe] and f.recipes[e.recipe].enabled) then repon_fantasmas(s, tapados) return { ok = false, mal = { "recipe not researched: " .. e.recipe } } end
-    if e.name ~= "train-stop" and e.name ~= "gate" and not e.name:find("signal$") and not e.cambia and not q[FL(e.x) .. "," .. FL(e.y)] and not s.can_place_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, build_check_type = defines.build_check_type.manual_ghost, forced = true } then
-      mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y end
+    if e.name ~= "train-stop" and e.name ~= "gate" and not e.name:find("signal$") and not q[FL(e.x) .. "," .. FL(e.y)] and not s.can_place_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, build_check_type = defines.build_check_type.manual_ghost, forced = true } then
+      mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y .. " (" .. estorbo(e) .. ")" end
   end
   if #mal > 0 then repon_fantasmas(s, tapados) return { ok = false, mal = mal } end
   local hechas, antes = {}, {}
@@ -101,7 +109,7 @@ local function piezas(s, f, d)
     if p.type:find("rail") then sin_fantasma(s, f, e.name, e.x, e.y, nil, nil, p.type == "straight-rail" and e.dir or nil) else sin_fantasma(s, f, e.name, e.x, e.y, w, h) end
     if e.cambia then for _, b in pairs(s.find_entities_filtered{ area = { { e.x - w, e.y - h }, { e.x + w, e.y + h } }, type = "transport-belt", force = f }) do recuerda(b) end end
     local ok, x = pcall(function() return s.create_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, fast_replace = e.cambia, spill = false, raise_built = true } end)
-    if not ok or not x then mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y .. " " .. tostring(x) break end
+    if not ok or not x then mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y .. " (" .. (not ok and tostring(x) or estorbo(e)) .. ")" break end
     hechas[#hechas + 1] = x
     if e.recipe then x.set_recipe(e.recipe); if (e.dir or 0) ~= 0 then x.direction = e.dir end end
     if e.nombre then x.backer_name = e.nombre end
@@ -217,12 +225,22 @@ script.on_event(defines.events.on_post_entity_died, function(ev)
 end)
 -- Lo que sigue faltando: si alguien ya ha puesto algo en ese sitio, se olvida.
 local function caidos(s, f, d)
-  local l = {}
+  local l, hay = {}, {}; local pasa = { ["straight-rail"] = 1, ["entity-ghost"] = 1, ["tile-ghost"] = 1, character = 1, ["construction-robot"] = 1, ["logistic-robot"] = 1, ["item-request-proxy"] = 1 }
   for _, q in pairs(storage.caidos or {}) do
     local libre = q.tipo ~= "locomotive" and q.tipo ~= "cargo-wagon"
     if libre and not sirve(s, q) then libre = false; sin_fantasma(s, f, q.name, q.x, q.y); inutil(q) end      -- se agotó después
-    if libre then for _, e in pairs(s.find_entities_filtered{ position = { q.x, q.y }, radius = .3, force = f }) do if e.name == q.name and (e.type ~= "straight-rail" or e.direction == q.dir) or e.type ~= "straight-rail" and e.type ~= "entity-ghost" and e.type ~= "character" and q.tipo ~= "straight-rail" then libre = false end end end
-    if libre and not (d.olvida and d.olvida[q.name .. q.x .. "," .. q.y]) then l[#l + 1] = q end
+    if libre then
+      local p = prototypes.entity[q.name]; local rail = q.tipo and q.tipo:find("rail")
+      local w, h = p and math.max(.2, p.tile_width / 2 - .15) or .3, p and math.max(.2, p.tile_height / 2 - .15) or .3
+      if not rail and (q.dir or 0) % 8 == 4 then w, h = h, w end
+      for _, e in pairs(s.find_entities_filtered(rail and { position = { q.x, q.y }, radius = .3, force = f } or { area = { { q.x - w, q.y - h }, { q.x + w, q.y + h } }, force = f })) do
+        if e.name == q.name and (e.type ~= "straight-rail" or e.direction == q.dir) or not pasa[e.type] and q.tipo ~= "straight-rail" and not (q.tipo == "splitter" and e.type == "transport-belt" and e.direction == q.dir) then libre = false end
+      end
+    end
+    local k = q.name .. q.x .. "," .. q.y .. (q.tipo == "straight-rail" and "d" .. (q.dir or 0) % 8 or "")
+    if libre and not (d.olvida and d.olvida[q.name .. q.x .. "," .. q.y]) then
+      if hay[k] then l[hay[k]] = q else l[#l + 1] = q; hay[k] = #l end
+    end
   end
   storage.caidos = l; local a = {}; for _, q in pairs(storage.ataques or {}) do if game.tick - q[3] < 72000 then a[#a + 1] = q end end; return { l = l, ataques = a, inutiles = storage.inutiles or {} }
 end

@@ -255,6 +255,17 @@ def con_juego(J, mira):
         W.caidos, J.dentro, J._rotas = ca_, de_, ro_
         for k in ks: W.F.pop(k, None)
     mira("estado: muchas averías y bajas caben bajo TOPE_ESTADO sin perder problemas ni detalle", len(r) <= jugador.TOPE_ESTADO and all(k in r for k in ks) and r.count("PROBLEM:") >= len(ks) and "total missing:" in r and "rest of the base" in r and "transport-belt" in det and det.startswith(f"- {ks[0]}: "), (len(r), r.count("PROBLEM:"), det[:200]))
+    # un divisor caído sobre una cinta ajena no la duplica al reparar, se repone aunque haya cinta debajo y un rechazo no dice nil
+    W.L(S + 'local c=s.find_entities_filtered{name="steel-chest"}[1] for k,v in pairs{splitter=4,["transport-belt"]=10,["iron-chest"]=2} do c.insert{name=k,count=v} end s.create_entity{name="transport-belt",position={%s,%s},direction=8,force=f} s.create_entity{name="transport-belt",position={%s,%s},direction=8,force=f} s.create_entity{name="splitter",position={%s,%s},direction=8,force=f}.die("enemy") rcon.print(1)' % (lx + .5, ly - .5, lx + .5, ly + 1.5, lx + 1, ly + .5)); J.corre(.01)
+    W.F["F964"] = {**base, "clase": "factory", "item": "coal", "conectado": ["power", "coal"], "caja": caj(-2, -2, 3, 3), "piezas": [["transport-belt", lx + .5, ly + i + .5] for i in (-1, 0, 1)], "lineas": {"coal": [[lx, ly + i, 8] for i in (-1, 0, 1)]}}
+    sc_ = W.sin_cinta(); r1 = J.ejecuta({"action": "repair"}); d1 = W.L(S + 'local e=s.find_entity("splitter",{%s,%s}) rcon.print(e and e.direction or "no")' % (lx + 1, ly + .5))
+    W.L(S + 'local e=s.find_entity("splitter",{%s,%s}) if e then e.die("enemy") end rcon.print(1)' % (lx + 1, ly + .5)); J.corre(.01)
+    W.L(S + 's.create_entity{name="transport-belt",position={%s,%s},direction=8,force=f} rcon.print(1)' % (lx + .5, ly + .5))
+    r2 = J.ejecuta({"action": "repair"}); d2 = W.L(S + 'local e=s.find_entity("splitter",{%s,%s}) rcon.print(e and e.direction or "no")' % (lx + 1, ly + .5))
+    W.L(S + 's.create_entity{name="stone-wall",position={%s,%s},force=f} s.create_entity{name="transport-belt",position={%s,%s},direction=8,force=f} rcon.print(1)' % (lx + 4.5, ly + .5, lx + 4.5, ly + 2.5))
+    r3 = W.mod("piezas", ents=[{"name": "splitter", "x": lx + 4, "y": ly + .5, "dir": 8, "cambia": True}]); r4 = W.mod("piezas", ents=[{"name": "splitter", "x": lx + 5, "y": ly + 2.5, "dir": 8}])
+    W.F.pop("F964", None); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx - 2, ly - 3, lx + 7, ly + 4)); W.caidos()
+    mira("reparar: un divisor caído no choca con su cinta ni devuelve nil", "F964" not in sc_ and r1.startswith("REPAIRED") and "Still missing" not in r1 and d1 == "8" and r2.startswith("REPAIRED") and "Still missing" not in r2 and d2 == "8" and not r3["ok"] and "stone-wall" in " ".join(r3["mal"]) and not r4["ok"] and "nil" not in " ".join(r4["mal"]) and "transport-belt" in " ".join(r4["mal"]), (sc_.get("F964"), r1, d1, r2, d2, r3, r4))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

@@ -1114,7 +1114,11 @@ class Mundo(Planoteca, Trenes):
         if not P: return r
         V = self.J('local s=game.surfaces.nauvis local o={} for i,p in pairs(helpers.json_to_table([=[%s]=])) do if s.count_entities_filtered{position=p,radius=.6,type={"transport-belt","underground-belt","splitter"},limit=1}==0 then o[#o+1]=i end end rcon.print(helpers.table_to_json(o))' % json.dumps([q[1:3] for _, q in P]))
         if not isinstance(V, list) or not V: return r
-        m = self.mod("caidos"); ya = {(q["x"], q["y"]) for k in ("l", "inutiles") if isinstance(m.get(k), list) for q in m[k]}
+        m = self.mod("caidos"); ya = set()
+        for k in ("l", "inutiles"):
+            for q in (m.get(k) if isinstance(m.get(k), list) else ()):
+                ya.add((q["x"], q["y"]))
+                if q.get("tipo") == "splitter" or q["name"].endswith("splitter"): dx, dy = (0, .5) if q.get("dir", 0) % 8 == 4 else (.5, 0); ya |= {(q["x"] - dx, q["y"] - dy), (q["x"] + dx, q["y"] + dy)}
         for n, q in (P[i - 1] for i in V):
             if (q[1], q[2]) in ya: continue
             R = {(x, y): d for L in self.F[n].get("lineas", {}).values() for x, y, d in L}; x, y = math.floor(q[1]), math.floor(q[2]); e = {"name": q[0], "x": q[1], "y": q[2]}
@@ -1135,7 +1139,7 @@ class Mundo(Planoteca, Trenes):
         bien, mal, gasto = [], [], Counter()
         for n, L in sorted(C.items(), key=lambda q: (q[0] is None, len(q[1]))):
             q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
-            try: gasto.update(self.construye([{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")} for e in L])); bien.append(q)
+            try: gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L])); bien.append(q)
             except NoSePuede as e: mal.append(f"{q}: {e}")
         if not bien: raise NoSePuede("; ".join(mal))
         return "REPAIRED: " + "; ".join(bien) + "." + (" Still missing: " + "; ".join(mal) + "." if mal else ""), gasto
