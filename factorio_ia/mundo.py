@@ -382,7 +382,9 @@ class Mundo(Trenes):
             if len(usados) == 6: break
             usados.append(c)
             try: ents, _ = self.lleva(item, [(c, dm)], (tuple(o), E), s["tipo"]); g = self.construye(ents, de=n)
-            except NoSePuede as e: ult = str(e); continue
+            except NoSePuede as e:
+                if "not enough materials" in str(e): raise NoSePuede(f"{n} can join the line of {a} with {len(ents)} pieces, but there are {e}")      # hay camino: lo que falta es material, y otro sitio más lejos costaría más
+                ult = str(e); continue
             self.F[n]["destino"] = a; self.guarda()
             return f"CONNECTED: {item} from {n} now joins the line that {a} already had, with {len(ents)} pieces: {a} gets both supplies." + self.espera(n), g
         raise NoSePuede(f"{item} is already connected to {a}, and {n} cannot join that line: {ult}")
