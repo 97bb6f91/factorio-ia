@@ -49,7 +49,7 @@ class Partida:
         return {n: d_(self.W.J(DENTRO % (*f["caja"], ",".join(f"{{{x},{y}}}" for x, y in ajenas(n, f["caja"]))))) for n, f in self.W.F.items()}
     def fallos(self, dentro=None):
         """Construcciones nuestras que no funcionan, y por qué."""
-        dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); solas = Counter(q[4] for q in self.W.sin_poste())
+        dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); cortes = self.W.sin_cinta(); solas = Counter(q[4] for q in self.W.sin_poste())
         for n, f in self.W.F.items():
             D = dentro[n]; fal = [i for i in self.W.entradas(f) if i not in f["conectado"]]
             for i in [i for i in fal if self.W.alimenta(n, i)]: fal.remove(i); f["conectado"].append(i)      # lo apuntaron mal partidas de versiones anteriores
@@ -69,6 +69,7 @@ class Partida:
                 if (m := self.W.revisa_tren(n)[1]): r[n] = m
             elif f["clase"] in ("mine", "power", "labs") and D and not any(m["w"] or m["llena"] for m in D.values()):
                 r[n] = "none of its machines works: " + ", ".join({k for m in D.values() for k in d_(m["otros"])})
+            if n not in r and (z := cortes.get(n)): r[n] = f"{len(z)} belts of its lines are gone, around ({z[0]['x']:.0f},{z[0]['y']:.0f}), so what comes after them gets nothing (broken before anyone was watching, or removed by the player). " + ("Use repair to put them back" if any("dir" in e for e in z) else "Dismantle it and build it again")
             if n not in r and f["clase"] in ("factory", "power") and (k := sum(d_(m["otros"]).get("no_fuel", 0) for m in D.values())) * 2 >= sum(m["n"] for m in D.values() if d_(m["otros"]).get("no_fuel")) > 0:
                 r[n] = f"{k} of its machines have no fuel: " + ("too little coal reaches it, so give it more coal (another coal mine, or feed it by hand meanwhile)" if "coal" in f["conectado"] else "connect coal to it or feed it by hand")
             if n not in r and "power" in f["conectado"] and (k := max(solas[n], sum(d_(m["otros"]).get("no_power", 0) for m in D.values()))): r[n] = f"{k} of its machines and arms have no electricity: " + (f"use power on {n} again, it puts the missing poles" if solas[n] else "the poles are there, but the network gives none")

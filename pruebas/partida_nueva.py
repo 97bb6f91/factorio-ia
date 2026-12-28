@@ -44,3 +44,9 @@ def pasa(J, mira):
     q = J.W.caidos(); mira("nueva: un minero sin mineral no deja fantasma", m not in q and len(J.W.agotados.get(m, ())) == 1 and "NOT marked" in J.estado(), (q, J.W.agotados)); n = fan(); h("dismantle", "DISMANTLED", factory=m); mira("nueva: al quitarla se olvida", m not in J.W.agotados and not [q for q in J.W.caidos() if q == m], (n, fan()))
     # una fila de mina que choca al final con algo se acorta, en vez de rechazarse entera
     h("gather", item="iron-ore", count=400); h("craft", item="iron-plate", count=380); a = J.ejecuta({"action": "mine", "item": "iron-ore", "per_min": 60}); b = J.ejecuta({"action": "mine", "item": "iron-ore", "per_min": 240}); mira("nueva: si cabe una mina pequeña, pedir una grande no se rechaza por sitio", not ("PLACED" in a and "no free row" in b), (a[:300], b[:300]))
+    # cintas que faltan sin que conste ningún ataque: el estado lo dice, connect no añade más material a una línea cortada y repair las repone
+    n, it, L = next(((n, i, L) for n, f in J.W.F.items() for i, L in f.get("lineas", {}).items() if len(L) > 6), (None, None, [])); mira("nueva: hay una línea que cortar", bool(n), list(J.W.F))
+    if n:
+        q = L[2:5]; J.W.L(S_ + 'for _,p in pairs{%s} do for _,e in pairs(s.find_entities_filtered{force=f,type="transport-belt",position=p,radius=.3}) do e.destroy() end end rcon.print(1)' % ",".join(f"{{{x}+.5,{y}+.5}}" for x, y, _ in q)); k = len(J.W.sin_cinta().get(n, ()))
+        mira("nueva: el estado dice que la línea está cortada", k > 0 and "belts of its lines are gone" in J.fallos().get(n, ""), (k, J.fallos())); r = J.ejecuta({"action": "connect", "item": it, "to": n}); mira("nueva: a una línea cortada no se le añade más", "use repair first" in r or "joins the line" in r, r[:300])
+        h("gather", item="iron-ore", count=60); h("repair", "REPAIRED: "); mira("nueva: repair repone las cintas que faltaban", not J.W.sin_cinta().get(n), J.W.sin_cinta())

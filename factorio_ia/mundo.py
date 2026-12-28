@@ -233,11 +233,11 @@ class Mundo(Trenes):
 
     def _caja(self, *p, m=45): X, Y = [c[0] for c in p], [c[1] for c in p]; return (min(X) - m, min(Y) - m, max(X) + m, max(Y) + m)
 
-    def lleva(self, item, metas, origen=None, tipo="transport-belt", extra=(), quita=(), pide=0):
+    def lleva(self, item, metas, origen=None, tipo="transport-belt", extra=(), quita=(), pide=0, tomas=None):
         """Lleva 'item' a cada meta (casilla, dirección de llegada). origen: (casilla, dirección) de una cinta que ya acaba ahí; si no, se busca una cinta de la base."""
         if not origen and not self.hay_divisor(): raise NoSePuede(self.sin_divisor(item))
         nom = f"{item}"; prox = metas[0][0]; ult = "no belt carries it alone with room beside it for a splitter"
-        cands = [None] if origen else self.tomas(item, prox)
+        cands = [None] if origen else self.tomas(item, prox) if tomas is None else tomas
         usados = []; rapidas = list(SALTO); hay = self.C.cintas()
         secas, sucias, mezcladas = [], [], {}
         def vivas():
@@ -340,7 +340,8 @@ class Mundo(Trenes):
         if f["clase"] == "labs": return self._labs(item, n if libre else None, a)
         if item in f["conectado"]:
             if libre and item not in self.C.d["fluidos"]: return self._refuerza(item, a, n)
-            raise NoSePuede(f"{item} is already connected to {a}. If it gets too little, build a factory of {item} and send this same connect again: its output joins the line that {a} already has")
+            if item in self.C.d["fluidos"]: raise NoSePuede(f"{item} is already connected to {a}. If it gets too little, build another factory of {item}: its pipe can join the same network")
+            return self._reparte(item, a)
         flu = [x for x in f["fluidos"] if x["fluido"] == item]
         if flu: return self._fluido(item, a, flu)
         if not any(item in e["lados"].values() for e in f["entra"]): raise NoSePuede(f"{a} does not take {item}; it takes " + ", ".join(sorted({v for e in f['entra'] for v in e['lados'].values()} | {x['fluido'] for x in f['fluidos']})))
@@ -358,6 +359,12 @@ class Mundo(Trenes):
         f.setdefault("lineas", {})[item] = [[math.floor(e["x"]), math.floor(e["y"]), e["dir"]] for e in ents if e["name"] in SALTO]
         f["conectado"].append(item); self.guarda()
         return f"CONNECTED: {item} now goes from the belt at {p[0]},{p[1]} to {len(metas)} input(s) of {a}, with {len(ents)} pieces.{flujo}" + self.espera(a), g
+    def _antes(self, puntos):
+        """{casilla: a cuántas de esas entradas llega lo que pasa por ella}, siguiendo las cintas hacia atrás."""
+        r = self.J('''local s=game.surfaces.nauvis local o={} for _,p in pairs{%s} do local b=s.find_entities_filtered{position={p[1]+.5,p[2]+.5},radius=.6,type={"transport-belt","splitter","underground-belt"}}[1] if b then local vis,cola,i={[b.unit_number]=true},{b},1
+         local function mete(q) if q and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end
+         while cola[i] and i<6000 do local e=cola[i] i=i+1 if e.type=="transport-belt" then local k=math.floor(e.position.x)..","..math.floor(e.position.y) o[k]=(o[k] or 0)+1 end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end end end rcon.print(helpers.table_to_json(o))''' % ",".join(f"{{{x},{y}}}" for x, y in puntos))
+        return {tuple(map(int, k.split(","))): n for k, n in r.items()} if isinstance(r, dict) else {}
     def _duenos(self, p, item):
         """Las construcciones nuestras cuya salida llega a la cinta p, siguiéndola hacia atrás."""
         S = {n: f["sale"]["c"] for n, f in self.F.items() if f["item"] == item and f["sale"]}
@@ -365,8 +372,30 @@ class Mundo(Trenes):
          local function mete(q) if q and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end
          while cola[i] and i<6000 do local e=cola[i] i=i+1 for k,c in pairs(S) do if math.abs(e.position.x-c[1]-.5)<=1 and math.abs(e.position.y-c[2]-.5)<=1 then o[k]=1 end end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end end rcon.print(helpers.table_to_json(o))''' % (p[0], p[1], ",".join(f"{k}={{{x},{y}}}" for k, (x, y) in S.items())))
         return sorted(r) if isinstance(r, dict) else []
-    def _refuerza(self, item, a, n):
-        """La salida de otra fábrica nuestra entra de lado en la línea que 'a' ya tiene."""
+    def otra(self, item): return f"place another mine of {item} with mine" if item not in self.C.d["recetas"] else f"build another factory of {item}"
+    def _ociosa(self, n):
+        """¿Está parada, porque nadie se lleva lo que hace, al menos la mitad de una construcción nuestra?"""
+        P = [q[1:3] for q in self.F[n].get("piezas", ()) if any(k in q[0] for k in ("mining-drill", "furnace", "assembling-machine", "chemical-plant", "centrifuge"))]
+        r = self.J('''local s,e=game.surfaces.nauvis,defines.entity_status local n,k=0,0 for _,p in pairs{%s} do local m=s.find_entities_filtered{position=p,radius=.3,force="player",type={"mining-drill","furnace","assembling-machine"}}[1] if m then n=n+1 if m.status==e.waiting_for_space_in_destination or m.status==e.full_output then k=k+1 end end end rcon.print(helpers.table_to_json{n=n,k=k})''' % ",".join(f"{{{x},{y}}}" for x, y in P)) if P else {"n": 0, "k": 0}
+        return r["n"] > 0 and r["k"] * 2 >= r["n"]
+    def _reparte(self, item, a):
+        """'a' ya tiene ese material pero le falta: lo que le sobra a otra mina o fábrica nuestra, que ya sirve a alguien, sale por un divisor hacia la línea de 'a'."""
+        if (z := self.sin_cinta().get(a)): raise NoSePuede(f"{item} is already connected to {a}, but {len(z)} belts of its lines are gone, around ({z[0]['x']:.0f},{z[0]['y']:.0f}), so what comes after them gets nothing. More {item} would not help: use repair first")
+        L = self.F[a].get("lineas", {}).get(item) or []; ya = set(self.alimenta(a, item)) | (set(self._duenos(L[-1], item)) if L else set())
+        D = [k for k, f in self.F.items() if f["item"] == item and f["sale"] and k != a and k not in ya and self._ociosa(k)]
+        if not D: raise NoSePuede(f"{item} is already connected to {a}, and none of your other constructions has {item} to spare. If it gets too little, {self.otra(item)}, give it power and send this same connect again: it joins the line that {a} already has")
+        ult = ""
+        for n in D:
+            f = self.F[n]; X = {(q[0], q[1]) for k in (f.get("destino"), *f.get("ramas", ())) if k in self.F for q in self.F[k].get("lineas", {}).get(item) or ()}
+            T = [t for t in self.tomas(item, f["sale"]["c"]) if (t[0], t[1]) in X and n in self._duenos(t, item)] if X else []
+            if not T: ult = f"the belt of {n} has no straight stretch with room beside it for a splitter"; continue
+            try: return self._refuerza(item, a, n, T)
+            except NoSePuede as e:
+                if "not enough materials" in str(e): raise
+                ult = str(e)
+        raise NoSePuede(f"{item} is already connected to {a}, and what {', '.join(D)} could spare cannot reach that line ({ult}). Instead, {self.otra(item)}, give it power and send this same connect again")
+    def _refuerza(self, item, a, n, tomas=None):
+        """La salida de otra fábrica nuestra entra de lado en la línea que 'a' ya tiene. tomas: las casillas de su cinta de donde sacar un ramal, si ya sirve a otra."""
         L = self.F[a].get("lineas", {}).get(item) or []; R = {(x, y): d for x, y, d in L}; s = self.F[n]["sale"]; ult = "its line has no straight stretch with room beside it"; prob = 0
         if not L: raise NoSePuede(f"{item} is already connected to {a}, and the line that brings it cannot be extended")
         M = self.mapa(self._caja(*R, m=3)); o = s["c"]; C = []
@@ -375,16 +404,22 @@ class Mundo(Trenes):
             if R.get((x - dx, y - dy)) != d or R.get((x + dx, y + dy)) != d: continue
             for lx, ly in ((dy, -dx), (-dy, dx)):
                 c = (x + lx, y + ly)
-                if c not in M.fijo and c not in M.lleno: C.append((abs(c[0] - o[0]) + abs(c[1] - o[1]), c, next(k for k, v in PASO.items() if v == (-lx, -ly))))
+                if c not in M.fijo and c not in M.lleno: C.append((min(abs(c[0] - q[0]) + abs(c[1] - q[1]) for q in tomas or [o]), c, next(k for k, v in PASO.items() if v == (-lx, -ly))))
+        # si la línea se reparte entre varias entradas, mejor unirse antes de la bifurcación: detrás solo le llegaría a una
+        bocas = [e["c"] for e in self.F[a]["entra"] if item in e["lados"].values()]; V = self._antes(bocas) if len(bocas) > 1 else {}
+        C = [(-V.get((c[0] + PASO[dm][0], c[1] + PASO[dm][1]), 0), q, c, dm) for q, c, dm in C]
         usados = []
-        for _, c, dm in sorted(C):
+        for _, _, c, dm in sorted(C):
             if any(abs(c[0] - u[0]) + abs(c[1] - u[1]) < 8 for u in usados): continue
             if len(usados) == 6: break
             usados.append(c)
-            try: ents, _ = self.lleva(item, [(c, dm)], (tuple(o), E), s["tipo"]); g = self.construye(ents, de=n)
+            try: ents, _ = self.lleva(item, [(c, dm)], None if tomas else (tuple(o), E), s["tipo"], tomas=tomas and sorted(tomas, key=lambda q: abs(c[0] - q[0]) + abs(c[1] - q[1]))); g = self.construye(ents, de=n)
             except NoSePuede as e:
                 if "not enough materials" in str(e): raise NoSePuede(f"{n} can join the line of {a} with {len(ents)} pieces, but there are {e}")      # hay camino: lo que falta es material, y otro sitio más lejos costaría más
                 ult = str(e); continue
+            if tomas:
+                if a not in self.F[n].setdefault("ramas", []): self.F[n]["ramas"].append(a)
+                self.guarda(); return f"CONNECTED: {n} had {item} to spare, and a branch of its belt now joins the line that {a} already had, with {len(ents)} pieces: {a} gets both supplies, and {n} still feeds the others.", g
             self.F[n]["destino"] = a; self.guarda()
             return f"CONNECTED: {item} from {n} now joins the line that {a} already had, with {len(ents)} pieces: {a} gets both supplies." + self.espera(n), g
         raise NoSePuede(f"{item} is already connected to {a}, and {n} cannot join that line: {ult}")
@@ -397,7 +432,7 @@ class Mundo(Trenes):
         return float(self.L('''local r=0 for _,m in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",type={"assembling-machine","furnace"},area={{%d,%d},{%d,%d}}}) do local q=m.get_recipe() if q then for _,i in pairs(q.ingredients) do if i.name=="%s" then r=r+60*m.crafting_speed/q.energy*i.amount end end end end rcon.print(r)''' % (x0, y0, x1 + 1, y1 + 1, item)) or 0)
     def _flujo(self, p, item, a, pide=0):
         r, cofre = self.caudal(p, item)
-        if r: return f" What feeds that belt can make up to {r:.0f}/min, shared with whatever already uses it." + (f" {a} at full speed uses up to {pide:.0f}/min, so this belt is not enough for that, and no better one was found: to give it more, build a factory of {item} and connect it to {a} too." if r < pide else "")
+        if r: return f" What feeds that belt can make up to {r:.0f}/min, shared with whatever already uses it." + (f" {a} at full speed uses up to {pide:.0f}/min, so this belt is not enough for that, and no better one was found: to give it more, {self.otra(item)} and connect it to {a} too." if r < pide else "")
         return f" WARNING: nothing that makes {item} feeds that belt" + (f", only chests that hold {cofre} now" if cofre else ", it only has leftovers") + f"; {a} will stop when they run out. Making {item} in a factory of yours would last."
 
     def _fluido(self, item, a, flu):
@@ -824,9 +859,29 @@ class Mundo(Trenes):
         self.agotados = {}      # lo que no vale la pena reponer: ya no queda mineral debajo
         for q in (m.get("inutiles") or []) if isinstance(m.get("inutiles"), list) else []: self.agotados.setdefault(de.get((q["x"], q["y"])), []).append(q)
         return r
+    def sin_cinta(self):
+        """{construcción: cintas suyas que ya no están y de las que no consta ningún ataque}: rotas antes de que el mod mirara, o quitadas por el jugador. Con su dirección, si se sabe."""
+        P = [(n, q) for n, f in self.F.items() for q in f["piezas"] if q[0].endswith(("transport-belt", "underground-belt"))]; r = {}
+        if not P: return r
+        V = self.J('local s=game.surfaces.nauvis local o={} for i,p in pairs(helpers.json_to_table([=[%s]=])) do if s.count_entities_filtered{position=p,radius=.6,type={"transport-belt","underground-belt","splitter"},limit=1}==0 then o[#o+1]=i end end rcon.print(helpers.table_to_json(o))' % json.dumps([q[1:3] for _, q in P]))
+        if not isinstance(V, list) or not V: return r
+        m = self.mod("caidos"); ya = {(q["x"], q["y"]) for k in ("l", "inutiles") if isinstance(m.get(k), list) for q in m[k]}
+        for n, q in (P[i - 1] for i in V):
+            if (q[1], q[2]) in ya: continue
+            R = {(x, y): d for L in self.F[n].get("lineas", {}).values() for x, y, d in L}; x, y = math.floor(q[1]), math.floor(q[2]); e = {"name": q[0], "x": q[1], "y": q[2]}
+            if q[0].endswith("transport-belt"):
+                if (x, y) in R: e["dir"] = R[x, y]
+            else:      # la boca de un subterráneo: la cinta que sigue sale de ella, o la de antes entra
+                for d, (dx, dy) in PASO.items():
+                    if (x + dx, y + dy) in R and R[x + dx, y + dy] != (d + 8) % 16 and R.get((x - dx, y - dy)) != d: e.update(dir=d, boca="output"); break
+                    if R.get((x - dx, y - dy)) == d and (x + dx, y + dy) not in R: e.update(dir=d, boca="input"); break
+            r.setdefault(n, []).append(e)
+        return r
     def repara(self):
         """Vuelve a poner lo destruido, construcción por construcción: lo que se pueda pagar."""
         C = self.caidos()
+        for n, L in self.sin_cinta().items():
+            if (L := [e for e in L if "dir" in e]): C.setdefault(n, []).extend(L)
         if not C: raise NoSePuede("nothing is missing: enemies have destroyed none of your pieces, or they are already back")
         bien, mal, gasto = [], [], Counter()
         for n, L in sorted(C.items(), key=lambda q: (q[0] is None, len(q[1]))):
