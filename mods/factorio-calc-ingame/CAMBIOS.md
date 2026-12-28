@@ -10,7 +10,7 @@ Qué cambia respecto a esos proyectos:
 - Está reescrito en Lua para funcionar dentro de Factorio 2.1. La web es JavaScript.
 - Las recetas, máquinas y tecnologías se leen de la partida abierta, con sus mods, en vez de venir en archivos de datos.
 - La interfaz, los diagramas y los textos en español e inglés son nuevos.
-- `scripts/state.lua` distingue un fluido de un objeto con el mismo nombre y no parte letras con acento al recortar textos.
+- `scripts/state.lua` no parte letras con acento al recortar textos.
 - La elección de máquinas tiene en cuenta lo que ya está investigado.
 
 La licencia completa está en `LICENSE` y los créditos en `NOTICE`. No hay relación con Wube Software ni con los autores originales, ni lo han aprobado.
