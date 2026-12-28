@@ -25,7 +25,7 @@ class Rcon:
         self.s.settimeout(60)
         self._env(3, config.clave_rcon())
         if self._rec()[0] == -1:
-            raise RuntimeError("RCON rechazado")
+            raise config.Falta(f"El puerto {puerto} lo usa el Factorio de otra copia de este programa. Ciérralo allí con 'python ia.py parar' o cambia los puertos en config.toml.")
 
     def _env(self, tipo, txt):
         b = struct.pack("<ii", 1, tipo) + txt.encode() + b"\0\0"

@@ -1,5 +1,5 @@
 """Pruebas que no necesitan Factorio: configuración, cliente del modelo con un servidor de mentira, protocolo MCP y limpieza del repositorio."""
-import http.server, json, math, os, pathlib, re, subprocess, sys, tempfile, threading
+import http.server, json, math, os, pathlib, re, socket, struct, subprocess, sys, tempfile, threading
 from factorio_ia import config, mcp, modelo
 from factorio_ia.acciones import ACCIONES, MOLDE, SISTEMA, esquema
 from factorio_ia.herramientas import accion
@@ -108,6 +108,14 @@ def pasa(mira):
     # "listo para traer" solo si de verdad cabe el divisor
     W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W._pura = lambda t, i: True
     lleno = {(x, y) for x in range(12) for y in range(12)}; W.mapa = lambda c: N(lleno=lleno); mira("traer: una cinta sin sitio al lado no vale", not W.traible("x")); W.mapa = lambda c: N(lleno={(5, 5)}); mira("traer: con sitio al lado sí", W.traible("x"))
+    # el puerto lo tiene otra copia del programa, con otra clave
+    from factorio_ia.sandbox import Rcon
+    o = socket.create_server(("127.0.0.1", 0)); clave_, config.clave_rcon = config.clave_rcon, lambda: "x"
+    def niega(): c_, _d = o.accept(); c_.recv(999); c_.sendall(struct.pack("<iii", 10, -1, 2) + b"\0\0"); c_.close()
+    threading.Thread(target=niega, daemon=True).start()
+    try: Rcon(o.getsockname()[1]); mira("puerto de otra copia: se explica", False)
+    except config.Falta as e: mira("puerto de otra copia: se explica", "otra copia" in str(e), e)
+    finally: config.clave_rcon = clave_; o.close()
     # limpieza del repositorio
     try: L = subprocess.run(["git", "ls-files"], cwd=config.RAIZ, capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     except (OSError, subprocess.CalledProcessError): L = []
