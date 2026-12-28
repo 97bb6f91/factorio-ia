@@ -70,6 +70,25 @@ class Mapa(Plano):
                 for z, boca in zip(bajo, ("input", "output")): self.pon({"name": tipo.replace("transport-belt", "underground-belt"), "x": z[0] + .5, "y": z[1] + .5, "dir": d, "boca": boca, "id": nom})
                 (ax, ay), (bx, by) = sorted(bajo); self.tramos.update((d % 8, (x, y)) for x in range(ax, bx + 1) for y in range(ay, by + 1))
             else: self.pon({"name": tipo, "x": st[0][0] + .5, "y": st[0][1] + .5, "dir": st[1], "id": nom})
+    def sale(self, desde, dire, tipo, tapa=(), lejos=16):
+        """¿Puede salir una cinta desde ahí al menos 'lejos' casillas (también bajo tierra)?"""
+        salto = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo]; libre = lambda c: c not in self.lleno and c not in tapa and self.dentro(c)
+        pila, vis, pasos = [(desde, dire)], {(desde, dire)}, 0
+        while pila and pasos < 2000:
+            c, d = pila.pop(); pasos += 1; dx, dy = PASO[d]; n = (c[0] + dx, c[1] + dy)
+            if not libre(n): continue
+            if abs(n[0] - desde[0]) + abs(n[1] - desde[1]) >= lejos: return True
+            ops = [(n, d2) for d2 in PASO if d2 != (d + 8) % 16 and d2 != d]
+            for j in range(2, salto + 1):
+                s = (n[0] + dx * j, n[1] + dy * j)
+                if any((d % 8, (n[0] + dx * i, n[1] + dy * i)) in self.tramos for i in range(j + 1)): break
+                if libre(s):
+                    if abs(s[0] - desde[0]) + abs(s[1] - desde[1]) >= lejos: return True
+                    ops.append((s, d))
+            ops.append((n, d))
+            for q in ops:
+                if q not in vis: vis.add(q); pila.append(q)
+        return False
 
 class Mundo(Planoteca, Trenes):
     def __init__(self, C, T):
@@ -101,7 +120,7 @@ class Mundo(Planoteca, Trenes):
                 if not e["mezcla"]: M.lleno |= {(x - i, y) for i in range(1, 5)}; continue
                 for k, v in e["lados"].items():
                     if v not in f["conectado"]: s = -1 if k == "1" else 1; M.lleno |= {(e["mezcla"][0], e["mezcla"][1] + s), (e["mezcla"][0], e["mezcla"][1] + 2 * s)}
-            if f["sale"] and not f.get("destino") and "labs" not in f["conectado"]: M.lleno |= {(f["sale"]["c"][0] + i, f["sale"]["c"][1]) for i in (1, 2)}
+            if f["sale"] and tuple(f["sale"]["c"]) != self.usa_sale and not f.get("destino") and "labs" not in f["conectado"]: M.lleno |= {(f["sale"]["c"][0] + i, f["sale"]["c"][1]) for i in (1, 2)}
         return M
     def guarda(self): self.r.lua(f'remote.call("companero_ia","registro",{texto_lua(self.F)})')
     def nueva(self, **f):
@@ -180,7 +199,7 @@ class Mundo(Planoteca, Trenes):
         cobra(); self.nuevas += r.get("nuevas") or []
         if de: self.F[de]["piezas"] += self._lista(ents); self.guarda()      # apuntado en el acto: si el paso siguiente falla, siguen siendo suyas
         return gasto
-    nuevas = []; usa = None      # usa: la entrada reservada que se está conectando ahora
+    nuevas = []; usa = usa_sale = None      # usa: la entrada reservada que se está conectando ahora; usa_sale: la salida que se conecta ahora
 
     # --- de dónde se saca una cosa
     def tomas(self, item, cerca):
@@ -282,7 +301,10 @@ class Mundo(Planoteca, Trenes):
                 for tp in [base] + [c for c in rapidas[rapidas.index(base) + 1:] if c in hay]:
                     yield t, p, tp
         for t, p, tp in intentos():
-            M = self.mapa(self._caja(p, *[m[0] for m in metas])); M.lleno -= {tuple(c) for c in quita}; 
+            self.usa_sale = tuple(origen[0]) if origen else None
+            try: M = self.mapa(self._caja(p, *[m[0] for m in metas]))
+            finally: self.usa_sale = None
+            M.lleno -= {tuple(c) for c in quita}
             for e in extra: M.pon(dict(e))
             for e, q in zip(extra, extra[1:]):      # por debajo tampoco se puede pasar en la misma dirección
                 if e.get("boca") == "input" and q.get("boca") == "output": X, Y = sorted((math.floor(e["x"]), math.floor(q["x"]))), sorted((math.floor(e["y"]), math.floor(q["y"]))); M.tramos.update((e["dir"] % 8, (x, y)) for x in range(X[0], X[1] + 1) for y in range(Y[0], Y[1] + 1))
@@ -483,7 +505,10 @@ class Mundo(Planoteca, Trenes):
             if isinstance(d, list) and d: r.append((k, {(x, y): z for x, y, z in d}))
         o = self.F[menos]["sale"]["c"]; return sorted(r, key=lambda q: min(abs(x - o[0]) + abs(y - o[1]) for x, y in q[1]))
     def _entra_de_lado(self, item, a, n, R, tomas, via):
-        s = self.F[n]["sale"]; ult = "its line has no straight stretch with room beside it"; M = self.mapa(self._caja(*R, m=3)); o = s["c"]; C = []
+        s = self.F[n]["sale"]; o = s["c"]; ult = "its line has no straight stretch with room beside it"; self.usa_sale = None if tomas else tuple(o)
+        try: M = self.mapa(self._caja(*R, m=3))
+        finally: self.usa_sale = None
+        C = []
         for (x, y), d in R.items():
             dx, dy = PASO[d]
             if R.get((x - dx, y - dy)) != d or R.get((x + dx, y + dy)) != d: continue
@@ -893,8 +918,12 @@ class Mundo(Planoteca, Trenes):
                         D = [q for q in D if q[0] < fin - 6]
                     if not D: continue
                     if any(math.hypot(max(x0 - a, 0, a - fin), y - b) < 40 for a, b in cerca): junto = True; continue      # como el resto de construcciones: lejos de los nidos
-                    n = (min(len(D), quiero), lleno(x0, y - 4, fin - 3 - x0, 1) + lleno(x0, y + 4, fin - 3 - x0, 1) if junta else 0, -(fin - x0), -abs(x0 - c0) - abs(y - c1))
-                    if not mejor or n > mejor[0]: mejor = (n, D, x0, y, fin, de_pie)
+                    while D:
+                        n = (min(len(D), quiero), lleno(x0, y - 4, fin - 3 - x0, 1) + lleno(x0, y + 4, fin - 3 - x0, 1) if junta else 0, -(fin - x0), -abs(x0 - c0) - abs(y - c1))
+                        if mejor and n <= mejor[0]: break
+                        tapa = {(a, b) for x, yy, _ in D for a in range(x, x + 3) for b in range(yy, yy + 3)} | {(x, y) for x in range(x0, fin + 1)} | ({(x0 - 1, y)} if junta else {(x0 + j, y - 1) for j in range(-1, fin - x0, 7) if x0 + j <= fin - 2})
+                        if not (de_pie and lleno(fin, y, 1, 4)) and M.sale((y, fin) if de_pie else (fin, y), E, cinta, {(b, a) for a, b in tapa} if de_pie else tapa): mejor = (n, D, x0, y, fin, de_pie); break
+                        D = [q for q in D if q[0] < fin - 6]; fin = max(q[0] for q in D) + 6 if D else 0
             if mejor and mejor[0][0] >= quiero: break
         if (h := self._huecos(item, V, d["r"], quiero, mejor[0][0] if mejor else 0)): return h
         if not mejor and junto: raise NoSePuede(f"the free {item} ore that is known is less than 40 tiles from an enemy nest: a mine there would be attacked at once")

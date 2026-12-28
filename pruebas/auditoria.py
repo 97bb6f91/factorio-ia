@@ -294,6 +294,17 @@ def con_juego(J, mira):
     W.F["F965"]["piezas"].append(["steel-furnace", lx + 7, ly]); r3 = J.ejecuta({"action": "repair"})
     W.desmonta("F965"); W.desmonta("F966"); W.L(S + 's.find_entities_filtered{name="steel-chest"}[1].insert{name="stone-furnace",count=2} rcon.print(1)')
     mira("reparar: funde antes de gastar el último horno, pide uno si no hay, le basta con ese, y suma lo que falta", r0.startswith("NOT DONE") and "craft 1 stone-furnace" in r0 and r1.startswith("REPAIRED") and "Still missing" not in r1 and "F965" in r1 and "F966" in r1 and r2.startswith("REPAIRED") and "Still missing" not in r2 and h2 == 1 and r3.startswith("NOT DONE") and "stone-brick" in r3 and "plates" not in r3 and "for all of them together: 35 stone" in r3, (r1, r0, r2, h2, r3))
+    # una salida sin conectar no se tapa su propia segunda casilla; y una salida encerrada no cuenta como libre
+    W.L(S + 'local X,Y=%d,%d for _,e in pairs(s.find_entities_filtered{area={{X-22,Y-9},{X+14,Y+9}}}) do if e.type~="character" then e.destroy() end end for _,p in pairs{{1,-1},{1,1},{2,-1}} do s.create_entity{name="stone-wall",position={X+p[1]+.5,Y+p[2]+.5},force=f} end for i=3,12 do s.create_entity{name="stone-wall",position={X+i+.5,Y+.5},force=f} end s.find_entities_filtered{name="steel-chest"}[1].insert{name="transport-belt",count=20} rcon.print(1)' % (lx, ly))
+    s1 = W.mapa((lx - 22, ly - 9, lx + 14, ly + 9)).sale((lx, ly), 4, "transport-belt")
+    W.L(S + 's.create_entity{name="stone-wall",position={%s,%s},force=f} rcon.print(1)' % (lx + 2.5, ly + 1.5))
+    s2 = W.mapa((lx - 22, ly - 9, lx + 14, ly + 9)).sale((lx, ly), 4, "transport-belt")
+    W.L(S + 'local X,Y=%d,%d s.find_entity("stone-wall",{X+2.5,Y+1.5}).destroy() s.create_entity{name="transport-belt",position={X+.5,Y+.5},direction=4,force=f} for i=-6,6 do s.create_entity{name="transport-belt",position={X+i+.5,Y+5.5},direction=4,force=f} end rcon.print(1)' % (lx, ly))
+    W.F["F967"] = {**base, "clase": "mine", "item": "coal", "conectado": ["power"], "sale": {"c": [lx, ly], "tipo": "transport-belt"}, "caja": caj(-2, -1, 1, 1), "piezas": [["transport-belt", lx + .5, ly + .5]]}
+    W.F["F968"] = {**base, "clase": "factory", "item": "iron-plate", "conectado": ["power", "coal"], "caja": caj(8, 3, 12, 7), "lineas": {"coal": [[lx + i, ly + 5, 4] for i in range(-6, 7)]}}
+    r = J.ejecuta({"action": "connect", "item": "coal", "to": "F968"})
+    W.desmonta("F967"); W.F.pop("F968", None); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-22,%d-9},{%d+14,%d+9}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx, ly, lx, ly))
+    mira("salida: una mina no se tapa su segunda casilla ni se coloca encerrada", s1 and not s2 and r.startswith("CONNECTED"), (s1, s2, r))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
