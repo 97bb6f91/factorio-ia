@@ -187,6 +187,12 @@ def pasa(mira):
     except NoSePuede as e: mira("a mano: sin horno, dice que haga uno", "ore for it is in stock" in str(e) and "craft 1 stone-furnace" in str(e), e)
     try: W.paga({"chapa": 1}); mira("a mano: lo bloqueado sigue sin poder hacerse", False)
     except NoSePuede as e: mira("a mano: lo bloqueado sigue sin poder hacerse", "missing 1 chapa" in str(e), e)
+    bolsa.clear(); bolsa.update({"iron-plate": 90}); W.C.d["recetas"]["poste"] = R_({"wood": 1, "iron-plate": 1}, {"poste": 1})
+    try: W.paga({"poste": 1}); mira("a mano: si no hay que fundir, no pide horno", False)
+    except NoSePuede as e: mira("a mano: si no hay que fundir, no pide horno", "1 wood" in str(e) and "furnace" not in str(e), e)
+    W.F = {"F5": {"item": "iron-plate", "clase": "factory", "conectado": ["power"]}}
+    try: W.paga({"gear": 100}); mira("a mano: si una fábrica propia ya lo hace, dice que vale esperar", False)
+    except NoSePuede as e: mira("a mano: si una fábrica propia ya lo hace, dice que vale esperar", "F5 makes iron-plate: waiting also works" in str(e), e)
     # más laboratorios: solo junto a los que tienen todas las ciencias; el resto en un bloque con todas ellas, reintentando las que salen de una cinta aún vacía
     W = Mundo.__new__(Mundo); W.F = {"F1": {"item": "azul", "sale": 1, "conectado": ["power", "labs"], "clase": "factory"}}; W.C = N(d={"recetas": {"lab": {"ok": 1}}}); W.J = lambda s: [[0, 0, ["rojo", "azul"]], [9, 0, ["rojo"]]]; W.poste = lambda: ("p", 7, 3); W.construye = lambda e, **k: {"lab": 1}; W._caja_de = lambda e: [0, 0, 1, 1]; W._lista = lambda e: []; W.guarda = lambda: None; W.instante = lambda: None; W.luz = lambda n: ("", {})
     desde, pedidas = [], []; W._junto = lambda L, d, *a: desde.extend(d) or ([{"x": 1}], 2); W._bloque_labs = lambda n, p: (W.nueva(clase="labs"), {"lab": n})

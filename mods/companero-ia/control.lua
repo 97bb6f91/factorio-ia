@@ -22,6 +22,11 @@ local function lugares(s, f)
   local l = { bolsa() }
   for _, e in pairs(cofres(s, f)) do l[#l + 1] = e.get_inventory(defines.inventory.chest) end
   for _, p in pairs(f.players) do local v = p.get_main_inventory(); if v then l[#l + 1] = v end end
+  -- Lo ya hecho que se acumula en una máquina se coge a mano, como haría un jugador; la máquina arranca de nuevo.
+  for _, e in pairs(s.find_entities_filtered{ force = f, type = { "furnace", "assembling-machine" } }) do
+    local v = e.get_output_inventory(); local i = v and not v.is_empty() and v.get_contents()[1]
+    if i and (e.status == defines.entity_status.full_output or i.count >= prototypes.item[i.name].stack_size / 5) then l[#l + 1] = v end      -- acumulado: nadie lo recoge
+  end
   return l
 end
 local function materiales(s, f)
