@@ -352,9 +352,19 @@ class Mundo(Trenes):
         flujo = "" if libre else self._flujo(p, item, a, pide)
         g = dict(Counter(self.construye(ents, de=a)) + previo)
         if libre: self.F[n]["destino"] = a
+        else:
+            for k in self._duenos(p, item):
+                if a not in self.F[k].setdefault("ramas", []): self.F[k]["ramas"].append(a)
         f.setdefault("lineas", {})[item] = [[math.floor(e["x"]), math.floor(e["y"]), e["dir"]] for e in ents if e["name"] in SALTO]
         f["conectado"].append(item); self.guarda()
         return f"CONNECTED: {item} now goes from the belt at {p[0]},{p[1]} to {len(metas)} input(s) of {a}, with {len(ents)} pieces.{flujo}" + self.espera(a), g
+    def _duenos(self, p, item):
+        """Las construcciones nuestras cuya salida llega a la cinta p, siguiéndola hacia atrás."""
+        S = {n: f["sale"]["c"] for n, f in self.F.items() if f["item"] == item and f["sale"]}
+        r = self.J('''local s=game.surfaces.nauvis local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.6,type={"transport-belt","splitter"}}[1] local o={} if b then local S={%s} local vis,cola,i={[b.unit_number]=true},{b},1
+         local function mete(q) if q and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end
+         while cola[i] and i<6000 do local e=cola[i] i=i+1 for k,c in pairs(S) do if math.abs(e.position.x-c[1]-.5)<=1 and math.abs(e.position.y-c[2]-.5)<=1 then o[k]=1 end end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end end rcon.print(helpers.table_to_json(o))''' % (p[0], p[1], ",".join(f"{k}={{{x},{y}}}" for k, (x, y) in S.items())))
+        return sorted(r) if isinstance(r, dict) else []
     def _refuerza(self, item, a, n):
         """La salida de otra fábrica nuestra entra de lado en la línea que 'a' ya tiene."""
         L = self.F[a].get("lineas", {}).get(item) or []; R = {(x, y): d for x, y, d in L}; s = self.F[n]["sale"]; ult = "its line has no straight stretch with room beside it"; prob = 0
@@ -780,5 +790,6 @@ class Mundo(Trenes):
             except Exception as e: muro = f" WARNING: the wall it crossed is now OPEN around ({f['muro'][0][1]:.0f},{f['muro'][0][2]:.0f}): {e}."
         for q in self.F.values():
             if q.get("destino") == n: q.pop("destino")
+            if n in q.get("ramas", ()): q["ramas"].remove(n)
             if f["item"] in q["conectado"] and f.get("destino") and self.F.get(f["destino"]) is q: q["conectado"].remove(f["item"])
         self.guarda(); return f"DISMANTLED: {n} and its belts are gone, {r['quitadas']} pieces are back in stock." + muro
