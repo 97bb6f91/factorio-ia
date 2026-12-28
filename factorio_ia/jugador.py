@@ -52,8 +52,10 @@ class Partida:
         dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); solas = Counter(q[4] for q in self.W.sin_poste())
         for n, f in self.W.F.items():
             D = dentro[n]; fal = [i for i in self.W.entradas(f) if i not in f["conectado"]]
+            # los postes de una vecina también valen: si sus máquinas trabajan y a ninguna le falta luz, ya está conectada
+            if "power" not in f["conectado"] and f["clase"] in ("factory", "mine", "labs") and any(m["w"] for m in D.values()) and not any(d_(m["otros"]).get("no_power") for m in D.values()) and not self.W.sin_poste(n): f["conectado"].append("power"); self.W.guarda()
             if n in rotas: r[n] = f"enemies destroyed {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in rotas[n]).most_common())} of it: repair puts them back"; continue
-            if f["clase"] in ("factory", "mine", "power", "labs") and not D: r[n] = "it has no machines left" + (", and there is no ore left under them: dismantle it and place a mine elsewhere" if n in (getattr(self.W, "agotados", None) or {}) else ""); continue
+            if f["clase"] in ("factory", "mine", "power", "labs") and not D: r[n] = "it has no machines left" + (", and there is no ore left under them: dismantle it and place a mine elsewhere" if n in (getattr(self.W, "agotados", None) or {}) else ", and repair does not know them: dismantle it, which returns its belts and poles, and build it again if you need it"); continue
             if "power" not in f["conectado"]: r[n] = "it has no power"
             elif fal and not (f["clase"] == "power" and any(m["w"] for m in D.values())): r[n] = "not connected: " + ", ".join(fal)
             elif f["clase"] == "factory":
