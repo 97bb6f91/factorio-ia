@@ -5,7 +5,7 @@ from .acciones import _ej, ACCIONES, BUS, HABITOS, OBJETIVO, REGLAS, esquema
 
 VERSIONES = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PROMPT = OBJETIVO + " Use the tools of this server.\n" + REGLAS + "\n" + BUS + "\n" + HABITOS
-SOLO_LEE = {"status", "look", "search", "requirements"}
+SOLO_LEE = {"look", "search"}      # status puede parar los trenes si ve peligro, y requirements prepara el plan de build
 
 class Servidor:
     def __init__(self): self.J = None
@@ -19,8 +19,9 @@ class Servidor:
         if n not in ACCIONES: return f"Unknown tool {n}. Tools: {', '.join(ACCIONES)}", True
         falta = [k for k in ACCIONES[n][0] if k not in a and k != "available"]
         if falta: return f"Missing: {', '.join(falta)}. Fields of {n}: {_ej(n)}. {ACCIONES[n][1]}", True
+        if (sobra := [k for k in a if k not in ACCIONES[n][0]]): return f"Unknown field: {', '.join(sobra)}. Fields of {n}: {_ej(n)}", True
         try:
-            d = {"action": n, **a}; t = self.partida().ejecuta(d); return t or "Report accepted." + str(d.get("text", ""))[len(str(a.get("text", ""))):], t.startswith(("NOT DONE", "NOT BUILT", "TOOL ERROR"))
+            d = {"action": n, **a}; t = self.partida().ejecuta(d); return t or "Report accepted." + str(d.get("text", ""))[len(str(a.get("text", ""))):], t.startswith(("NOT DONE", "NOT BUILT", "TOOL ERROR")) or "NOT PLACED" in t
         except config.Falta as e: return str(e), True
         except Exception as e: traceback.print_exc(file=sys.stderr); self.J = None; return f"TOOL ERROR (the program failed, not you): {type(e).__name__}: {str(e)[:400]}", True
     def atiende(self, m):

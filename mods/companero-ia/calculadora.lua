@@ -9,7 +9,7 @@ local function plan(d)
   for i, t in ipairs(d.objetivos) do
     p.targets[i] = { id = i, type = t.tipo or "item", name = t.nombre, basis = "rate", value = tostring(t.por_min), quality = "normal" }
   end
-  for _, n in ipairs(d.ya_tengo or {}) do p.ignored_materials["item:" .. n] = true end
+  for _, n in ipairs(d.ya_tengo or {}) do p.ignored_materials[(prototypes.fluid[n] and "fluid:" or "item:") .. n] = true end
   return p
 end
 

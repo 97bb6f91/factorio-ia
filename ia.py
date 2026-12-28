@@ -1,6 +1,6 @@
 """Compañero IA de Factorio. Ayuda: python ia.py"""
 import argparse, json, sys, time
-if sys.version_info < (3, 11): sys.exit("Hace falta Python 3.11 o más nuevo.")
+if sys.version_info < (3, 12): sys.exit("Hace falta Python 3.12 o más nuevo.")
 for s in (sys.stdout, sys.stderr): s.reconfigure(encoding="utf-8", errors="replace")
 from factorio_ia import config, juego
 

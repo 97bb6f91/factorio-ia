@@ -9,7 +9,7 @@ Un modelo de IA juega contigo a Factorio como segundo jugador. Mira la base, dec
 ## Qué necesitas
 
 - **Factorio 2.1** instalado (Steam o la versión de la web). Probado con 2.1.28 en Windows 11.
-- **Python 3.11 o más nuevo.** No hay que instalar nada más.
+- **Python 3.12 o más nuevo.** No hay que instalar nada más.
 - **Un modelo de IA** con una API compatible con OpenAI: en tu equipo (llama.cpp, LM Studio, Ollama...) o en la nube.
 - Unos 2 GB de memoria libre para el juego y el simulador, aparte del modelo.
 
@@ -56,7 +56,7 @@ Si usas llama.cpp, `python ia.py modelo` lo arranca y enseña en directo lo que 
 | `python ia.py estado` | Enseña lo que ve la IA |
 | `python ia.py ver` | Abre Factorio para mirar la copia mientras juega |
 | `python ia.py mcp` | Servidor MCP |
-| `python ia.py probar` | Pasa todas las pruebas (unos 9 minutos). `--rapido`: solo las que no abren Factorio |
+| `python ia.py probar` | Pasa todas las pruebas (unos 14 minutos). `--rapido`: solo las que no abren Factorio |
 | `python ia.py parar` | Cierra la copia y el simulador |
 
 La copia queda en `datos/partida/saves/actual.zip`. Si te gusta lo que ha hecho, cópiala tú a tu carpeta de partidas con otro nombre. Para abrirla tendrás que tener los mods `companero-ia` y `simulador-ia`, de la carpeta `mods`.

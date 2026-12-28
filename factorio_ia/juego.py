@@ -62,8 +62,9 @@ def prepara(partida=None, sin_mods=False, semilla=None):
     for q in CARPETA: _ini(CARPETA[q])
     origen = busca_partida(partida) if partida else None
     m = None if sin_mods else config.usuario() / "mods"; _mods(m if m and m.exists() else None)
-    s = CARPETA["partida"] / "saves"; s.mkdir(exist_ok=True); inicio = s / "inicio.zip"; inicio.unlink(missing_ok=True)
-    if origen: shutil.copy2(origen, inicio)
+    s = CARPETA["partida"] / "saves"; s.mkdir(exist_ok=True); inicio = s / "inicio.zip"
+    if origen and inicio.exists() and origen.samefile(inicio): pass      # ya es esa: borrarla para copiarla la perdería
+    elif origen: inicio.unlink(missing_ok=True); shutil.copy2(origen, inicio)
     else: _crea("partida", inicio, *(("--map-gen-seed", semilla) if semilla else ()))
     (s / "actual.zip").unlink(missing_ok=True); _crea("simulador", CARPETA["simulador"] / "simulador.zip")
 

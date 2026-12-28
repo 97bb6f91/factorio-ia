@@ -8,7 +8,7 @@
 6. Antes de arrancar se recorre la red entera en el juego: vías, semáforos y trenes tienen que ser justo los previstos."""
 import math
 from collections import Counter
-from .trenes import CASILLAS, CINTAS, GIROS, LARGO, PASOS, RAILES, VAGONES, caja_estacion, estacion, gira, traza
+from .planos import CASILLAS, CINTAS, GIROS, LARGO, PASOS, RAILES, VAGONES, caja_estacion, estacion, gira, traza
 
 TRAMO, NUDO, MEDIO = 34, 17, 27      # entre semáforos (un tren mide 27); del centro de un cruce a su borde, y a la punta de un brazo
 def _mas(p, *v):
@@ -223,7 +223,7 @@ class Redes:
         if postes is None: raise NoSePuede("no room for the power poles along the track")
         V = [e for e in ents_r + ents_l if e["name"] in RAILES]; enlace = en[2][2] if en else []      # lo que atraviesa la vía entre cruces es del cruce: esa vía sigue ahí cuando se quita la línea
         pr, muro_r, tr = self._cruces(V, enlace, muros, bajo); puertas, muro, tapan = self._cruces(V, [k for k in viasK if k not in set(enlace)], muros, bajo); puertas = [e for e in puertas if e not in pr]; muro = [w for w in muro if w not in muro_r]; tapan |= tr; ents_r += pr; ents = ents_r + ents_l + puertas + pa["ents"] + pb["ents"] + postes
-        largo = ra[5] + rb[5] + 60 * len(self._ruta_n(R, ra[0][0], rb[0][0])); stock = 40 * VAGONES * int(self.L(f'rcon.print(prototypes.item["{item}"].stack_size)')); brazos = mueve; viaje = 2 * (largo / 35 + 15) / 60
+        largo = round(sum(math.dist(p, q) for p, q in zip(ruta, ruta[1:]))); stock = 40 * VAGONES * int(self.L(f'rcon.print(prototypes.item["{item}"].stack_size)')); brazos = mueve; viaje = 2 * (largo / 35 + 15) / 60
         tope = min(CINTAS.get(cinta, 2700), brazos); uno = stock / (viaje + 2 * stock / max(1, brazos)); nt = 1 if uno >= min(total, tope) else 2; p = min(total, tope, uno * nt)
         self.paga(self._cuesta(ents) + Counter({"locomotive": 2 * nt, "cargo-wagon": VAGONES * nt, cinta: math.ceil(1.1 * (abs(o[0] - pa["puerta"][0]) + abs(o[1] - pa["puerta"][1])))}))
         nuevas = {id(e) for e in puertas + pr}; r = self.mod("cabe_todo", ents=[e for e in ents if "signal" not in e["name"] and id(e) not in nuevas and not (e["name"] == "straight-rail" and {(e["x"] + i, e["y"] + j) for i in (-1, 0) for j in (-1, 0)} & tapan)])
@@ -238,16 +238,17 @@ class Redes:
             g, cobra = self.paga({"rail-chain-signal": len(S)}) if S else ({}, None)
         else: S, g, cobra = self._cambiadas, {}, None
         if not S: return {}
-        a, b = ("rail-signal", "rail-chain-signal") if pon else ("rail-chain-signal", "rail-signal"); self.mod("cambia_semaforos", s=[list(q) for q in S], nombre=b, paga=not pon)
+        a, b = ("rail-signal", "rail-chain-signal") if pon else ("rail-chain-signal", "rail-signal"); H = list(self.mod("cambia_semaforos", s=[list(q) for q in S], nombre=b, paga=not pon)["hechas"] or [])
+        if pon and len(H) != len(S): g, cobra = self.paga({"rail-chain-signal": len(H)}) if H else ({}, None)      # solo se paga lo cambiado de verdad
         if cobra: cobra()
-        self._cambiadas = S if pon else []; K = {tuple(q[:2]) for q in S}
+        self._cambiadas = H if pon else []; K = {tuple(q[:2]) for q in H}
         for e in ents:
             if e["name"] == a and (e["x"], e["y"]) in K: e["name"] = b
         for f in self.F.values():
             if f.get("red") or f["clase"] == "junction": f["piezas"] = [[b, *q[1:]] if q[0] == a and (q[1], q[2]) in K else q for q in f["piezas"]]
+        if pon and len(H) != len(S): from .mundo import NoSePuede; raise NoSePuede("the game refused a chain signal before a crossing")
         return g
     _cambiadas = ()
-    def _ruta_n(self, R, a, b): return [1] if a == b or "nueva" in (a, b) else [1, 1]
     @staticmethod
     def _rellena(Q):
         """Puntos cada 2 casillas, también donde la ruta va a saltos."""
@@ -261,33 +262,35 @@ class Redes:
         return n
     def _previsto(self, raiz, *mas):
         """Lo que tiene que haber en esa red entera: raíles, semáforos y trenes."""
-        T = [f for n, f in self.F.items() if (f["clase"] == "junction" or f.get("red")) and raiz and self._raiz(n) == raiz] + list(mas); return {**{k: sum(f.get(k, 0) for f in T) for k in ("railes", "semaforos", "trenes")}, "cortes": [c for f in [*self.F.values(), *mas] for c in f.get("cortes", ())]}
+        N = [n for n, f in self.F.items() if (f["clase"] == "junction" or f.get("red")) and raiz and self._raiz(n) == raiz]; T = [self.F[n] for n in N] + list(mas); tr = [n for n in N if self.F[n].get("red")]
+        return {**{k: sum(f.get(k, 0) for f in T) for k in ("railes", "semaforos", "trenes")}, "cadenas": [q[1:3] for f in T for q in f.get("piezas", ()) if q[0] == "rail-chain-signal"], "paradas": [self.F[n]["parada"] for n in tr], "nombres": tr, "cortes": [c for f in [*self.F.values(), *mas] for c in f.get("cortes", ())]}
 
     def _pon_red(self, des, item, pa, pb, ents_r, ents_l, cables, muro, muro_r, hub, O, ra, rb, nt, p, largo, cinta, fuel, viasK, cortes, E):
         from .mundo import NoSePuede
+        self._cambiadas = []      # lo que cambiara una obra anterior no se deshace con esta
         todas = ents_r + ents_l; cuenta = lambda L: {"railes": sum(e["name"] in RAILES for e in L), "semaforos": sum("signal" in e["name"] for e in L)}
         abre = muro + muro_r
         if abre: self.mod("desmonta", piezas=[w[:3] for w in abre])
         try: gasto = Counter(self.construye(todas))
         except NoSePuede: self._muro(abre); raise
-        def quita(por): self.mod("quita_tren", parada=pa["parada"], solo=True); self._cadenas(cortes, todas, False); self.mod("desmonta", piezas=self._lista(todas)); self._muro(abre); raise NoSePuede(por + ". Everything new was removed and is back in stock")
+        def quita(por): self.mod("quita_tren", parada=pa["parada"]); self._cadenas(cortes, todas, False); self.mod("desmonta", piezas=self._lista(todas)); self._muro(abre); raise NoSePuede(por + ". Everything new was removed and is back in stock")
         try:
             self._cablea(cables)
             for l in self._minas(des, item, pa): gasto.update(self.construye(l)); todas = todas + l; ents_l = ents_l + l
-            g, cobra = self.paga({"locomotive": 2 * nt, "cargo-wagon": VAGONES * nt}); gasto.update(g); cobra(); gasto.update(self._cadenas(cortes, todas))
+            gasto.update(self._cadenas(cortes, todas)); g, cobra = self.paga({"locomotive": 2 * nt, "cargo-wagon": VAGONES * nt}); gasto.update(g); cobra()      # el tren, lo último: si algo falla antes, no se ha cobrado
         except NoSePuede as e: quita(str(e))
         base = max([int(k[1:]) for k in self.F] + [int(self.C.d.get("ultima", 0))]) + 1; nh = f"F{base}" if hub else None; n = f"F{base + bool(hub)}"; coches = lambda q: [["cargo-wagon" if 0 < i <= VAGONES else "locomotive", *t] for i, t in enumerate(q["tren"])]
         une = ra[0][0] if not hub else O[0]["enlace"][0] if O[0].get("enlace") else None
-        r = self.mod("tren", red=self._previsto(self._raiz(une) if une else None, {**cuenta(todas), "trenes": 0, "cortes": [list(c) for c in cortes]}), item=item, fuel=fuel, carga={"xy": pa["parada"], "nombre": f"{n} {item} load"}, descarga={"xy": pb["parada"], "nombre": f"{n} {item} unload"}, coches=coches(pa), segundo=coches(pb) if nt > 1 else None, carbon=pa["carbon"], cofres=pa["cofres"] + pb["cofres"], limpia=[list(k) for k in viasK] + [[math.floor(e["x"]) + i, math.floor(e["y"]) + j] for e in todas if e["name"] in RAILES for i in (-1, 0) for j in (-1, 0)])
+        r = self.mod("tren", red=self._previsto(self._raiz(une) if une else None, {**cuenta(todas), "trenes": 0, "piezas": self._lista(todas), "cortes": [list(c) for c in cortes]}), item=item, fuel=fuel, carga={"xy": pa["parada"], "nombre": f"{n} {item} load"}, descarga={"xy": pb["parada"], "nombre": f"{n} {item} unload"}, coches=coches(pa), segundo=coches(pb) if nt > 1 else None, carbon=pa["carbon"], cofres=pa["cofres"] + pb["cofres"], limpia=[list(k) for k in viasK] + [[math.floor(e["x"]) + i, math.floor(e["y"]) + j] for e in todas if e["name"] in RAILES for i in (-1, 0) for j in (-1, 0)])
         if not r["ok"]:
-            self.mod("quita_tren", parada=pa["parada"], solo=True); quita(f"the safety check of the network failed: {r['mal']}")
+            self.mod("quita_tren", parada=pa["parada"]); quita(f"the safety check of the network failed: {r['mal']}")
         gasto[fuel] += r["fuel"]; suyos = {(e["x"], e["y"]) for e in ents_r if e["name"] == "straight-rail"}; nom = lambda q: nh if q == "nueva" else q; t = ""
         if hub:
             en = O[0].get("enlace"); usa = {str(en[2][0][1]): en[0]} if en else {}
             self.nueva(clase="junction", item="railway", centro=list(hub), usa=usa, padre=en[0] if en else None, pasos=[list(q) for q in en[2][3]] if en else [], conectado=["power"], caja=[hub[0] - 17, hub[1] - 17, hub[0] + 17, hub[1] + 17], piezas=self._lista(ents_r), muro=[list(w) for w in muro_r], cortes=[list(c) for c in cortes if c in suyos], trenes=0, **cuenta(ents_r))
             if en: self.F[en[0]]["usa"][str(en[1])] = nh
             t = f"PLACED: {nh} is a railway junction with four arms {self.donde(nh)}{', joined to ' + en[0] if en else ''}; the next lines will join it by themselves. "
-        k = self.nueva(clase="train", red=True, item=item, por_min=round(p), sale={"c": list(pb["puerta"]), "tipo": cinta}, caja=self._caja_de(pb["ents"]), piezas=self._lista(ents_l), parada=pa["parada"], origen=" and ".join(des), muro=[list(w) for w in muro], cortes=[list(c) for c in cortes if c not in suyos], brazos=[[nom(ra[0][0]), ra[0][1]], [nom(rb[0][0]), rb[0][1]]], trenes=nt, **cuenta(ents_l))
+        k = self.nueva(clase="train", red=True, item=item, por_min=round(p), sale={"c": list(pb["puerta"]), "tipo": cinta}, caja=self._caja_de(pb["ents"]), piezas=self._lista(ents_l), parada=pa["parada"], fuel=fuel, carbon=pa["carbon"], cofres=pb["cofres"], origen=" and ".join(des), muro=[list(w) for w in muro], cortes=[list(c) for c in cortes if c not in suyos], brazos=[[nom(ra[0][0]), ra[0][1]], [nom(rb[0][0]), rb[0][1]]], trenes=nt, **cuenta(ents_l))
         for h, d in self.F[k]["brazos"]: self.F[h]["usa"][str(d)] = k
         for d in des: self.F[d]["destino"] = k
         self.guarda()

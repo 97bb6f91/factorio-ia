@@ -274,6 +274,13 @@ function state.delete_plan(ps, plan_id)
   return false
 end
 
+-- Recorta sin partir una letra de varios bytes.
+local function recorta(t, n)
+  if #t <= n then return t end
+  while n > 0 and (string.byte(t, n + 1) or 0) >= 128 and (string.byte(t, n + 1) or 0) < 192 do n = n - 1 end
+  return string.sub(t, 1, n)
+end
+
 function state.rename_plan(ps, plan_id, new_name)
   local trimmed = string.gsub(tostring(new_name or ""), "^%s*(.-)%s*$", "%1")
   if trimmed == "" then
@@ -281,7 +288,7 @@ function state.rename_plan(ps, plan_id, new_name)
   end
   for _, p in ipairs(ps.plans) do
     if p.id == plan_id then
-      p.name = string.sub(trimmed, 1, 48)
+      p.name = recorta(trimmed, 48)
       return true
     end
   end
@@ -415,7 +422,7 @@ function state.import_plan_string(ps, raw_str)
   -- Evitar dos pestañas con el mismo nombre (p. ej. al importar un plan propio)
   for _, other in ipairs(ps.plans or {}) do
     if other.name == p.name then
-      p.name = string.sub(p.name, 1, 36) .. " (importado)"
+      p.name = recorta(p.name, 36) .. " (importado)"
       break
     end
   end

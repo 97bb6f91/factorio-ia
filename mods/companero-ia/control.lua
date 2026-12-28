@@ -39,8 +39,9 @@ local function materiales(s, f)
 end
 local function cobra(s, f, q)
   local l = lugares(s, f)
-  for i, n in pairs(q) do for _, v in pairs(l) do if n <= 0 then break end n = n - v.remove{ name = i, count = n } end end
-  return { ok = true }
+  for i in pairs(q) do for _, v in pairs(l) do if q[i] <= 0 then break end q[i] = q[i] - v.remove{ name = i, count = q[i] } end end
+  local falta; for i, n in pairs(q) do if n > 0 then falta = falta or {}; falta[i] = n end end
+  return { ok = not falta, falta = falta }
 end
 
 -- Tecnologías que se desbloquean haciendo algo: el juego no cuenta lo que hace un programa, así que se cuenta aquí.
@@ -62,8 +63,8 @@ end
 local function limpia(s, x1, y1, x2, y2) local n = 0 for _, a in pairs(s.find_entities_filtered{ area = { { x1, y1 }, { x2, y2 } }, type = { "tree", "simple-entity" } }) do a.destroy() n = n + 1 end return n end
 
 -- Fantasmas de lo destruido. Al poner algo encima, o al quitar esa construcción, sobran.
-local function sin_fantasma(s, f, n, x, y, w, h)
-  for _, g in pairs(s.find_entities_filtered{ type = "entity-ghost", force = f, area = { { x - (w or .3), y - (h or .3) }, { x + (w or .3), y + (h or .3) } } }) do if w or g.ghost_name == n then g.destroy() end end
+local function sin_fantasma(s, f, n, x, y, w, h, dir)      -- dir: donde dos vías se cruzan hay dos raíles en el mismo sitio, y solo sobra uno
+  for _, g in pairs(s.find_entities_filtered{ type = "entity-ghost", force = f, area = { { x - (w or .3), y - (h or .3) }, { x + (w or .3), y + (h or .3) } } }) do if w or g.ghost_name == n and (not dir or g.direction % 8 == dir % 8) then g.destroy() end end
 end
 
 local function pon_fantasma(s, q)
@@ -77,37 +78,43 @@ local function repon_fantasmas(s, L) for _, q in pairs(L) do pon_fantasma(s, q) 
 
 -- Pone piezas, o ninguna. 'quita': casillas propias que se sustituyen. 'cambia' en una pieza: divisor que ocupa el sitio de una cinta.
 local function piezas(s, f, d)
-  local mal, q, tapados = {}, {}, {}; local van = {}; for _, e in ipairs(d.ents) do van[e.name .. e.x .. "," .. e.y] = true end
-  for _, c in pairs(storage.caidos or {}) do if van[c.name .. c.x .. "," .. c.y] and c.tipo ~= "straight-rail" then for _, g in pairs(s.find_entities_filtered{ type = "entity-ghost", force = f, position = { c.x, c.y }, radius = .3 }) do if g.ghost_name == c.name then g.destroy(); tapados[#tapados + 1] = c end end end end
+  local mal, q, tapados = {}, {}, {}; local van = {}; for _, e in ipairs(d.ents) do van[e.name .. e.x .. "," .. e.y .. (e.name == "straight-rail" and "d" .. (e.dir or 0) % 8 or "")] = true end
+  for _, c in pairs(storage.caidos or {}) do local recto = c.tipo == "straight-rail"; if van[c.name .. c.x .. "," .. c.y .. (recto and "d" .. c.dir % 8 or "")] then for _, g in pairs(s.find_entities_filtered{ type = "entity-ghost", force = f, position = { c.x, c.y }, radius = .3 }) do if g.ghost_name == c.name and (not recto or g.direction % 8 == c.dir % 8) then g.destroy(); tapados[#tapados + 1] = c end end end end
   for _, c in pairs(d.quita or {}) do q[FL(c[1]) .. "," .. FL(c[2])] = true end
   for _, e in ipairs(d.ents) do
-    if not prototypes.entity[e.name] then return { ok = false, mal = { "unknown entity " .. e.name } } end
-    if e.recipe and not (f.recipes[e.recipe] and f.recipes[e.recipe].enabled) then return { ok = false, mal = { "recipe not researched: " .. e.recipe } } end
+    if not prototypes.entity[e.name] then repon_fantasmas(s, tapados) return { ok = false, mal = { "unknown entity " .. e.name } } end
+    if e.recipe and not (f.recipes[e.recipe] and f.recipes[e.recipe].enabled) then repon_fantasmas(s, tapados) return { ok = false, mal = { "recipe not researched: " .. e.recipe } } end
     if e.name ~= "train-stop" and e.name ~= "gate" and not e.name:find("signal$") and not e.cambia and not q[FL(e.x) .. "," .. FL(e.y)] and not s.can_place_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, build_check_type = defines.build_check_type.manual_ghost, forced = true } then
       mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y end
   end
   if #mal > 0 then repon_fantasmas(s, tapados) return { ok = false, mal = mal } end
   local hechas, antes = {}, {}
-  local function recuerda(e) antes[#antes + 1] = { name = e.name, position = e.position, direction = e.direction, force = f, type = e.type == "underground-belt" and e.belt_to_ground_type or nil } end
+  local function carga(e) local o = {}; if e.type:find("belt") or e.type == "splitter" then for l = 1, e.get_max_transport_line_index() do for _, i in pairs(e.get_transport_line(l).get_detailed_contents()) do o[#o + 1] = { l, i.position, i.stack.name, i.stack.count } end end end return o end
+  local cargas = {}; local function recuerda(e) cargas[#cargas + 1] = carga(e); antes[#antes + 1] = { name = e.name, position = e.position, direction = e.direction, force = f, type = e.type == "underground-belt" and e.belt_to_ground_type or nil } end
   for _, c in pairs(d.quita or {}) do for _, e in pairs(s.find_entities_filtered{ position = { c[1], c[2] }, radius = 0.4, force = f }) do if e.type ~= "character" then recuerda(e); e.destroy{ raise_destroy = true } end end end
   table.sort(d.ents, function(a, b) local function o(e) return e.cambia and 2 or (e.name == "train-stop" or e.name == "gate" or e.name:find("signal$")) and 1 or 0 end return o(a) < o(b) end)
   for _, e in ipairs(d.ents) do
     local p = prototypes.entity[e.name]; local w, h = p.tile_width / 2 - .01, p.tile_height / 2 - .01
     if (e.dir or 0) % 8 == 4 then w, h = h, w end
     limpia(s, e.x - w, e.y - h, e.x + w, e.y + h)
-    if p.type:find("rail") then sin_fantasma(s, f, e.name, e.x, e.y) else sin_fantasma(s, f, e.name, e.x, e.y, w, h) end
+    if p.type:find("rail") then sin_fantasma(s, f, e.name, e.x, e.y, nil, nil, p.type == "straight-rail" and e.dir or nil) else sin_fantasma(s, f, e.name, e.x, e.y, w, h) end
     if e.cambia then for _, b in pairs(s.find_entities_filtered{ area = { { e.x - w, e.y - h }, { e.x + w, e.y + h } }, type = "transport-belt", force = f }) do recuerda(b) end end
     local ok, x = pcall(function() return s.create_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, fast_replace = e.cambia, spill = false, raise_built = true } end)
     if not ok or not x then mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y .. " " .. tostring(x) break end
     hechas[#hechas + 1] = x
     if e.recipe then x.set_recipe(e.recipe); if (e.dir or 0) ~= 0 then x.direction = e.dir end end
+    if e.nombre then x.backer_name = e.nombre end
+    if e.limite then x.trains_limit = e.limite end
     if e.tope then x.get_inventory(defines.inventory.chest).set_bar(e.tope) end
     if e.carbon then storage.carbon = storage.carbon or {}; storage.carbon[x.unit_number] = true end
     if e.pickup then x.pickup_position = { x.position.x + e.pickup[1], x.position.y + e.pickup[2] }; x.drop_position = { x.position.x + e.drop[1], x.position.y + e.drop[2] } end
   end
   if #mal > 0 then     -- se deja todo como estaba
     for _, x in pairs(hechas) do if x.valid then x.destroy{ raise_destroy = true } end end
-    for _, a in pairs(antes) do s.create_entity(a) end
+    for k, a in pairs(antes) do
+      local x = s.create_entity(a)      -- con lo que llevaba encima; lo que no quepa, a la bolsa
+      for _, i in pairs(cargas[k]) do if not (x and x.get_transport_line(i[1]).insert_at(i[2], { name = i[3], count = i[4] })) then bolsa().insert{ name = i[3], count = i[4] } end end
+    end
     repon_fantasmas(s, tapados)
     return { ok = false, mal = mal }
   end
@@ -118,21 +125,21 @@ end
 
 -- Quita piezas nuestras y devuelve a la bolsa lo que valen y lo que llevaban dentro.
 local function desmonta(s, f, d)
-  local n, b, fuera = 0, bolsa(), {}
+  local n, rotas, b, fuera = 0, 0, bolsa(), {}
   for _, p in pairs(d.piezas) do
-    fuera[p[1] .. p[2] .. "," .. p[3]] = true; sin_fantasma(s, f, p[1], p[2], p[3])
+    fuera[p[1] .. p[2] .. "," .. p[3] .. (p[4] and "d" .. p[4] % 8 or "")] = true; sin_fantasma(s, f, p[1], p[2], p[3], nil, nil, p[4])
     local e = p[4] and s.find_entities_filtered{ name = p[1], position = { p[2], p[3] }, radius = .1, direction = p[4] }[1] or not p[4] and s.find_entity(p[1], { p[2], p[3] })      -- donde dos vías se cruzan hay dos raíles en el mismo sitio
     if e and e.force == f and e.can_be_destroyed() then
-      if not e.mine{ inventory = b, force = true, raise_destroyed = true } then e.destroy{ raise_destroy = true } end
-      n = n + 1
+      if e.mine{ inventory = b, force = true, raise_destroyed = true } then n = n + 1 else rotas = rotas + 1; e.destroy{ raise_destroy = true } end
     end
   end
-  for _, k in pairs{ "caidos", "inutiles" } do local l = {}; for _, q in pairs(storage[k] or {}) do if not fuera[q.name .. q.x .. "," .. q.y] then l[#l + 1] = q end end storage[k] = l end
-  return { quitadas = n }
+  for _, k in pairs{ "caidos", "inutiles" } do local l = {}; for _, q in pairs(storage[k] or {}) do local c = q.name .. q.x .. "," .. q.y; if not fuera[c] and not (q.dir and fuera[c .. "d" .. q.dir % 8]) then l[#l + 1] = q end end storage[k] = l end
+  return { quitadas = n, rotas = rotas }
 end
 
 -- Recoger a mano: gasta el mineral o tala los árboles más cercanos a un punto.
 local function recoge(s, f, d)
+  d.cantidad = math.min(d.cantidad, bolsa().get_insertable_count(d.objeto)); if d.cantidad <= 0 then return { n = 0, segundos = 0, llena = true } end      -- lo que no cabe no se arranca
   local falta, seg, sitio = d.cantidad, 0, nil
   local vel = 0.5 * (1 + f.manual_mining_speed_modifier)
   local filtro = d.objeto == "wood" and { type = "tree", position = { d.x, d.y }, radius = 250 } or { type = "resource", position = { d.x, d.y }, radius = 400 }
@@ -151,8 +158,8 @@ local function recoge(s, f, d)
       if k >= q.e.amount then q.e.deplete() else q.e.amount = q.e.amount - k end
     else falta = falta - q.n; seg = seg + q.t / vel; q.e.destroy() end
   end
-  local n = d.cantidad - math.max(0, falta)
-  if n > 0 then bolsa().insert{ name = d.objeto, count = n }; f.get_item_production_statistics(s).on_flow(d.objeto, n) end
+  local n = d.cantidad - falta      -- un árbol da toda su madera, aunque se pida menos
+  if n > 0 then n = bolsa().insert{ name = d.objeto, count = n }; f.get_item_production_statistics(s).on_flow(d.objeto, n) end
   return { n = n, segundos = seg, sitio = sitio }
 end
 
@@ -165,7 +172,9 @@ end
 
 -- Fabricar a mano. El programa ya ha comprobado la receta y los materiales.
 local function fabrica(s, f, d)
-  cobra(s, f, d.gasta); for i, n in pairs(d.sale) do bolsa().insert{ name = i, count = n } end
+  local b, dentro = bolsa(), {}
+  for i, n in pairs(d.sale) do local k = b.insert{ name = i, count = n }; dentro[i] = k; if k < n then for j, m in pairs(dentro) do if m > 0 then b.remove{ name = j, count = m } end end return { llena = true } end end      -- antes de gastar nada, que quepa
+  cobra(s, f, d.gasta)
   return { nuevas = apunta(s, f, d.cuenta) }
 end
 
@@ -181,15 +190,18 @@ local function inutil(q) local l = storage.inutiles or {}; storage.inutiles = l;
 
 -- Lo que destruyen los enemigos se apunta con todo lo que hace falta para volver a ponerlo.
 script.on_event(defines.events.on_entity_died, function(ev)
-  local e = ev.entity; if e.force.name ~= "player" or not e.unit_number or e.type == "character" then return end
+  local e = ev.entity; tren.perdida(e); if e.force.name ~= "player" or not e.unit_number or e.type == "character" or e.surface.name ~= "nauvis" then return end      -- solo se juega en Nauvis
   local ok, r = pcall(function() return e.type == "assembling-machine" and e.get_recipe() or nil end); local l = storage.caidos or {}; storage.caidos = l
-  local q = { name = e.name, tipo = e.type, x = e.position.x, y = e.position.y, dir = e.direction, recipe = ok and r and r.name or nil, boca = e.type == "underground-belt" and e.belt_to_ground_type or nil, tick = game.tick, enemigo = ev.force and ev.force.name == "enemy" or false }
+  local q = { name = e.name, tipo = e.type, x = e.position.x, y = e.position.y, dir = e.direction, recipe = ok and r and r.name or nil, boca = e.type == "underground-belt" and e.belt_to_ground_type or nil, tick = game.tick, enemigo = ev.force and ev.force.name == "enemy" or not ev.force and e.surface.count_entities_filtered{ force = "enemy", type = { "unit", "turret", "unit-spawner" }, position = e.position, radius = 40, limit = 1 } > 0 }
+  if e.type == "train-stop" then q.nombre = e.backer_name; if e.trains_limit < 1000 then q.limite = e.trains_limit end end
   if e.type == "inserter" then q.pickup = { e.pickup_position.x - q.x, e.pickup_position.y - q.y }; q.drop = { e.drop_position.x - q.x, e.drop_position.y - q.y } end
   if e.type == "container" then local i = e.get_inventory(defines.inventory.chest); if i.supports_bar() and i.get_bar() <= #i then q.tope = i.get_bar() end; q.carbon = tren.es_carbon(e) or nil end
   if e.type == "mining-drill" then q.calidad = e.quality.name end
   q.id = e.unit_number; if sirve(e.surface, q) then l[#l + 1] = q; if #l > 3000 then table.remove(l, 1) end else inutil(q) end
+  if not q.enemigo then return end
   local a = storage.ataques or {}; storage.ataques = a; a[#a + 1] = { q.x, q.y, game.tick }; if #a > 300 then table.remove(a, 1) end
 end)
+for _, n in pairs{ "on_player_mined_entity", "on_robot_mined_entity" } do script.on_event(defines.events[n], function(ev) tren.perdida(ev.entity) end, { { filter = "type", type = "straight-rail" }, { filter = "type", type = "half-diagonal-rail" }, { filter = "type", type = "curved-rail-a" }, { filter = "type", type = "curved-rail-b" }, { filter = "type", type = "rail-signal" }, { filter = "type", type = "rail-chain-signal" } }) end
 -- Y se deja su fantasma, para que nada ocupe el sitio y lo puedan reponer los robots. Si el juego ya pone el suyo, vale ese.
 script.on_event(defines.events.on_post_entity_died, function(ev)
   local g, q = ev.ghost, nil; if ev.force and not ev.unit_number then return end
@@ -223,10 +235,13 @@ end
 -- Meter objetos a mano en laboratorios, calderas u hornos.
 local function mete(s, f, d)
   local l, n = {}, 0
-  if d.parada then l = tren.carbon(s, d.parada); if #l == 0 then l = tren.locomotoras(s, d.parada) end else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
+  if d.en then for _, p in pairs(d.en) do for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, position = p, radius = .3 }) do l[#l + 1] = e end end
+  elseif d.parada then l = tren.carbon(s, d.parada, d.carbon); if #l == 0 then l = tren.locomotoras(s, d.parada) end else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
   local hay = d.pagado and d.cantidad or math.min(d.cantidad, materiales(s, f)[d.objeto] or 0); local cada = #l > 0 and math.ceil(hay / #l) or 0
   for _, e in pairs(l) do local k = math.min(cada, hay - n); if k > 0 then n = n + e.insert{ name = d.objeto, count = k } end end
   if n > 0 and not d.pagado then cobra(s, f, { [d.objeto] = n }) end
+  if n > 0 and d.parada then tren.combustible(s, d, d.objeto) end
+  if d.pagado and n < d.cantidad then bolsa().insert{ name = d.objeto, count = d.cantidad - n } end      -- lo pagado que no cupo vuelve
   return { n = n, sitios = #l }
 end
 
@@ -239,7 +254,7 @@ remote.add_interface("companero_ia", {
   zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), fabrica = con(fabrica), mete = con(mete),
   tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), semaforos_antes = con(tren.semaforos_antes), cambia_semaforos = con(function(s, f, d) return tren.cambia_semaforos(s, f, d, bolsa(), cobra) end), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
   materiales = con(function(s, f) return materiales(s, f) end),
-  cobra = con(function(s, f, d) cobra(s, f, d.q); return { nuevas = apunta(s, f, d.cuenta or {}) } end),
+  cobra = con(function(s, f, d) local r = cobra(s, f, d.q); for i, n in pairs(d.sale or {}) do bolsa().insert{ name = i, count = n } end return { falta = r.falta, nuevas = apunta(s, f, d.cuenta or {}) } end),
   -- En un mapa recién creado, sin jugadores, se explora el principio como haría uno al llegar.
   empieza = con(function(s, f)
     bolsa(); if #game.players > 0 or storage.explorado then return { ok = true } end

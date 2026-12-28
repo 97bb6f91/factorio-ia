@@ -31,12 +31,13 @@ def resumen_avisos(cuantos=15):
 
 def accion(m):
     """La orden del modelo. Algunos la escriben al final del pensamiento y dejan la respuesta vacía: vale igual."""
-    for txt in (m.get("content") or "", m.get("reasoning_content") or ""):
+    for txt, final in ((m.get("content") or "", False), (m.get("reasoning_content") or "", True)):
         ult, i, dec = None, txt.find("{"), json.JSONDecoder()
         while i >= 0:
             try: x, fin = dec.raw_decode(txt, i)
             except (ValueError, RecursionError): i = txt.find("{", i + 1); continue
             if isinstance(x, dict) and isinstance(x.get("action"), str) and x["action"] in ACCIONES and set(ACCIONES[x["action"]][0]) - {"available"} <= set(x): ult = x
+            if final and ult is x and txt[fin:].strip(" \n\t`.*\"'"): ult = None      # en el pensamiento solo cuenta la orden con la que acaba: lo de antes son ideas, a veces descartadas
             i = txt.find("{", fin)
         if ult: return ult
     return None
@@ -86,7 +87,7 @@ class Herramientas:
 
     def _une(self):
         """Con todas las fábricas hechas, el código las une y prueba el conjunto. Se cuenta tal cual, salga bien o mal."""
-        fin = self.lista[-1]; solas = f" All {len(self.lista)} factories work, each one tested on its own, but they are NOT joined to each other: "
+        self.union = None; fin = self.lista[-1]; solas = f" All {len(self.lista)} factories work, each one tested on its own, but they are NOT joined to each other: "
         if (k := [f["sale"] for f in self.lista if f["copias"] > 1]): return solas + f"{', '.join(k)} needs several equal factories and the program cannot join those yet. Tell the user."
         self.union = u = une([{"sale": f["sale"], "diseno": self.disenos[f["sale"]]} for f in self.lista], fin["sale"], fin["por_min"])
         if not u["ents"]: return solas + "the program found no path for the belts and pipes between them. Tell the user."

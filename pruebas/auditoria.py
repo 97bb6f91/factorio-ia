@@ -1,0 +1,164 @@
+"""Los fallos que encontró la auditoría externa del 28 de diciembre de 2026, uno a uno, para que no vuelvan."""
+import json, time
+from collections import Counter
+
+def sin_juego(mira):
+    from factorio_ia.jugador import Partida
+    from factorio_ia.herramientas import Herramientas, accion
+    from factorio_ia import mcp, mundo
+    P = lambda grupos, packs, **k: Partida.prevision({"vel": sum(g[0] for g in grupos), "flujo": [], "hay": {"A": 999, "L": 999}, "labs": {"working": len(grupos)}, "packs": packs, "grupos": grupos, "plan": [["x", 100, 1, {"A": 1, "L": 1}]], **k})
+    r = P([[1, ["A"], "working"], [1, ["L"], "working"]], {"A": 1, "L": 1}); mira("auditoría: dos laboratorios con ciencias distintas no investigan", "NO lab has all its sciences together" in r[0], r)
+    r = P([[1, ["A", "L"], "working"], [1, [], "working"]], {"A": 1, "L": 1}); mira("auditoría: solo cuenta el laboratorio que las tiene todas", "x 100 min" in r[0], r)
+    r = P([[3, ["A", "L"], "working"], [1, [], "working"]], {"A": 1, "L": 1}); mira("auditoría: cada laboratorio cuenta con su velocidad", "x 33 min" in r[0], r)
+    r = Partida.prevision({"vel": 10, "flujo": [], "hay": {"R": 5}, "labs": {"working": 10}, "packs": {"R": 5}, "grupos": [[1, ["R"], "working"]] * 5 + [[1, [], "working"]] * 5, "plan": [["t", 1000, 1, {"R": 1}]]}); mira("auditoría: avisa también de que la ciencia no alcanza", any("R science is not enough" in q for q in r[1]), r)
+    mira("auditoría: el ritmo suma la velocidad de los que trabajan", Partida.ritmo({"vel": 4, "labs": {"working": 1, "no_power": 1}, "grupos": [[3, ["A"], "working"], [1, [], "no_power"]]})[0] == 3)
+    r = Partida.limite({"vel": 2, "labs": {"no_power": 2}, "flujo": [["A-science-pack", 20, 0]], "packs": {}, "plan": [["x", 10, 1, {"A": 1}]]}); mira("auditoría: laboratorios sin corriente, eso es lo primero", "2 of 2 labs have no electricity" in r[0], r)
+    f = accion({"content": "", "reasoning_content": 'I must avoid {"action":"dismantle","factory":"F1"} because it feeds the labs. Let me think more.'}); mira("auditoría: una idea descartada no es una orden", f is None, f)
+    f = accion({"content": "", "reasoning_content": 'Not {"action":"dismantle","factory":"F1"}. So:\n```{"action":"status"}```'}); mira("auditoría: vale la orden con la que acaba", f == {"action": "status"}, f)
+    S = mcp.Servidor(); D = []
+    class J:
+        def ejecuta(self, a): D.append(a); return "DESIGN READY: in the simulator it delivers 5/min. NOT PLACED: no free spot"
+    S.J = J(); r = S.llama("status", {"action": "look", "x": 0, "y": 0}); mira("auditoría: el servidor rechaza campos de más", r[1] and not D, (r, D))
+    r = S.llama("build", {"steps": []}); mira("auditoría: diseñada pero sin colocar es un fallo", r[1], r)
+    H = Herramientas.__new__(Herramientas); H.union = {"ents": [1], "ok": True}; H.lista = [{"sale": "a", "copias": 2, "por_min": 1}, {"sale": "b", "copias": 1, "por_min": 1}]; H._une(); mira("auditoría: no queda el plano de un pedido anterior", H.union is None, H.union)
+
+    # la fábrica que nunca ha hecho su producto no pasa por buena
+    class W:
+        F = {"F1": {"clase": "factory", "item": "iron-plate", "conectado": ["power"], "entra": [], "fluidos": []}}
+        caidos = sin_cinta = lambda s: {}
+        sin_poste = lambda s, n=None: []
+        entradas = lambda s, f: []
+        alimenta = lambda s, n, i: []
+    class C: receta = staticmethod(lambda i: i)
+    p = Partida.__new__(Partida); p.W, p.C = W(), C(); r = p.fallos({"F1": {"idle furnace": {"n": 1, "w": 0, "llena": 0, "hecho": 0, "otros": {"no_ingredients": 1}, "falta": {}}}}); mira("auditoría: una fábrica sin producto no se da por buena", "made no iron-plate" in r.get("F1", ""), r)
+    # el aviso de última acción sobrevive al resumen
+    from factorio_ia import bucle; V = []
+    class M:
+        def pregunta(self, m): V.append(m[-1]["content"]); return {"content": '{"action":"status"}', "reasoning_content": ""}, {}
+    class J2:
+        avisado = False
+        def estado(self): return "ESTADO"
+        def ejecuta(self, a): return "x" * 91000
+        def pausa(self): pass
+    import pathlib, tempfile; viejo = bucle.RESULTADOS; bucle.RESULTADOS = pathlib.Path(tempfile.mkdtemp()); bucle.juega(J2(), M(), 2, "prueba", lambda t: None); bucle.RESULTADOS = viejo; mira("auditoría: el resumen conserva el aviso de última acción", len(V) == 2 and "LAST ACTION" in V[1] and len(V[1]) < 5000, [v[-200:] for v in V])
+    # semáforos: se paga y se deshace justo lo cambiado, y nada de una obra anterior
+    from factorio_ia.redes import Redes; from factorio_ia.mundo import NoSePuede; L = []
+    class R(Redes):
+        F = {}
+        def mod(self, f, **d): L.append((f, d)); return {"s": [[1, 2, 0], [3, 4, 0]], "faltan": []} if f == "semaforos_antes" else {"hechas": d["s"][:1]} if f == "cambia_semaforos" else {}
+        def paga(self, c): L.append(("paga", c)); return c, lambda: L.append(("cobra", c))
+        def construye(self, e): return {}
+        def _cablea(self, c): raise NoSePuede("cable")
+        def _muro(self, m): pass
+        def _lista(self, e): return []
+    q = R(); e = [{"name": "rail-signal", "x": x, "y": y} for x, y in ((1, 2), (3, 4))]
+    try: q._cadenas([[0, 0]], e); mal = ""
+    except NoSePuede as x: mal = str(x)
+    mira("auditoría: solo se cobra el semáforo que se cambió", "refused" in mal and [c for f, c in L if f == "cobra"] == [{"rail-chain-signal": 1}] and [z["name"] for z in e] == ["rail-chain-signal", "rail-signal"], (mal, L))
+    L.clear(); q._cadenas([[0, 0]], e, False); mira("auditoría: y solo ese se deshace", [d["s"] for f, d in L if f == "cambia_semaforos"] == [[[1, 2, 0]]] and e[0]["name"] == "rail-signal", L)
+    L.clear(); q._cambiadas = [[9, 9, 0]]
+    try: q._pon_red(["F1"], "x", {"parada": [0, 0]}, {}, [], [], [], [], [], None, [], [], [], 1, 1, 1, "", "coal", [], [[0, 0]], 4)
+    except NoSePuede: pass
+    mira("auditoría: deshacer una línea no toca semáforos de otra", not any(f == "cambia_semaforos" for f, _ in L), L)
+
+    # el evaluador mide lo que dice su regla
+    from .evalua import compara
+    def serie(*q):      # (minutos, trabajo, frascos militares) de cada tramo -> medidas acumuladas
+        t = w = m = 0; l = [{"tick": 0, "trabajo": 0, "frascos": {}}]
+        for a, b, c in q: t += a; w += b; m += c; l.append({"tick": t * 3600, "trabajo": w, "frascos": {"military-science-pack": m} if m else {}})
+        return l
+    def juzga(base, ia, ya=()): B = serie(*base); I = serie((B[-2]["tick"] / 3600, 0, 0), (20, *ia)); return compara(B[0], I[1], I[2], B, set(ya))
+    r = juzga([(20, 100, 0), (10, 100, 0), (20, 100, 0)], (110, 0)); mira("evaluador: la referencia es un tramo de 20 minutos", r["mejora"] and r["ventana"]["mejor_tramo_sin_tocar"]["minutos"] == 20, r)
+    r = juzga([(20, 100, 0), (20, 200, 0), (20, 100, 0)], (110, 0)); mira("evaluador: sigue valiendo el mejor tramo entero", not r["mejora"] and r["ventana"]["mejor_tramo_sin_tocar"]["trabajo"] == 200, r)
+    r = juzga([(20, 100, 4), (20, 100, 4), (20, 100, 4)], (50, 5)); mira("evaluador: una ciencia que la base ya gastaba no es nueva", not r["mejora"] and not r["ciencia_nueva"], r)
+    r = juzga([(20, 100, 0), (20, 100, 0)], (50, 5)); mira("evaluador: una que no gastaba, sí", r["mejora"] and r["ciencia_nueva"] == ["military"], r)
+    r = juzga([(20, 0, 0), (20, 0, 0)], (0, 0)); mira("evaluador: de cero a cero no es mejora", r["mejora"] is False, r)
+    r = juzga([(20, 0, 0), (20, 0, 0)], (10, 0)); mira("evaluador: empezar a investigar, sí", r["mejora"] is True, r)
+    mira("evaluador: el listón sigue en el 5 %", [juzga([(20, 100, 0), (20, 100, 0)], (w, 0))["mejora"] for w in (104, 105)] == [False, True])
+
+def con_juego(J, mira):
+    W = J.W; S = "local s,f=game.surfaces.nauvis,game.forces.player "
+    def h(a, bien, **k): r = J.ejecuta({"action": a, **k}); mira(f"auditoría: {a} {k}", r.startswith(bien), r); return r
+    hay = lambda: (lambda m: m if isinstance(m, dict) else {})(W.mod("materiales"))
+    W.L(S + '''f.research_all_technologies() local n=s.find_non_colliding_position("steel-chest",{-30,-30},50,1) local c=s.create_entity{name="steel-chest",position=n,force=f} for i,q in pairs{["iron-plate"]=200,["iron-gear-wheel"]=50,["copper-plate"]=100,wood=40,coal=50,rail=200,["train-stop"]=2,["stone-furnace"]=2,["gun-turret"]=4,["firearm-magazine"]=60} do c.insert{name=i,count=q} end rcon.print(1)'''); J.C.refresca()
+    # una receta que da varias piezas: la que sobra vuelve
+    a = hay(); W.paga({"transport-belt": 1})[1](); b = hay(); mira("auditoría: la cinta que sobra del lote vuelve", b.get("transport-belt", 0) - a.get("transport-belt", 0) == 1 and a["iron-plate"] - b["iron-plate"] == 1, (a, b))
+    W.segundos = .5; t0 = W.L("rcon.print(game.tick)"); J._cobra_tiempo(); mira("auditoría: medio segundo de trabajo no se perdona", W.segundos == .5, W.segundos); W.segundos = 0.0
+    r = W.mod("cobra", q={"iron-plate": 10 ** 6}); mira("auditoría: un cobro incompleto se nota", r.get("falta", {}).get("iron-plate", 0) > 0, r); W.L(S + 's.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=300} rcon.print(1)')
+    # madera: el árbol entero
+    W.L(S + 'for _,e in pairs(s.find_entities_filtered{type="tree"}) do e.destroy() end for i=1,3 do local p=s.find_non_colliding_position("tree-01",{20,20+3*i},40,1) s.create_entity{name="tree-01",position=p} end rcon.print(1)')
+    a = hay().get("wood", 0); h("gather", "GATHERED 4 wood", item="wood", count=1); mira("auditoría: el árbol da toda su madera", hay().get("wood", 0) - a == 4, (a, hay().get("wood")))
+    # dos raíles rectos cruzados: al quitar uno caído, el otro sigue apuntado; y la parada vuelve con su nombre
+    x, y = json.loads(W.L(S + '''local p for i=0,200 do local q={2*(i%20)*3-59,-61-6*math.floor(i/20)} if s.count_entities_filtered{area={{q[1]-9,q[2]-9},{q[1]+9,q[2]+9}},type={"tree","simple-entity","cliff","resource"}}==0 and s.count_tiles_filtered{area={{q[1]-9,q[2]-9},{q[1]+9,q[2]+9}},collision_mask="water_tile"}==0 then p=q break end end
+     for _,d in pairs{0,4} do s.create_entity{name="straight-rail",position=p,direction=d,force=f} end for i=1,3 do s.create_entity{name="straight-rail",position={p[1]+2*i,p[2]},direction=4,force=f} end local t=s.create_entity{name="train-stop",position={p[1]+6,p[2]+2},direction=4,force=f} t.backer_name="Mi parada" t.trains_limit=3 t.die("enemy") for _,e in pairs(s.find_entities_filtered{name="straight-rail",position=p,radius=.1}) do e.die("enemy") end rcon.print(helpers.table_to_json(p))'''))
+    J.corre(.01); W.mod("desmonta", piezas=[["straight-rail", x, y, 0]]); L = [(q["name"], q["dir"]) for L in W.caidos().values() for q in L]; mira("auditoría: el raíl que lo cruza sigue apuntado", ("straight-rail", 4) in L and ("straight-rail", 0) not in L, L)
+    h("repair", "REPAIRED"); r = W.L(S + 'local t=s.find_entities_filtered{type="train-stop"}[1] rcon.print(t.backer_name.." "..t.trains_limit)'); mira("auditoría: la parada recupera nombre y cupo", r == "Mi parada 3", r)
+    # un fantasma no se pierde porque el plano sea malo
+    W.L(S + 'local c=s.create_entity{name="iron-chest",position={%s,%s},force=f} c.die("enemy") rcon.print(1)' % (x - 5.5, y + 5.5)); J.corre(.01); W.mod("piezas", ents=[{"name": "iron-chest", "x": x - 5.5, "y": y + 5.5}, {"name": "no-existe", "x": 0, "y": 0}]); r = W.L(S + 'rcon.print(s.count_entities_filtered{type="entity-ghost",position={%s,%s},radius=.5})' % (x - 5.5, y + 5.5)); mira("auditoría: el fantasma sigue tras un plano rechazado", r == "1", r); h("repair", "REPAIRED")
+    # si la obra falla a medias, la cinta que se quitó vuelve con lo que llevaba
+    W.L(S + 'local b=s.create_entity{name="transport-belt",position={%s,%s},direction=4,force=f} b.get_transport_line(1).insert_at_back{name="iron-plate",count=1} rcon.print(1)' % (x - 5.5, y - 5.5))
+    r = W.mod("piezas", ents=[{"name": "transport-belt", "x": x - 5.5, "y": y - 5.5, "dir": 0}, {"name": "rail-signal", "x": x + 40.5, "y": y + 40.5, "dir": 0}, {"name": "locomotive", "x": x - 5.5, "y": y - 8.5, "dir": 0}], quita=[[x - 5.5, y - 5.5]])
+    n = W.L(S + 'local b=s.find_entities_filtered{name="transport-belt",position={%s,%s},radius=.4}[1] rcon.print(b and (b.direction..":"..b.get_item_count("iron-plate")) or "no")' % (x - 5.5, y - 5.5)); mira("auditoría: la cinta vuelve con su carga", r["ok"] or n == "4:1", (r, n))
+    # torretas junto a otra que ya estaba
+    a = W.mod("piezas", ents=[{"name": "gun-turret", "x": x - 20, "y": y, "dir": 0}]); a = hay().get("firearm-magazine", 0); W.F["F900"] = {"clase": "factory", "item": "x", "por_min": 1, "entra": [], "fluidos": [], "sale": None, "conectado": ["power"], "piezas": [], "caja": [x - 14, y - 2, x - 10, y + 2]}
+    r = J.ejecuta({"action": "defend", "factory": "F900", "turrets": 2}); t = [n for n in W.F if W.F[n]["clase"] == "defence"]; d = hay().get("firearm-magazine", 0)
+    if t: q = json.loads(W.L(S + 'local o={} for _,p in pairs{%s} do o[#o+1]=s.find_entities_filtered{name="gun-turret",position=p,radius=.4}[1].get_item_count("firearm-magazine") end rcon.print(helpers.table_to_json(o))' % ",".join(f"{{{p[1]},{p[2]}}}" for p in W.F[t[0]]["piezas"]))); mira("auditoría: cada torreta nueva recibe sus diez cargadores", q == [10, 10] and a - d == 20, (r, q, a, d)); W.desmonta(t[0])
+    # otra pieza caída de la misma construcción corta la espera; y una muerte que no es de enemigos no es un ataque
+    W.F["F900"]["piezas"] = [["iron-chest", x - 5.5, y + 5.5], ["transport-belt", x - 5.5, y - 5.5]]; W.L(S + 'for _,p in pairs{{%s,%s}} do for _,e in pairs(s.find_entities_filtered{position=p,radius=.4,force=f}) do e.die("enemy") end end rcon.print(1)' % (x - 5.5, y + 5.5)); J.corre(.01)
+    n0 = len(W.mod("caidos")["ataques"]); W.L("/c" and S + 'script.on_nth_tick(7,nil) rcon.print(1)'); real = J.corre
+    def corre(m, para=None):
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="transport-belt",position={%s,%s},radius=.4}) do e.die("player") end rcon.print(1)' % (x - 5.5, y - 5.5)); return real(m, para)
+    J.corre = corre; r = J.ejecuta({"action": "wait", "minutes": 5}); J.corre = real; mira("auditoría: otra baja de la misma construcción corta la espera", "CUT SHORT" in r, r[:200]); mira("auditoría: lo que no rompen los enemigos no cuenta como ataque", len(W.mod("caidos")["ataques"]) == n0, W.mod("caidos")["ataques"]); W.F.pop("F900", None)
+    # una mina no se pone pegada a un nido
+    W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="uranium-ore"}) do e.destroy() end for i=0,20 do for j=-3,3 do s.create_entity{name="iron-ore",position={%s+i,%s+j},amount=5000} end end for _,e in pairs(s.find_entities_filtered{type="resource",name="iron-ore"}) do if math.abs(e.position.x-(%s)-10)>14 or math.abs(e.position.y-(%s))>6 then e.destroy() end end s.create_entity{name="biter-spawner",position={%s+10,%s-25},force="enemy"} s.find_entities_filtered{name="steel-chest"}[1].insert{name="electric-mining-drill",count=8} s.find_entities_filtered{name="steel-chest"}[1].insert{name="transport-belt",count=80} s.find_entities_filtered{name="steel-chest"}[1].insert{name="small-electric-pole",count=20} rcon.print(1)' % ((x - 10, y + 40) * 3)); J.corre(.01)
+    r = J.ejecuta({"action": "mine", "item": "iron-ore", "per_min": 60}); mira("auditoría: no pone una mina pegada a un nido", r.startswith("NOT DONE") and "nest" in r, r); W.L(S + 'for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end rcon.print(1)')
+    r = h("mine", "PLACED", item="iron-ore", per_min=60); n = list(W.F)[-1]; mira("auditoría: sin nido, sí", n in W.F and W.F[n]["clase"] == "mine", r)
+    # un lado de la cinta da un carril; dos minas a la vez no se pisan bajo tierra; una tubería mira la red a la que se une
+    from factorio_ia.mundo import E as _E, SALTO, NoSePuede
+    M0 = W.mapa; visto = []
+    class Fin(Exception): pass
+    def mapa(*q, **k): m = M0(*q, **k); L0 = m.larga; m.larga = lambda *z: (visto.append(set(m.tramos)), L0(*z))[1]; return m
+    W.mapa = mapa; u = [{"name": "underground-belt", "x": x + .5, "y": y + 60.5, "dir": 4, "boca": "input", "id": "o"}, {"name": "underground-belt", "x": x + 4.5, "y": y + 60.5, "dir": 4, "boca": "output", "id": "o"}]
+    try: W.lleva("iron-ore", [((int(x) + 10, int(y) + 70), _E)], ((int(x) - 10, int(y) + 70), _E), extra=u)
+    except NoSePuede: pass
+    finally: W.mapa = M0
+    mira("auditoría: el túnel de la otra mina se tiene en cuenta", visto and (4, (int(x) + 2, int(y) + 60)) in visto[0], visto[:1] and sorted(visto[0])[:9])
+    # lo que sale por un tubo no va en estos vagones; una entrada libre se conecta en llano; y lo construido se apunta en el acto
+    base = {"por_min": 1, "entra": [], "fluidos": [], "sale": None, "piezas": [], "conectado": ["power"], "caja": [0, 0, 1, 1]}; W.F["F920"] = {**base, "clase": "factory", "item": "crude-oil", "sale": {"c": [900, 0], "tipo": "pipe"}}
+    r = J.ejecuta({"action": "train", "from": "F920", "near": "base"}); mira("auditoría: un tren para un fluido se explica", r.startswith("NOT DONE") and "pipe" in r, r); W.F.pop("F920")
+    s0 = [int(x) + 30, int(y) - 60]; W.L(S + 'local t={} for i=-42,10 do for j=-34,34 do local q={%d+i,%d+j} t[#t+1]={name="landfill",position=q} end end s.set_tiles(t) for _,e in pairs(s.find_entities_filtered{area={{%d-42,%d-34},{%d+10,%d+34}}}) do if e.type~="character" then e.destroy() end end s.find_entities_filtered{name="steel-chest"}[1].insert{name="transport-belt",count=100} s.create_entity{name="transport-belt",position={%d+.5,%d+.5},direction=4,force=f} rcon.print(1)' % (*s0, *s0, *s0, *s0))
+    W.F["F921"] = {**base, "clase": "factory", "item": "x", "caja": [s0[0], s0[1] - 2, s0[0] + 4, s0[1] + 2], "entra": [{"c": s0, "tipo": "transport-belt", "lados": {"1": "iron-ore", "2": "coal"}, "mezcla": None}]}
+    try: W.mezclas("F921"); r = [q[0] for q in W.F["F921"]["piezas"]]
+    except NoSePuede as e: r = [str(e)]
+    mira("auditoría: una entrada libre se conecta en llano", r and set(r) == {"transport-belt"}, Counter(r)); g = json.loads(W.r.lua('rcon.print(remote.call("companero_ia","registro"))')); mira("auditoría: lo construido queda apuntado en la partida", len(g.get("F921", {}).get("piezas", ())) == len(r) and g["F921"]["entra"][0]["mezcla"], g.get("F921")); W.desmonta("F921")
+    # desmontar quien hace una ciencia: los laboratorios que la recibían ya no la tienen conectada
+    base = {"por_min": 1, "entra": [], "fluidos": [], "sale": None, "piezas": [], "caja": [0, 0, 1, 1]}
+    W.F["F910"] = {**base, "clase": "labs", "item": "research", "conectado": ["power", "automation-science-pack"]}; W.F["F911"] = {**base, "clase": "factory", "item": "automation-science-pack", "conectado": ["power", "labs"], "bloques": ["F910"]}; W.desmonta("F911")
+    mira("auditoría: al quitar una ciencia, sus laboratorios se quedan sin ella", W.F["F910"]["conectado"] == ["power"], W.F["F910"]); W.F.pop("F910")
+    # estados largos: lo que va bien se resume y no se pierde ninguna construcción
+    from factorio_ia import jugador
+    t = J.estado(); v = jugador.TOPE_ESTADO; jugador.TOPE_ESTADO = 10; W.F[n]["destino"] = "F1"; W.F[n]["conectado"] = ["power"]; r = J.estado(); jugador.TOPE_ESTADO = v; W.F[n].pop("destino"); mira("auditoría: el estado resumido nombra todas las construcciones", all(k in r for k in W.F), r[-600:])
+    # con la bolsa llena no se gasta nada
+    W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="steel-chest"}) do e.insert{name="iron-plate",count=50} end rcon.print(1)'); llena = 0
+    for i in ("stone", "coal", "iron-ore", "copper-ore"): llena += W.mod("cobra", q={}, sale={i: 5000})["nuevas"] is None
+    a = hay().get("iron-plate", 0); r = J.ejecuta({"action": "craft", "item": "pipe", "count": 5}); mira("auditoría: con la bolsa llena, fabricar no gasta", r.startswith("NOT DONE") and "no room" in r and hay().get("iron-plate", 0) == a, (r, a, hay().get("iron-plate")))
+    # preparar una partida desde su propio inicio.zip no la borra
+    from factorio_ia import juego
+    juego.para(); z = juego.CARPETA["partida"] / "saves" / "inicio.zip"; a = z.read_bytes()
+    try: juego.prepara(str(z), True); r = ""
+    except Exception as e: r = repr(e)
+    mira("auditoría: preparar desde inicio.zip lo conserva", z.exists() and z.read_bytes() == a, r)
+
+if __name__ == "__main__":
+    import sys
+    from factorio_ia import juego
+    from factorio_ia.jugador import Partida
+    F, n, t0 = [], [0], time.time()
+    def mira(q, b, det=""): n[0] += 1; b or (F.append(q), print("   MAL ", q, str(det)[:700], flush=True))
+    for f, a in ((sin_juego, ()),):
+        try: f(mira)
+        except Exception as e: mira(f"interrumpida {e!r}", False)
+    juego.prepara(None, True, "4242"); juego.enciende()
+    try: con_juego(Partida(), mira)
+    except Exception as e: import traceback; traceback.print_exc(); mira(f"interrumpida {e!r}", False)
+    juego.para(); print(f"{n[0] - len(F)} de {n[0]} bien en {time.time() - t0:.0f} s"); sys.exit(bool(F))
