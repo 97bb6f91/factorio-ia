@@ -150,6 +150,19 @@ def pasa(mira):
     mira("disponible: el paso propio manda si no se puede traer", J.H.pide == ("x", 5.0, ["arm", "gear", "plate"]) and "belt was in" in r, (J.H.pide, r))
     J.H.pide = ("x", 5.0, ["arm", "belt"]); r = J._pasos_propios({"steps": pasos_[1:]}); mira("disponible: sin paso propio se respeta", J.H.pide[2] == ["arm", "belt"] and r == "", r)
     J.sin_traer = set(); r = J._pasos_propios({"steps": pasos_}); mira("disponible: lo que sí se trae no se toca", J.H.pide[2] == ["arm", "belt"] and r == "", r)
+    # segunda línea desde una fábrica nuestra: su cinta está vacía hasta que corre el juego
+    J = finge("bien"); veces = []; J.W.F = {"F1": {"clase": "factory", "item": "x", "sale": 1, "destino": "F2", "conectado": ["plate", "power"]}, "F3": {"clase": "factory", "item": "z", "sale": 1, "conectado": []}}; J.W.entradas = lambda f: ["plate"]
+    def con_(i, a):
+        veces.append(a)
+        if len(veces) == 1: raise NoSePuede("cannot bring x: no belt carries it alone with room beside it for a splitter")
+        return "CONNECTED", {}
+    J.W.conecta = con_; r = J._linea("x", "F3"); mira("bus: otra línea espera a que la cinta tenga material", r.startswith("CONNECTED") and "2 minutes passed" in r and len(veces) == 2, r)
+    veces.clear(); J.W.F["F1"]["conectado"] = ["plate"]
+    try: J._linea("x", "F3"); mira("bus: dice qué le falta a la fábrica de origen", False)
+    except NoSePuede as e: mira("bus: dice qué le falta a la fábrica de origen", "F1 needs: power" in str(e) and len(veces) == 1, e)
+    veces.clear(); J.W.F = {"F3": J.W.F["F3"]}
+    try: J._linea("x", "F3"); mira("bus: sin fábrica propia, el error de siempre", False)
+    except NoSePuede as e: mira("bus: sin fábrica propia, el error de siempre", "no belt carries it" in str(e) and len(veces) == 1, e)
     # lo que el modelo sospecha se guarda aunque no lo mande, con las jugadas que lo provocaron y sin gastarle nada
     from factorio_ia import herramientas as he_
     J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; dice, pens = [], iter(["All good.", "This is a contradiction between build and status.", "All good."])
