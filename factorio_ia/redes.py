@@ -8,7 +8,7 @@
 6. Antes de arrancar se recorre la red entera en el juego: vías, semáforos y trenes tienen que ser justo los previstos."""
 import math
 from collections import Counter
-from .trenes import CASILLAS, GIROS, LARGO, PASOS, RAILES, VAGONES, caja_estacion, estacion, gira, traza
+from .trenes import CASILLAS, CINTAS, GIROS, LARGO, PASOS, RAILES, VAGONES, caja_estacion, estacion, gira, traza
 
 TRAMO, NUDO, MEDIO = 34, 17, 27      # entre semáforos (un tren mide 27); del centro de un cruce a su borde, y a la punta de un brazo
 def _mas(p, *v):
@@ -108,10 +108,10 @@ class Redes:
             rail |= cerca(x, y, 1); cen.add((x, y))
         vale = {q: v for q, v in vale.items() if q not in mal}; return vale, rail & set(vale), cen
 
-    def linea_red(self, de, item, o, m, L, B, plano, nom, cinta, brazo_, fuel):
+    def linea_red(self, des, total, item, o, m, L, B, plano, nom, cinta, mueve, fuel):
         """Una línea nueva que usa la red, con los cruces que hagan falta."""
         from .mundo import E, NoSePuede
-        f = self.F[de]; R = self._cruces_red(); H = {n: {"c": tuple(r["centro"]), "libres": [d for d in PASOS if str(d) not in r["usa"]]} for n, r in R.items()}; gasta = set()
+        R = self._cruces_red(); H = {n: {"c": tuple(r["centro"]), "libres": [d for d in PASOS if str(d) not in r["usa"]]} for n, r in R.items()}; gasta = set()
         P = [c[:2] for c in L + B] + [h["c"] for h in H.values()]; x0, y0, x1, y1 = self._caja(*P, m=120)
         if (V := [q[1:3] for g in self.F.values() if g.get("red") or g["clase"] == "junction" for q in g["piezas"] if q[0] == "straight-rail"]): u = self._caja(*V, m=60); x0, y0, x1, y1 = min(x0, u[0]), min(y0, u[1]), max(x1, u[2]), max(y1, u[3])      # hasta donde llegan las vías que hay: por allí se puede pasar
         M = self.mapa((x0, y0, x1, y1)); dentro = lambda p: x0 + 8 < p[0] < x1 - 8 and y0 + 8 < p[1] < y1 - 8; llenas = set(M.lleno); muros, lineas_, bajo = self._pasos_de((x0, y0, x1, y1)); reserva = set().union(*(hueco_cruce(h["c"], h["libres"]) for h in H.values()))      # los brazos libres se guardan para las líneas que vengan
@@ -223,12 +223,12 @@ class Redes:
         if postes is None: raise NoSePuede("no room for the power poles along the track")
         V = [e for e in ents_r + ents_l if e["name"] in RAILES]; enlace = en[2][2] if en else []      # lo que atraviesa la vía entre cruces es del cruce: esa vía sigue ahí cuando se quita la línea
         pr, muro_r, tr = self._cruces(V, enlace, muros, bajo); puertas, muro, tapan = self._cruces(V, [k for k in viasK if k not in set(enlace)], muros, bajo); puertas = [e for e in puertas if e not in pr]; muro = [w for w in muro if w not in muro_r]; tapan |= tr; ents_r += pr; ents = ents_r + ents_l + puertas + pa["ents"] + pb["ents"] + postes
-        largo = ra[5] + rb[5] + 60 * len(self._ruta_n(R, ra[0][0], rb[0][0])); stock = 40 * VAGONES * int(self.L(f'rcon.print(prototypes.item["{item}"].stack_size)')); brazos = len(pa["cofres"]) * (138 if brazo_ == "fast-inserter" else 50); viaje = 2 * (largo / 35 + 15) / 60
-        tope = min({"transport-belt": 900, "fast-transport-belt": 1800}.get(cinta, 2700), brazos); uno = stock / (viaje + 2 * stock / max(1, brazos)); nt = 1 if uno >= min(f["por_min"], tope) else 2; p = min(f["por_min"], tope, uno * nt)
+        largo = ra[5] + rb[5] + 60 * len(self._ruta_n(R, ra[0][0], rb[0][0])); stock = 40 * VAGONES * int(self.L(f'rcon.print(prototypes.item["{item}"].stack_size)')); brazos = mueve; viaje = 2 * (largo / 35 + 15) / 60
+        tope = min(CINTAS.get(cinta, 2700), brazos); uno = stock / (viaje + 2 * stock / max(1, brazos)); nt = 1 if uno >= min(total, tope) else 2; p = min(total, tope, uno * nt)
         self.paga(self._cuesta(ents) + Counter({"locomotive": 2 * nt, "cargo-wagon": VAGONES * nt, cinta: math.ceil(1.1 * (abs(o[0] - pa["puerta"][0]) + abs(o[1] - pa["puerta"][1])))}))
         nuevas = {id(e) for e in puertas + pr}; r = self.mod("cabe_todo", ents=[e for e in ents if "signal" not in e["name"] and id(e) not in nuevas and not (e["name"] == "straight-rail" and {(e["x"] + i, e["y"] + j) for i in (-1, 0) for j in (-1, 0)} & tapan)])
         if r["mal"]: raise NoSePuede("the game refuses some pieces of the track around " + ", ".join(f"({x:.0f},{y:.0f})" for x, y in r["mal"][:3]))
-        return self._pon_red(de, item, pa, pb, ents_r, ents_l + puertas + pa["ents"] + pb["ents"] + postes, cables, muro, muro_r, hub, O, ra, rb, nt, p, largo, cinta, fuel, viasK, [(e["x"], e["y"]) for e in V if e["name"] == "straight-rail" and (e["x"], e["y"]) in centros], E)
+        return self._pon_red(des, item, pa, pb, ents_r, ents_l + puertas + pa["ents"] + pb["ents"] + postes, cables, muro, muro_r, hub, O, ra, rb, nt, p, largo, cinta, fuel, viasK, [(e["x"], e["y"]) for e in V if e["name"] == "straight-rail" and (e["x"], e["y"]) in centros], E)
     def _cadenas(self, cortes, ents, pon=True):
         """Donde dos vías se atraviesan, el semáforo que hay antes pasa a ser de cadena: nadie se queda parado encima. pon=False: lo deshace."""
         if not cortes: return {}
@@ -263,16 +263,17 @@ class Redes:
         """Lo que tiene que haber en esa red entera: raíles, semáforos y trenes."""
         T = [f for n, f in self.F.items() if (f["clase"] == "junction" or f.get("red")) and raiz and self._raiz(n) == raiz] + list(mas); return {**{k: sum(f.get(k, 0) for f in T) for k in ("railes", "semaforos", "trenes")}, "cortes": [c for f in [*self.F.values(), *mas] for c in f.get("cortes", ())]}
 
-    def _pon_red(self, de, item, pa, pb, ents_r, ents_l, cables, muro, muro_r, hub, O, ra, rb, nt, p, largo, cinta, fuel, viasK, cortes, E):
+    def _pon_red(self, des, item, pa, pb, ents_r, ents_l, cables, muro, muro_r, hub, O, ra, rb, nt, p, largo, cinta, fuel, viasK, cortes, E):
         from .mundo import NoSePuede
-        f = self.F[de]; todas = ents_r + ents_l; cuenta = lambda L: {"railes": sum(e["name"] in RAILES for e in L), "semaforos": sum("signal" in e["name"] for e in L)}
+        todas = ents_r + ents_l; cuenta = lambda L: {"railes": sum(e["name"] in RAILES for e in L), "semaforos": sum("signal" in e["name"] for e in L)}
         abre = muro + muro_r
         if abre: self.mod("desmonta", piezas=[w[:3] for w in abre])
         try: gasto = Counter(self.construye(todas))
         except NoSePuede: self._muro(abre); raise
         def quita(por): self.mod("quita_tren", parada=pa["parada"], solo=True); self._cadenas(cortes, todas, False); self.mod("desmonta", piezas=self._lista(todas)); self._muro(abre); raise NoSePuede(por + ". Everything new was removed and is back in stock")
         try:
-            self._cablea(cables); l, _ = self.lleva(item, [(pa["puerta"], E)], (tuple(f["sale"]["c"]), E), cinta); gasto.update(self.construye(l)); todas = todas + l; ents_l = ents_l + l
+            self._cablea(cables)
+            for l in self._minas(des, item, pa): gasto.update(self.construye(l)); todas = todas + l; ents_l = ents_l + l
             g, cobra = self.paga({"locomotive": 2 * nt, "cargo-wagon": VAGONES * nt}); gasto.update(g); cobra(); gasto.update(self._cadenas(cortes, todas))
         except NoSePuede as e: quita(str(e))
         base = max([int(k[1:]) for k in self.F] + [int(self.C.d.get("ultima", 0))]) + 1; nh = f"F{base}" if hub else None; n = f"F{base + bool(hub)}"; coches = lambda q: [["cargo-wagon" if 0 < i <= VAGONES else "locomotive", *t] for i, t in enumerate(q["tren"])]
@@ -286,8 +287,9 @@ class Redes:
             self.nueva(clase="junction", item="railway", centro=list(hub), usa=usa, padre=en[0] if en else None, pasos=[list(q) for q in en[2][3]] if en else [], conectado=["power"], caja=[hub[0] - 17, hub[1] - 17, hub[0] + 17, hub[1] + 17], piezas=self._lista(ents_r), muro=[list(w) for w in muro_r], cortes=[list(c) for c in cortes if c in suyos], trenes=0, **cuenta(ents_r))
             if en: self.F[en[0]]["usa"][str(en[1])] = nh
             t = f"PLACED: {nh} is a railway junction with four arms {self.donde(nh)}{', joined to ' + en[0] if en else ''}; the next lines will join it by themselves. "
-        k = self.nueva(clase="train", red=True, item=item, por_min=round(p), sale={"c": list(pb["puerta"]), "tipo": cinta}, caja=self._caja_de(pb["ents"]), piezas=self._lista(ents_l), parada=pa["parada"], origen=de, muro=[list(w) for w in muro], cortes=[list(c) for c in cortes if c not in suyos], brazos=[[nom(ra[0][0]), ra[0][1]], [nom(rb[0][0]), rb[0][1]]], trenes=nt, **cuenta(ents_l))
+        k = self.nueva(clase="train", red=True, item=item, por_min=round(p), sale={"c": list(pb["puerta"]), "tipo": cinta}, caja=self._caja_de(pb["ents"]), piezas=self._lista(ents_l), parada=pa["parada"], origen=" and ".join(des), muro=[list(w) for w in muro], cortes=[list(c) for c in cortes if c not in suyos], brazos=[[nom(ra[0][0]), ra[0][1]], [nom(rb[0][0]), rb[0][1]]], trenes=nt, **cuenta(ents_l))
         for h, d in self.F[k]["brazos"]: self.F[h]["usa"][str(d)] = k
-        f["destino"] = k; self.guarda()
-        return (t + f"PLACED: {k} is a train line for {item} on the shared railway network: it loads the output of {de} and unloads {self.donde(k)}, about {largo} tiles away, with {nt} train{'s' if nt > 1 else ''}. It can carry about {p:.0f}/min. " + self._cuenta_cruces(ents_l + ents_r) + (f"It crosses other tracks of the network at {len(cortes) // 4} places, on the level and with signals. " if cortes else "")
-                + f"Trains of different lines share the tracks and cannot collide: one track for each direction, signals, and only one train at a time in a junction; the program checked the whole network in the game. {k} needs power for its arms (its poles also reach {de}, so power {k} first and then {de}). Then use connect to take {item} from {k}: its belt ends at ({pb['puerta'][0]},{pb['puerta'][1]}). Its locomotives and the two chests that refill them hold {r['fuel']} {fuel}; the status warns when it runs low, and feed with \"to\":\"{k}\" fills the chests."), dict(gasto)
+        for d in des: self.F[d]["destino"] = k
+        self.guarda()
+        return (t + f"PLACED: {k} is a train line for {item} on the shared railway network: it loads the output of {self.F[k]['origen']}{" (a wagon for each)" if len(des) > 1 else ""} and unloads {self.donde(k)}, about {largo} tiles away, with {nt} train{'s' if nt > 1 else ''}. It can carry about {p:.0f}/min. " + self._cuenta_cruces(ents_l + ents_r) + (f"It crosses other tracks of the network at {len(cortes) // 4} places, on the level and with signals. " if cortes else "")
+                + f"Trains of different lines share the tracks and cannot collide: one track for each direction, signals, and only one train at a time in a junction; the program checked the whole network in the game. {k} needs power for its arms (its poles also reach the load station, so power {k} first and then {self.F[k]['origen']}). Then use connect to take {item} from {k}: its belt ends at ({pb['puerta'][0]},{pb['puerta'][1]}). Its locomotives and the two chests that refill them hold {r['fuel']} {fuel}; the status warns when it runs low, and feed with \"to\":\"{k}\" fills the chests." + self._aviso_carril), dict(gasto)

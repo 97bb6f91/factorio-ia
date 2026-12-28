@@ -49,7 +49,7 @@ class Partida:
         return {n: d_(self.W.J(DENTRO % (*f["caja"], ",".join(f"{{{x},{y}}}" for x, y in ajenas(n, f["caja"]))))) for n, f in self.W.F.items()}
     def fallos(self, dentro=None):
         """Construcciones nuestras que no funcionan, y por qué."""
-        dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos()
+        dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); solas = Counter(q[4] for q in self.W.sin_poste())
         for n, f in self.W.F.items():
             D = dentro[n]; fal = [i for i in self.W.entradas(f) if i not in f["conectado"]]
             if n in rotas: r[n] = f"enemies destroyed {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in rotas[n]).most_common())} of it: repair puts them back"; continue
@@ -66,6 +66,7 @@ class Partida:
                 if (m := self.W.revisa_tren(n)[1]): r[n] = m
             elif f["clase"] in ("mine", "power", "labs") and D and not any(m["w"] or m["llena"] for m in D.values()):
                 r[n] = "none of its machines works: " + ", ".join({k for m in D.values() for k in d_(m["otros"])})
+            if n not in r and "power" in f["conectado"] and (k := max(solas[n], sum(d_(m["otros"]).get("no_power", 0) for m in D.values()))): r[n] = f"{k} of its machines and arms have no electricity: " + (f"use power on {n} again, it puts the missing poles" if solas[n] else "the poles are there, but the network gives none")
             if f["clase"] == "labs" and D and any("missing_science_packs" in d_(m["otros"]) for m in D.values()):
                 r[n] = f"{sum(d_(m['otros']).get('missing_science_packs', 0) for m in D.values())} of its labs lack a science" + "".join(f". {i}{q}" for i in f["conectado"] if i.endswith("science-pack") and not (q := self.W._llegan(i, n)).startswith(", and all"))
         return r
@@ -216,7 +217,7 @@ class Partida:
         if k == "repair": return self._g(W.repara())
         if k == "dismantle": return W.desmonta(self.fab(a["factory"]))
         if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"])))
-        if k == "train": return self._g(W.tren(self.fab(a["from"]), None if a["near"].strip().lower() in ("base", "center", "centre", "") else self.fab(a["near"])))
+        if k == "train": return self._g(W.tren([self.fab(q) for q in str(a["from"]).upper().replace("AND", ",").replace(",", " ").split()] or [self.fab("")], None if a["near"].strip().lower() in ("base", "center", "centre", "") else self.fab(a["near"])))
         if k == "power_plant": return self._g(W.central(a["mw"]))
         if k == "labs": return self._g(W.laboratorios(a["count"], self.corre))
         if k == "connect":

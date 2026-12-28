@@ -33,3 +33,6 @@ def pasa(J, mira):
     h("repair", "REPAIRED: " + m); J.corre(1); mira("nueva: reparada, vuelve a funcionar", m not in J.fallos() and not J.W.caidos(), (J.fallos(), J.W.caidos())); r = J.ejecuta({"action": "repair"}); mira("nueva: sin nada roto no repara", r.startswith("NOT DONE"), r)
     h("defend", "where enemies attacked it", factory=m, turrets=2); t = F("defence"); c = J.W.F[t]["caja"]
     J.W.L(S_ + 'for i=1,4 do s.create_entity{name="small-biter",position={%d+i,%d},force="enemy"} end rcon.print(1)' % (c[0], c[1] - 14)); J.corre(1); q = J.W.torretas(t); mira("nueva: las torretas matan a los que vienen", q["muertos"] >= 4 and q["n"] == 2, q); h("dismantle", "DISMANTLED", factory=t)
+    # postes que faltan sin que conste ningún ataque: el estado lo dice y power los repone
+    J.W.L(S_ + 'for _,e in pairs(s.find_entities_filtered{force=f,type="electric-pole",area={{%d,%d},{%d,%d}}}) do e.destroy() end rcon.print(1)' % tuple(J.W.F[m]["caja"])); J.corre(.2)
+    mira("nueva: el estado dice que falta luz", "no electricity" in J.fallos().get(m, "") or "no_power" in J.fallos().get(m, ""), J.fallos()); h("power", "CONNECTED", factory=m); J.corre(1); mira("nueva: power repone los postes", not J.W.sin_poste(m) and m not in J.fallos(), (J.W.sin_poste(m), J.fallos()))

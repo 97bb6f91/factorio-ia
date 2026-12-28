@@ -496,6 +496,10 @@ class Mundo(Trenes):
         P = self.J('''local s=game.surfaces.nauvis local g={} for _,e in pairs(s.find_entities_filtered{force="player",type={"generator","solar-panel","burner-generator","reactor","fusion-generator"}}) do local r=e.electric_network_id if r then g[r]=(g[r] or 0)+1 end end
          local o={} for _,e in pairs(s.find_entities_filtered{force="player",type="electric-pole",area={{%d,%d},{%d,%d}}}) do o[#o+1]={e.position.x,e.position.y,e.electric_network_id,e.prototype.get_max_wire_distance(),e.prototype.get_supply_area_distance(),g[e.electric_network_id] or 0} end rcon.print(helpers.table_to_json(o))''' % tuple(caja))
         return P if isinstance(P, list) else []
+    def sin_poste(self, n=None):
+        """Máquinas a las que no llega la zona de ningún poste: [x, y, medio ancho, medio alto, construcción]. Sin n, de todas las que ya tienen luz."""
+        r = self.J('local s=game.surfaces.nauvis local o={} for _,q in pairs(helpers.json_to_table([=[%s]=])) do local e=s.find_entity(q[1],{q[2],q[3]}) if e and e.prototype.electric_energy_source_prototype and not e.is_connected_to_electric_network() then local b=e.bounding_box o[#o+1]={e.position.x,e.position.y,(b.right_bottom.x-b.left_top.x)/2,(b.right_bottom.y-b.left_top.y)/2,q[4]} end end rcon.print(helpers.table_to_json(o))' % json.dumps([[*p[:3], k] for k, f in self.F.items() if (k == n if n else "power" in f["conectado"]) for p in f["piezas"] if not any(z in p[0] for z in ("belt", "splitter", "pipe", "rail", "pole", "chest", "wall", "gate"))]))
+        return r if isinstance(r, list) else []
     def poste(self):
         """El mejor poste que se puede poner: (nombre, cable, zona)."""
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}
@@ -509,17 +513,24 @@ class Mundo(Trenes):
         """Engancha una construcción a la red eléctrica de la base."""
         f = self.F[n]
         if f["clase"] in ("defence", "junction"): raise NoSePuede(f"{n} needs no power")
-        x0, y0, x1, y1 = f["caja"]; den = lambda p: x0 <= p[0] <= x1 and y0 <= p[1] <= y1; nom, cable, _ = self.poste()
+        x0, y0, x1, y1 = f["caja"]; den = lambda p: x0 <= p[0] <= x1 and y0 <= p[1] <= y1; nom, cable, zona = self.poste()
         for m in (60, 130, 260):
             P = self.postes((x0 - m, y0 - m, x1 + m, y1 + m)); fuera = Counter({p[2]: p[5] for p in P if not den(p) and p[5]})
             if fuera: break
-        mias = {p[2] for p in P if den(p)}
+        mias = {p[2] for p in P if den(p)}; solas = [q for q in self.sin_poste(n) if not any(abs(p[0] - q[0]) < p[4] + q[2] - .1 and abs(p[1] - q[1]) < p[4] + q[3] - .1 for p in P)]
         if not fuera:
             if f["clase"] == "power": f["conectado"].append("power"); self.guarda(); return f"{n} is the first power plant, so its poles are now the base electric network.", {}
             raise NoSePuede("no electric network with generators within 260 tiles; build a power_plant first")
         red = fuera.most_common(1)[0][0]; mias -= {red}
-        if "power" in f["conectado"] and not mias: raise NoSePuede(f"{n} is already on the base network")
+        if "power" in f["conectado"] and not mias and not solas: raise NoSePuede(f"{n} is already on the base network")
         unidos = [p for p in P if p[2] == red]; M = self.mapa((x0 - m, y0 - m, x1 + m, y1 + m)); ents = []; cables = []
+        # una máquina sin poste al lado (se perdió, o lo rompieron) no tiene luz aunque el resto la tenga: se le pone uno
+        while solas:
+            toca = lambda c, q: abs(c[0] - q[0]) < zona + q[2] - .1 and abs(c[1] - q[1]) < zona + q[3] - .1
+            x, y, *_ = solas[0]; C = [(math.floor(x) + i + .5, math.floor(y) + j + .5) for i in range(-9, 10) for j in range(-9, 10)]; C = [c for c in C if toca(c, solas[0]) and (math.floor(c[0]), math.floor(c[1])) not in M.lleno]
+            if not C: raise NoSePuede(f"no room for a pole next to the machine at ({x:.0f},{y:.0f})")
+            c = max(C, key=lambda c: (sum(toca(c, q) for q in solas), -min(math.dist(c, p[:2]) for p in unidos))); r = f"nuevo{len(ents)}"; P.append([*c, r, cable, zona, 0]); mias.add(r)
+            ents.append({"name": nom, "x": c[0], "y": c[1], "dir": 0}); M.lleno.add((math.floor(c[0]), math.floor(c[1]))); solas = [q for q in solas if not toca(c, q)]
         while mias:
             a, b = min(((a, b) for a in unidos for b in P if b[2] in mias), key=lambda q: math.dist(q[0][:2], q[1][:2])); act = a; pasos = 0
             while math.dist(act[:2], b[:2]) > min(act[3], b[3]) - .1:

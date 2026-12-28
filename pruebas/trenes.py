@@ -19,6 +19,13 @@ def planos(mira):
     from factorio_ia import redes as R
     c_ = (101, 51); P = R.cruce(c_); K = R.hueco_cruce(c_); mira("trenes: el cruce cabe en su hueco", all((int(e["x"]), int(e["y"])) in K for e in P)); mira("trenes: el cruce es igual por los cuatro lados", len(P) % 4 == 0 and {(e["name"], *R._mas(c_, T.gira(e["x"] - 101, e["y"] - 51, 4))) for e in P} == {(e["name"], e["x"], e["y"]) for e in P})
     for d in T.PASOS: S = [e for e in R.brazo(c_, d) if "signal" in e["name"]]; mira(f"trenes: brazo {d} del cruce", sorted((e["name"], e["dir"]) for e in S) == sorted([("rail-chain-signal", d), ("rail-signal", (d + 8) % 16)]), S)
+    # el brazo de la estación según lo investigado: el más barato que llena la cinta
+    class Y(T.Trenes):
+        def L(self, s): return self.pila
+    y = Y.__new__(Y)
+    for pila, hay_, cinta, sale in (("1 1", (), "transport-belt", ("inserter", 612)), ("1 1", ("fast-inserter",), "transport-belt", ("fast-inserter", 1788)), ("2 3", ("fast-inserter",), "transport-belt", ("inserter", 1224)),
+                                    ("1 2", ("fast-inserter", "bulk-inserter"), "express-transport-belt", ("bulk-inserter", 3576)), ("2 3", ("fast-inserter", "bulk-inserter"), "express-transport-belt", ("fast-inserter", 3576)), ("3 11", ("fast-inserter",), "fast-transport-belt", ("fast-inserter", 5364))):
+        y.pila = pila; q = y._brazo(lambda i, n: i in hay_, cinta); mira(f"trenes: brazo con pila {pila} y {cinta}", q == sale, q)
 def _continua(C, a, b):
     s = a
     for t in C:
@@ -96,6 +103,30 @@ def red(J, mira):
     rot = W._raiz(k); h("dismantle", "NOT DONE", factory=rot); h("dismantle", "DISMANTLED", factory=k); mira("red: al quitar una línea las demás siguen", not any(W.revisa_tren(n)[1] for _, n in L if n != k), [W.revisa_tren(n) for _, n in L if n != k])
     J.corre(3); h("train", "PLACED", **{"from": L[1][0], "near": "base"}); k = list(W.F)[-1]; mira("red: la línea nueva reutiliza el brazo libre", W.F[k].get("red") and not W.revisa_tren(k)[1], W.revisa_tren(k))
 
+def dos(J, mira):
+    """Dos minas en una línea: cada una llena un vagón, y la cinta de descarga lleva lo de las dos."""
+    W = J.W; S = "local s,f=game.surfaces.nauvis,game.forces.player "
+    def h(a, bien, **k): r = J.ejecuta({"action": a, **k}); mira(f"dos: {a} {k}", r.startswith(bien), r); return r
+    W.L(S + '''s.request_to_generate_chunks({150,0},14) s.force_generate_chunk_requests() f.chart(s,{{-290,-440},{590,440}}) for _,e in pairs(s.find_entities_filtered{area={{-290,-440},{590,440}}}) do if e.force.name~="player" then e.destroy() end end
+     local t={} for _,q in pairs(s.find_tiles_filtered{area={{-290,-440},{590,440}},collision_mask="water_tile"}) do t[#t+1]={name="landfill",position=q.position} end s.set_tiles(t) f.research_all_technologies()
+     for _,q in pairs{{380,-30,"iron-ore"},{380,30,"iron-ore"},{380,110,"coal"}} do for x=-20,20 do for y=-6,6 do s.create_entity{name=q[3],position={q[1]+x,q[2]+y},amount=20000} end end end
+     local c=0 for n,q in pairs{rail=4000,wood=50,pipe=50,locomotive=8,["cargo-wagon"]=8,["train-stop"]=4,coal=2000,["fast-inserter"]=100,["steel-chest"]=60,["medium-electric-pole"]=250,["big-electric-pole"]=200,["small-electric-pole"]=60,["transport-belt"]=600,["underground-belt"]=60,["fast-transport-belt"]=100,["fast-splitter"]=4,["rail-signal"]=200,["rail-chain-signal"]=60,["electric-mining-drill"]=80} do while q>0 do local e=s.create_entity{name="steel-chest",position={-60.5+c%20,-20.5-math.floor(c/20)},force=f} c=c+1 q=q-e.insert{name=n,count=q} end end rcon.print(c)''')
+    J.C.refresca()
+    for i in ("iron-ore", "iron-ore", "coal"): h("mine", "PLACED", item=i, per_min=600)
+    a, b, c = list(W.F); r = J.ejecuta({"action": "train", "from": f"{a},{c}", "near": "base"}); mira("dos: no mezcla materiales", r.startswith("NOT DONE") and "single material" in r, r)
+    r = h("train", "PLACED", **{"from": f"{a},{b}", "near": "base"}); k = list(W.F)[-1]; f = W.F[k]
+    if f["clase"] != "train": return
+    mira("dos: entra en la red", f.get("red"), r[-900:])
+    mira("dos: suma las dos minas y elige una cinta que llegue", f["por_min"] > 1100 and f["sale"]["tipo"] == "fast-transport-belt" and W.F[a]["destino"] == W.F[b]["destino"] == k, (f["por_min"], f["sale"], r[-700:]))
+    W.L(S + 'for _,p in pairs(s.find_entities_filtered{type="electric-pole"}) do local q=s.find_non_colliding_position("electric-energy-interface",p.position,3,.5) if q then local e=s.create_entity{name="electric-energy-interface",position=q,force=f} e.electric_buffer_size=1e9 e.power_production=1e7 e.energy=1e9 end end rcon.print(1)')
+    for n in (a, b, k): W.F[n]["conectado"].append("power")
+    # se mide lo que sale de verdad: un cargador y un cofre al final de la cinta de descarga
+    x, y = f["sale"]["c"]; W.guarda(); W.L(S + 'local e=s.create_entity{name="express-loader",position={%s,%s},direction=4,type="input",force=f} local q=s.create_entity{name="infinity-chest",position={%s,%s},force=f} q.remove_unfiltered_items=true rcon.print(e and 1 or 0)' % (x + 2, y + .5, x + 3.5, y + .5))
+    cuenta = lambda: int(W.L(S + 'rcon.print(f.get_item_production_statistics(s).get_input_count("iron-ore"))'))
+    J.corre(12); m = [cuenta(), W.mod("revisa_tren", parada=f["parada"], red=W._previsto(W._raiz(k)) if f.get("red") else None)]; J.corre(6); sale = (cuenta() - m[0]) / 6
+    v = W.J(S + 'local o={} for _,t in pairs(game.train_manager.get_trains{}) do for i,w in pairs(t.cargo_wagons) do o[#o+1]=w.get_item_count("iron-ore") end end rcon.print(helpers.table_to_json(o))')
+    mira("dos: sale lo prometido, sin que las minas se paren", sale > .9 * f["por_min"], (sale, f["por_min"], v, W.revisa_tren(k))); mira("dos: sin problemas", not W.revisa_tren(k)[1], W.revisa_tren(k))
+
 if __name__ == "__main__":
     import sys
     from factorio_ia import juego
@@ -103,6 +134,6 @@ if __name__ == "__main__":
     F = []; n = [0]; t0 = time.time()
     def mira(q, b, det=""): n[0] += 1; b or (F.append(q), print("   MAL ", q, str(det)[:700], flush=True))
     planos(mira)
-    for q in (linea, red):      # python -m pruebas.trenes linea|red  para una sola
+    for q in (linea, red, dos):      # python -m pruebas.trenes linea|red  para una sola
         if "--rapido" not in sys.argv and (q.__name__ in sys.argv or len(sys.argv) == 1): juego.prepara(None, True, "4242"); juego.enciende(); q(Partida(), mira); juego.para()
     print(f"{n[0] - len(F)} de {n[0]} bien en {time.time() - t0:.0f} s"); sys.exit(bool(F))
