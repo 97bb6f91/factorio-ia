@@ -614,8 +614,9 @@ class Mundo(Trenes):
         g = self.construye(ents, de=n)
         # Cada tramo se une a mano: el juego no siempre tira el cable solo cuando un poste ya tiene otros cerca.
         mal = self._cablea(cables)
-        k = {p[2] for p in self.postes((x0, y0, x1, y1)) if den(p)}
-        if mal != "0" or len(k) != 1: raise NoSePuede(f"the {len(ents)} new poles are placed and belong to {n}, but {mal} wires could not be joined and its poles are in {len(k)} separate networks: use power on {n} again")
+        hechos = {(e["x"], e["y"]) for e in ents}; k = {p[2] for p in self.postes((x0 - 10, y0 - 10, x1 + 10, y1 + 10)) if den(p) or (p[0], p[1]) in hechos}      # los nuevos pueden quedar fuera de su cuadro
+        cubre = lambda e: any(abs(p[0] - e[1]) < p[4] + 1 and abs(p[1] - e[2]) < p[4] + 1 for p in unidos)      # sin postes suyos, vale que la cubra uno de la red
+        if mal != "0" or len(k) != 1 and (k or ents or not any(cubre(e) for e in f["piezas"])): raise NoSePuede(f"the {len(ents)} new poles are placed and belong to {n}, but {mal} wires could not be joined and its poles are in {len(k)} separate networks: use power on {n} again")
         if "power" not in f["conectado"]: f["conectado"].append("power")
         self.guarda(); lejos = ""
         if f["clase"] == "train":      # su otra estación está lejos: que la corriente llegue también allí
@@ -739,7 +740,7 @@ class Mundo(Trenes):
             while pila: x, y = pila.pop(); c = {(x + i, y + j) for i in range(-8, 9) for j in range(-8, 9)} & faltan; faltan -= c; pila += c; veta += c
             vetas.append(veta)
         t = "; ".join(f"around ({sum(x for x, _ in v) // len(v)},{sum(y for _, y in v) // len(v)}) {sum(N[q] for q in v) / 1000:.0f}k left, {100 * sum(N[q] for q in v if q in ya) // sum(N[q] for q in v)}% of it already within reach of drills that stand there" for v in sorted(vetas, key=len, reverse=True)[:4])
-        return f" Known {item} patches: {t}." + (f" No other {item} patch is known: more would have to come from land that has not been explored yet." if len(vetas) == 1 else "")
+        return f" Known {item} patches: {t}." + (f" No other {item} patch is known: more would have to come from land that has not been explored yet, and a radar uncovers it." if len(vetas) == 1 else "")
 
     def mina(self, item, por_min):
         """Taladros eléctricos a los dos lados de una cinta, sobre la veta más cercana con sitio."""
@@ -949,6 +950,43 @@ class Mundo(Trenes):
         caja = [min(x for x, _ in S) - 1, min(y for _, y in S) - 1, max(x for x, _ in S) + 1, max(y for _, y in S) + 1]; r = self.mod("mete", objeto="firearm-magazine", cantidad=10 * k, tipos=["ammo-turret"], en=[list(q) for q in S], pagado=True)
         t = self.nueva(clase="defence", item="firearm-magazine", por_min=k, conectado=["power"], destino=n, caja=caja, piezas=self._lista(E))
         return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("where enemies attacked it or its belts in the last 20 minutes" if A else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + f", with {r['n'] // k} magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
+    def radar(self, hacia):
+        """Un radar con luz en el borde de la base que mira hacia ese lado."""
+        T = self.mod("materiales"); T = T if isinstance(T, dict) else {}
+        if not self.C.d["recetas"].get("radar", {}).get("ok") and not T.get("radar"): raise NoSePuede("radar is not unlocked yet:" + self._bloqueado("radar"))
+        if hacia not in ("north", "south", "east", "west", "base"): raise NoSePuede("toward is north, south, east, west or base")
+        cx, cy = self.centro(); P = self.postes((cx - 400, cy - 400, cx + 400, cy + 400)); luz = Counter({p[2]: p[5] for p in P if p[5]})
+        if not luz: raise NoSePuede("a radar needs electricity and there is no network with generators; build a power_plant first")
+        red = luz.most_common(1)[0][0]; dx, dy = {"north": (0, -1), "south": (0, 1), "east": (1, 0), "west": (-1, 0), "base": (0, 0)}[hacia]
+        N = self.J('local todo=remote.call("companero_ia","explorado") local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{type={"unit-spawner","turret"},force="enemy"}) do if todo or game.forces.player.is_chunk_charted(game.surfaces.nauvis,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o[#o+1]={e.position.x,e.position.y} end end rcon.print(helpers.table_to_json(o))'); N = N if isinstance(N, list) else []
+        vistos = []
+        for p in sorted((p for p in P if p[2] == red), key=lambda p: (-(p[0] * dx + p[1] * dy), math.dist(p[:2], (cx, cy)))):
+            if any(math.dist(p[:2], q) < 12 for q in vistos) or any(math.dist(p[:2], q) < 60 for q in N): continue
+            vistos.append(p[:2]); x0, y0 = math.floor(p[0]), math.floor(p[1]); M = self.mapa((x0 - 14, y0 - 14, x0 + 14, y0 + 14)); C = [(x, y) for x in range(x0 - 10, x0 + 11) for y in range(y0 - 10, y0 + 11) if not any((x + i, y + j) in M.lleno or (x + i, y + j) in M.mineral for i in range(-2, 3) for j in range(-2, 3))]
+            if C: break
+            if len(vistos) == 30: raise NoSePuede("no free spot for a radar near the poles of that side of the base")
+        else: raise NoSePuede("no free spot for a radar near the poles of that side of the base" + (" that is far enough from the enemy nests" if N else ""))
+        x, y = min(C, key=lambda c: math.dist(c, p[:2])); E_ = [{"name": "radar", "x": x + .5, "y": y + .5, "dir": 0}]; g = Counter(self.construye(E_)); n = self.nueva(clase="radar", item="radar", por_min=0, conectado=[], caja=self._caja_de(E_), piezas=self._lista(E_)); self.instante()
+        try: g.update(self.luz(n)[1]); t = " It has power."
+        except NoSePuede as e: t = f" But it has no power yet: {e}. Use power on {n}."
+        return f"PLACED: {n} is a radar {self.donde(n)}.{t} It uncovers one piece of land of 32x32 tiles about every half minute; wait and look at the status.", dict(g)
+    def explora(self, n):
+        """Cómo va un radar: lo que ha descubierto y lo que le queda a su alcance."""
+        x, y = self.F[n]["piezas"][0][1:3]
+        r = self.J('local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local e=s.find_entity("radar",{%s,%s}) local a,b=math.floor(%s/32),math.floor(%s/32) local v=0 for i=-14,14 do for j=-14,14 do local c={a+i,b+j} if f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) then v=v+1 end end end rcon.print(helpers.table_to_json{v=v,w=e and e.status==defines.entity_status.working or false,p=e and e.energy>0 or false})' % (x, y, x, y))
+        return f" It {'is exploring' if r['w'] or r['p'] else 'is NOT exploring, for lack of electricity'}: {r['v']} of the 841 pieces of land (32x32 tiles) within its reach are known."
+    def vetas_libres(self):
+        """Vetas conocidas sin taladros, cerca de la base: textos, de más a menos mineral."""
+        cx, cy = self.centro()
+        d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local o={} local m={} for _,e in pairs(s.find_entities_filtered{type="mining-drill",force=f}) do m[math.floor(e.position.x/32).." "..math.floor(e.position.y/32)]=true end
+         for _,e in pairs(s.find_entities_filtered{type="resource",position={%d,%d},radius=450}) do local x,y=math.floor(e.position.x/32),math.floor(e.position.y/32) local k=e.name.." "..x.." "..y local q=o[k] if q==nil then q=(todo or f.is_chunk_charted(s,{x,y})) and {n=e.name,x=x,y=y,a=0,c=0,sx=0,sy=0,t=m[x.." "..y] or false} or false o[k]=q end if q then q.a=q.a+e.amount q.c=q.c+1 q.sx=q.sx+e.position.x q.sy=q.sy+e.position.y end end
+         local z={} for _,q in pairs(o) do if q then z[#z+1]=q end end rcon.print(helpers.table_to_json(z))''' % (cx, cy)); T = {(q["n"], q["x"], q["y"]): q for q in d} if isinstance(d, list) else {}; r = []
+        while T:
+            k = next(iter(T)); pila = [k]; v = [T.pop(k)]
+            while pila: i, x, y = pila.pop(); c = [z for a in (-1, 0, 1) for b in (-1, 0, 1) if (z := (i, x + a, y + b)) in T]; v += [T.pop(z) for z in c]; pila += c
+            if any(q["t"] for q in v): continue
+            c = sum(q["c"] for q in v); a = sum(q["a"] for q in v); x, y = round(sum(q["sx"] for q in v) / c), round(sum(q["sy"] for q in v) / c); r.append((a, f"{v[0]['n']} {a / 1000:.0f}k around ({x},{y})" if k[0] not in self.C.d["fluidos"] else f"{k[0]}, {c} wells around ({x},{y})", math.dist((x, y), (cx, cy))))
+        return [f"{t}, {d:.0f} tiles away" for _, t, d in sorted(r, key=lambda q: q[2])[:10]]
     def torretas(self, n): c = self.F[n]["caja"]; return self.mod("torretas", area=[c[:2], c[2:]])
     agotados = {}
     def caidos(self):

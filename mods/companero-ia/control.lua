@@ -271,6 +271,7 @@ remote.add_interface("companero_ia", {
     return { tick = game.tick, trabajo = t, frascos = q }
   end),
   explorado = function() return storage.explorado or false end,
+  escaneos = function() return storage.escaneos or 0 end,
   -- El registro de fábricas viaja dentro de la propia partida guardada.
   registro = function(j) if j then storage.registro = j end return storage.registro or "{}" end,
   -- Segunda opinión sobre las cuentas, si está instalado el mod de la calculadora.
@@ -278,3 +279,9 @@ remote.add_interface("companero_ia", {
     return calculadora and calculadora(s, f, d) or { error = "no calculator" }
   end),
 })
+
+-- Sin jugadores dentro, los radares trabajan pero el juego no destapa el mapa: en un mapa nuevo cuenta como visto lo generado, así que se genera lo que escanean.
+script.on_event(defines.events.on_sector_scanned, function(e)
+  storage.escaneos = (storage.escaneos or 0) + 1
+  if storage.explorado and #game.connected_players == 0 and e.radar.valid and e.radar.surface.name == "nauvis" then e.radar.surface.request_to_generate_chunks({ e.chunk_position.x * 32 + 16, e.chunk_position.y * 32 + 16 }, 0) end
+end)

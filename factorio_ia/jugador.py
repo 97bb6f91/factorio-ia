@@ -155,14 +155,15 @@ class Partida:
         l.append(("Your constructions (they have power and every input connected, and nothing in them is stopped, unless their line says so):" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); mal = self.fallos(D); breves = {}
         for n, f in self.W.F.items():
             c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; sitio = self.W.donde(n)
-            t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {f['por_min'] * min(1, sum(m['n'] for m in D[n].values()) / max(1, sum('mining-drill' in p[0] for p in f['piezas']))):.0f}/min", "power": f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets that protect {f.get('destino')}"}[f["clase"]]
+            t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {f['por_min'] * min(1, sum(m['n'] for m in D[n].values()) / max(1, sum('mining-drill' in p[0] for p in f['piezas']))):.0f}/min", "radar": "radar", "power": f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets that protect {f.get('destino')}"}[f["clase"]]
             l.append(f"- {n}: {t}, {sitio}." + (" Power: NOT connected." if 'power' not in c else " Power: joined to the network, but no electricity arrives." if any(d_(m['otros']).get('no_power') for m in D[n].values()) and not any(m['w'] for m in D[n].values()) else "") + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if fal else f" Takes {', '.join(ent)}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
-                     + ("" if f["clase"] in ("power", "labs") else " Output: goes to the labs." if "labs" in c else f" Output: goes to {f['destino']}{', and branches of its belt also feed ' + ', '.join(f['ramas']) if f.get('ramas') else ''}." if f.get("destino") else " Output: not connected."))
+                     + ("" if f["clase"] in ("power", "labs", "radar") else " Output: goes to the labs." if "labs" in c else f" Output: goes to {f['destino']}{', and branches of its belt also feed ' + ', '.join(f['ramas']) if f.get('ramas') else ''}." if f.get("destino") else " Output: not connected."))
             quieta = n in mal or any(d_(v["otros"]) for v in D[n].values())
             nueva = f["clase"] == "factory" and not f.get("destino") and "labs" not in f["conectado"]      # sin salida conectada: que se vea si ya produce
             if D[n] and (quieta or nueva): l.append("  Inside: " + "; ".join(f"{k} {v['w']}/{v['n']} working" + (f", {v['llena']} idle, enough made" if v["llena"] else "") + (", " + ", ".join(f"{b} {a}" for a, b in d_(v["otros"]).items()) if d_(v["otros"]) else "") + (" (missing: " + ", ".join(d_(v["falta"])) + ")" if d_(v["falta"]) else "") + (f", {v['hecho']} made so far" if v["hecho"] else "") for k, v in D[n].items() if d_(v["otros"]) or n in mal or nueva) + ".")
             if f["clase"] == "junction": l[-1] = f"- {n}: {t}, {sitio}."; continue
             if f["clase"] == "defence": q = self.W.torretas(n); l[-1] = f"- {n}: {t}, {sitio}. {q['n']} standing, {q['balas']} magazines, {q['muertos']} enemies killed."
+            if f["clase"] == "radar": l[-1] += self.W.explora(n)
             if f["clase"] == "train": l.append(f"  Now: {self.W.revisa_tren(n)[0]}.")
             suelta = f["clase"] in ("factory", "mine", "train") and not f.get("destino") and "labs" not in c
             hechos = sum(v["hecho"] for k, v in D[n].items() if k == (self.C.receta(f["item"]) or f["item"])); va = "  It works, but nothing uses its output yet: connect it to something, or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
@@ -171,6 +172,7 @@ class Partida:
             else:
                 l[-1] += va[1:]
                 if not suelta: breves[len(l) - 1] = f"{n} {f['item'] if f['clase'] in ('factory', 'mine', 'train') else f['clase']}{' ' + f['clase'] if f['clase'] in ('mine', 'train') else ''}" + (f" {f['por_min']:g}/min" if f["sale"] else "") + (" to " + ", ".join([f["destino"], *f.get("ramas", ())]) if f.get("destino") and f["clase"] != "defence" else " to the labs" if "labs" in c else "")
+        if any(f["clase"] == "radar" for f in self.W.F.values()) and (v := self.W.vetas_libres()): l.append("Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(v) + ". mine uses the nearest one with room.")
         if sum(map(len, l)) > TOPE_ESTADO and breves:      # una base grande: lo que va bien, en una lista; algunos programas no dejan leer a la IA un texto más largo
             l = [q for i, q in enumerate(l) if i not in breves] + ["These others work, with everything connected and nothing stopped: " + "; ".join(breves.values()) + "."]
         return "\n".join(l)
@@ -226,7 +228,7 @@ class Partida:
         t += self._cobra_tiempo()
         if a.get("action") not in ("status", "wait") and (n := set(C := self.W.caidos()) - self._rotas): t += f" WARNING: enemies have destroyed pieces of {', '.join(sorted(q or 'the rest of the base' for q in n))}; the status says which."; self._rotas = set(C)
         # el juego está en pausa: unos instantes para que las máquinas se enteren de lo nuevo (la luz, por ejemplo) antes de mirarlas
-        if a.get("action") in ("build", "connect", "power", "labs", "mine", "train", "power_plant", "repair", "defend", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
+        if a.get("action") in ("build", "connect", "power", "labs", "mine", "train", "power_plant", "radar", "repair", "defend", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
         return t
     def _hace(self, a):
@@ -243,6 +245,7 @@ class Partida:
         if k == "dismantle" and str(a["factory"]).strip().lower() == "plan":
             if not self.H.lista: raise NoSePuede("there is no plan in progress")
             x = self.H.lista[-1]["sale"]; self.H.lista, self.H.hechas, self.H.disenos = [], set(), {}; return f"PLAN DROPPED: the plan for {x} is forgotten; nothing of it was on the map. build now makes the last requirements on its own."
+        if k == "radar": return self._g(W.radar(a["toward"]))
         if k == "defend": return self._g(W.defiende(self.fab(a["factory"]), int(a["turrets"])))
         if k == "repair": return self._g(W.repara())
         if k == "dismantle": return W.desmonta(self.fab(a["factory"]))

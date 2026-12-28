@@ -1,5 +1,5 @@
 """Los fallos que encontró la auditoría externa del 28 de diciembre de 2026, uno a uno, para que no vuelvan."""
-import json, time
+import json, re, time
 from collections import Counter
 
 def sin_juego(mira):
@@ -157,6 +157,12 @@ def con_juego(J, mira):
         r = J.ejecuta({"action": "mine", "item": "iron-ore", "per_min": 240})
         if "PLACED" not in r: break
     mira("mina: el rechazo dice lo que queda y de quién es", "no free row" in r and "k left" in r and "within reach of drills" in r and "No other iron-ore patch is known" in r, r)
+    # el radar: se pone con luz en el lado pedido, descubre terreno y el estado dice las vetas libres
+    W.L(S + 'f.technologies["radar"].researched=true local c=s.find_entities_filtered{name="steel-chest"}[1] c.insert{name="radar",count=1} rcon.print(1)'); J.C.refresca(); W.L(S + 's.create_entity{name="electric-energy-interface",position={%s,%s},force=f} s.create_entity{name="medium-electric-pole",position={%s,%s},force=f} s.create_entity{name="solar-panel",position={%s,%s},force=f} rcon.print(1)' % (x + 40, y - 64, x + 43, y - 64, x + 46, y - 64)); J.corre(.05)
+    r = J.ejecuta({"action": "radar", "toward": "north"}); n = next((k for k, f in W.F.items() if f["clase"] == "radar"), None); mira("radar: se coloca con luz", r.startswith("PLACED") and "It has power" in r and n, r)
+    if n:
+        a = re.search(r"(\d+) of the 841", W.explora(n)); J.corre(3); e = W.explora(n); b = re.search(r"(\d+) of the 841", e); mira("radar: descubre terreno", "is exploring" in e and int(b[1]) > int(a[1]), (a[0], e)); r = J.estado(); mira("radar: el estado dice las vetas libres", f"- {n}: radar" in r and "Free ore patches known" in r, r[-900:]); mira("radar: no figura como averiado", n not in J.fallos(), J.fallos().get(n))
+        p = W.F[n]["piezas"][0]; W.L(S + 'for _,e in pairs(s.find_entities_filtered{type="electric-pole",position={%s,%s},radius=12}) do e.destroy() end rcon.print(1)' % (p[1], p[2])); J.corre(.3); mira("radar: sin luz se avisa", "no electricity" in J.fallos().get(n, "") or "NOT exploring" in W.explora(n), (J.fallos().get(n), W.explora(n))); r = J.ejecuta({"action": "dismantle", "factory": n}); mira("radar: se desmonta", r.startswith("DISMANTLED") and n not in W.F, r)
     # con la bolsa llena no se gasta nada
     W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="steel-chest"}) do e.insert{name="iron-plate",count=50} end rcon.print(1)'); llena = 0
     for i in ("stone", "coal", "iron-ore", "copper-ore"): llena += W.mod("cobra", q={}, sale={i: 5000})["nuevas"] is None
