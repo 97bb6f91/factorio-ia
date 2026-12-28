@@ -132,10 +132,11 @@ class Partida:
         l.append(("Your constructions:" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); mal = self.fallos(D)
         for n, f in self.W.F.items():
             c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; sitio = self.W.donde(n)
-            t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {f['por_min']:g}/min", "power": f"power plant of {f['por_min']:g} MW", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs"}[f["clase"]]
+            t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {f['por_min']:g}/min", "power": f"power plant of {f['por_min']:g} MW", "junction": f"railway roundabout, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs"}[f["clase"]]
             l.append(f"- {n}: {t}, {sitio}. Power: {'connected' if 'power' in c else 'NOT connected'}." + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
                      + ("" if f["clase"] in ("power", "labs") else " Output: goes to the labs." if "labs" in c else f" Output: goes to {f['destino']}." if f.get("destino") else " Output: not connected."))
             if D[n]: l.append("  Inside: " + "; ".join(f"{k} {v['w']}/{v['n']} working" + (f", {v['llena']} idle, enough made" if v["llena"] else "") + (", " + ", ".join(f"{b} {a}" for a, b in d_(v["otros"]).items()) if d_(v["otros"]) else "") + (" (missing: " + ", ".join(d_(v["falta"])) + ")" if d_(v["falta"]) else "") + (f", {v['hecho']} made so far" if v["hecho"] else "") for k, v in D[n].items()) + ".")
+            if f["clase"] == "junction": l[-1] = f"- {n}: {t}, {sitio}."; continue
             if f["clase"] == "train": l.append(f"  Now: {self.W.revisa_tren(n)[0]}.")
             suelta = f["clase"] in ("factory", "mine", "train") and not f.get("destino") and "labs" not in c
             l.append(f"  PROBLEM: {mal[n]}." if n in mal else "  It works, but nothing uses its output yet: connect it to something, or dismantle it." if suelta else "  Works.")
@@ -255,6 +256,7 @@ class Partida:
             self.sin_traer = faltan - set(self.C.d["crudos"]) - set(self.C.d["fluidos"])
             if hay: t += f"\nReady to bring with connect, from belts or pipes that exist now: {', '.join(sorted(hay))}. What you put in \"available\" will not be built inside the factory. Check in the status that enough of it is made."
             if restos: t += f"\nThe belts that carry {', '.join(restos)} are not being filled: they hold leftovers or empty a chest, so a factory fed from them stops soon. Better let the factory make it inside."
+            for i in sorted(i for i in trae if trae[i] == "splitter"): t += f"\nNot ready to bring: {W.sin_divisor(i)}."
             for i in faltan: t = t.replace(f"{i} (already available)", f"{i} (you said it is available, but connect CANNOT bring it: see the last line)")
             H = self.H; i = self.C.id(a["item"]); P = [f["sale"] for f in H.lista]
             if (x := [p for p in P if p in hay and p != i and p in self.C.d["fluidos"]]) and i == P[-1]: t += f"\nThe plan above makes {', '.join(x)}, which connect can already bring from the base. If the base makes enough of it, add it to \"available\" and ask again: the plan gets shorter."

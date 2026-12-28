@@ -234,6 +234,7 @@ class Mundo(Trenes):
 
     def lleva(self, item, metas, origen=None, tipo="transport-belt", extra=(), quita=(), pide=0):
         """Lleva 'item' a cada meta (casilla, dirección de llegada). origen: (casilla, dirección) de una cinta que ya acaba ahí; si no, se busca una cinta de la base."""
+        if not origen and not self.hay_divisor(): raise NoSePuede(self.sin_divisor(item))
         nom = f"{item}"; prox = metas[0][0]; ult = "no belt carries it alone with room beside it for a splitter"
         cands = [None] if origen else self.tomas(item, prox)
         usados = []; rapidas = list(SALTO); hay = self.C.cintas()
@@ -546,7 +547,9 @@ class Mundo(Trenes):
         return {i for i, n in t.items() if n >= 6} if isinstance(t, dict) else set()
     def traible(self, item):
         """¿Encontraría 'connect' de dónde sacarlo? Que una cinta lo lleve no basta: hace falta sitio para el divisor. "flows": le sigue entrando; "leftovers": solo hay restos o un cofre; "": no."""
-        if item in self.C.d["fluidos"] or any(f["item"] == item and f["sale"] for f in self.F.values()): return "flows"
+        if item in self.C.d["fluidos"] or any(f["item"] == item and f["sale"] and not f.get("destino") and "labs" not in f["conectado"] for f in self.F.values()): return "flows"
+        if not self.hay_divisor(): return "splitter" if any(f["item"] == item and f["sale"] for f in self.F.values()) or self.tomas(item, self.centro()) else ""
+        if any(f["item"] == item and f["sale"] for f in self.F.values()): return "flows"
         M = {}; restos = []
         for t in self.tomas(item, self.centro()):
             z = t[0] // 32 * 32, t[1] // 32 * 32
@@ -559,6 +562,11 @@ class Mundo(Trenes):
                 restos.append(t)
                 if len(restos) == 8: break
         return "leftovers" if restos else ""
+    def hay_divisor(self):
+        """Sacar algo de una cinta que ya va a otro sitio pide un divisor: al principio de la partida no lo hay."""
+        T = self.mod("materiales"); return any(self.C.d["recetas"].get(s, {}).get("ok") or (T if isinstance(T, dict) else {}).get(s) for s in ("splitter", "fast-splitter", "express-splitter"))
+    def sin_divisor(self, item):
+        return f"every belt with {item} already goes somewhere, and to branch it you need a splitter, not unlocked yet:{self._bloqueado('splitter')}. Until then, " + (f"place another mine of {item} and connect it" if item in self.C.d["crudos"] else f"build another factory of {item} and connect it") + ", or put it in by hand with feed"
     def fuentes(self, items):
         """Dónde está lo más cercano de cada cosa: la salida libre de una fábrica nuestra o una cinta de la base."""
         c = self.centro(); r = []
@@ -756,8 +764,11 @@ class Mundo(Trenes):
 
     def desmonta(self, n):
         """Quita una construcción nuestra con todas sus cintas y postes, y recupera los materiales."""
-        self.C.d["ultima"] = max(int(self.C.d.get("ultima", 0)), *(int(k[1:]) for k in self.F)); f = self.F.pop(n)
-        if f["clase"] == "train": self.mod("quita_tren", parada=f["parada"])
+        self.C.d["ultima"] = max(int(self.C.d.get("ultima", 0)), *(int(k[1:]) for k in self.F)); f = self.F[n]
+        if f["clase"] == "junction" and (u := sorted(set(f["usa"].values()), key=lambda k: int(k[1:]))) and u != [f.get("padre")]: raise NoSePuede(f"{', '.join(k for k in u if k != f.get('padre'))} still use this roundabout; dismantle them first")
+        self.F.pop(n)
+        if f["clase"] == "train": self.mod("quita_tren", parada=f["parada"], solo=bool(f.get("red")))
+        for q in self._rotondas().values(): q["usa"] = {d: k for d, k in q["usa"].items() if k != n}
         r = self.mod("desmonta", piezas=f["piezas"]); muro = ""
         if f.get("muro"):
             try: self._muro(f["muro"]); muro = " The wall it crossed is closed again."

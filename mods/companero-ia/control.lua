@@ -17,7 +17,10 @@ local function bolsa()
   return storage.bolsa
 end
 
-local function cofres(s, f) return s.find_entities_filtered{ force = f, type = { "container", "logistic-container" } } end
+local function cofres(s, f)
+  local l = {}; for _, e in pairs(s.find_entities_filtered{ force = f, type = { "container", "logistic-container" } }) do if not tren.es_carbon(e) then l[#l + 1] = e end end
+  return l
+end
 local function lugares(s, f)
   local l = { bolsa() }
   for _, e in pairs(cofres(s, f)) do l[#l + 1] = e.get_inventory(defines.inventory.chest) end
@@ -60,14 +63,14 @@ local function piezas(s, f, d)
   for _, e in ipairs(d.ents) do
     if not prototypes.entity[e.name] then return { ok = false, mal = { "unknown entity " .. e.name } } end
     if e.recipe and not (f.recipes[e.recipe] and f.recipes[e.recipe].enabled) then return { ok = false, mal = { "recipe not researched: " .. e.recipe } } end
-    if e.name ~= "train-stop" and e.name ~= "gate" and not e.cambia and not q[FL(e.x) .. "," .. FL(e.y)] and not s.can_place_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, build_check_type = defines.build_check_type.manual_ghost, forced = true } then
+    if e.name ~= "train-stop" and e.name ~= "gate" and not e.name:find("signal$") and not e.cambia and not q[FL(e.x) .. "," .. FL(e.y)] and not s.can_place_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, build_check_type = defines.build_check_type.manual_ghost, forced = true } then
       mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y end
   end
   if #mal > 0 then return { ok = false, mal = mal } end
   local hechas, antes = {}, {}
   local function recuerda(e) antes[#antes + 1] = { name = e.name, position = e.position, direction = e.direction, force = f, type = e.type == "underground-belt" and e.belt_to_ground_type or nil } end
   for _, c in pairs(d.quita or {}) do for _, e in pairs(s.find_entities_filtered{ position = { c[1], c[2] }, radius = 0.4, force = f }) do if e.type ~= "character" then recuerda(e); e.destroy{ raise_destroy = true } end end end
-  table.sort(d.ents, function(a, b) local function o(e) return e.cambia and 2 or (e.name == "train-stop" or e.name == "gate") and 1 or 0 end return o(a) < o(b) end)
+  table.sort(d.ents, function(a, b) local function o(e) return e.cambia and 2 or (e.name == "train-stop" or e.name == "gate" or e.name:find("signal$")) and 1 or 0 end return o(a) < o(b) end)
   for _, e in ipairs(d.ents) do
     local p = prototypes.entity[e.name]; local w, h = p.tile_width / 2 - .01, p.tile_height / 2 - .01
     if (e.dir or 0) % 8 == 4 then w, h = h, w end
@@ -143,7 +146,7 @@ end
 -- Meter objetos a mano en laboratorios, calderas u hornos.
 local function mete(s, f, d)
   local l, n = {}, 0
-  if d.parada then l = tren.locomotoras(s, d.parada) else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
+  if d.parada then l = tren.carbon(s, d.parada); if #l == 0 then l = tren.locomotoras(s, d.parada) end else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
   local hay = math.min(d.cantidad, materiales(s, f)[d.objeto] or 0); local cada = #l > 0 and math.ceil(hay / #l) or 0
   for _, e in pairs(l) do local k = math.min(cada, hay - n); if k > 0 then n = n + e.insert{ name = d.objeto, count = k } end end
   if n > 0 then cobra(s, f, { [d.objeto] = n }) end
@@ -157,7 +160,7 @@ end end
 
 remote.add_interface("companero_ia", {
   zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), fabrica = con(fabrica), mete = con(mete),
-  tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
+  tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
   materiales = con(function(s, f) return materiales(s, f) end),
   cobra = con(function(s, f, d) cobra(s, f, d.q); return { nuevas = apunta(s, f, d.cuenta or {}) } end),
   -- En un mapa recién creado, sin jugadores, se explora el principio como haría uno al llegar.
