@@ -558,7 +558,7 @@ class Mundo(Planoteca, Trenes):
 
     def espera(self, n):
         """Lo que aún le falta a una fábrica para poder funcionar."""
-        f = self.F[n]; fal = [i for i in self.entradas(f) if i not in f["conectado"]] + ([] if "power" in f["conectado"] or f["clase"] == "power" else ["power"])
+        f = self.F[n]; fal = [i for i in self.entradas(f) if i not in f["conectado"]] + ([] if "power" in f["conectado"] else ["power"])
         if not fal and f["clase"] == "labs": return f" {n} is ready: its labs work while there is research in the queue and they hold every science it uses."
         if not fal and f["clase"] == "mine" and not f.get("destino"): return f" {n} has power and digs; its belt goes nowhere yet: use connect to take its {f['item']} where it is needed."
         if not fal and f["clase"] in ("factory", "train") and f["sale"] and not f.get("destino") and "labs" not in f["conectado"]: return f" {n} has all its inputs and power, but its output goes nowhere yet: use connect to take its {f['item']} where it is needed."
