@@ -511,9 +511,17 @@ class Mundo(Planoteca, Trenes):
         """El centro de una construcción, dicho siempre igual."""
         c = self.F[n]["caja"]; return f"around ({(c[0] + c[2]) // 2},{(c[1] + c[3]) // 2})"
     def gasta(self, item, a):
-        """Lo que consumen por minuto, a pleno ritmo, las máquinas de una construcción nuestra."""
+        """Lo que consume por minuto una construcción nuestra con su producto final a pleno ritmo: las máquinas intermedias solo trabajan lo que ese producto les pide."""
         x0, y0, x1, y1 = self.F[a]["caja"]
-        return float(self.L('''local r=0 for _,m in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",type={"assembling-machine","furnace"},area={{%d,%d},{%d,%d}}}) do local q=m.get_recipe() if q then for _,i in pairs(q.ingredients) do if i.name=="%s" then r=r+60*m.crafting_speed/q.energy*i.amount end end end end rcon.print(r)''' % (x0, y0, x1 + 1, y1 + 1, item)) or 0)
+        t = self.J('''local o={} for _,m in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",type={"assembling-machine","furnace"},area={{%d,%d},{%d,%d}}}) do local q=m.get_recipe() if q then local z=o[q.name] or {n=0,e={},p={}} z.n=z.n+60*m.crafting_speed/q.energy for _,i in pairs(q.ingredients) do z.e[i.name]=i.amount end for _,i in pairs(q.products) do z.p[i.name]=(i.amount or ((i.amount_min or 0)+(i.amount_max or 0))/2)*(i.probability or 1) end o[q.name]=z end end rcon.print(helpers.table_to_json(o))''' % (x0, y0, x1 + 1, y1 + 1))
+        R = [(z["n"], dict(z["e"] or {}), dict(z["p"] or {})) for z in t.values()] if isinstance(t, dict) else []; todo = sum(n * e.get(item, 0) for n, e, _ in R)
+        def pide(n, e, pila):
+            r = n * e.get(item, 0)
+            for i, c in e.items():
+                if i != item and i not in pila and (q := next((q for q in R if q[2].get(i)), None)): r += pide(n * c / q[2][i], q[1], pila + (i,))
+            return r
+        final = self.F[a]["item"]; F = [q for q in R if q[2].get(final)]
+        return min(todo, sum(pide(n, e, (final,)) for n, e, _ in F)) if F else todo
     def _flujo(self, p, item, a, pide=0):
         r, cofre = self.caudal(p, item)
         if r: return f" What feeds that belt can make up to {r:.0f}/min, shared with whatever already uses it." + (f" {a} at full speed uses up to {pide:.0f}/min, so this belt is not enough for that, and no better one was found: to give it more, {self.otra(item)} and connect it to {a} too." if r < pide else "")

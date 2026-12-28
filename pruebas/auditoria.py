@@ -217,6 +217,11 @@ def con_juego(J, mira):
     r = J.ejecuta({"action": "connect", "item": A, "to": "labs"}); D = W._duenos([lx + 4, ly + 5], A); mira("laboratorios: el ramal sale de la que va sobrada y llega a los que no tienen", r.startswith("CONNECTED: F990") and D == ["F990", "F991"], (r, D))
     for k in ("F990", "F991"): W.F.pop(k)
     W.L(S + 'for _,e in pairs(s.find_entities_filtered{force=f,area={{%d-24,%d-10},{%d+16,%d+10}}}) do e.destroy() end rcon.print(1)' % (lx, ly, lx, ly))
+    # una fábrica con piezas intermedias gasta lo que pide el producto final, no lo que gastarían todas sus máquinas a tope
+    W.L(S + 'local X,Y=%d,%d for i,r in pairs{"automation-science-pack","iron-gear-wheel"} do s.create_entity{name="assembling-machine-1",position={X-20+4*i+.5,Y+.5},force=f,recipe=r} end rcon.print(1)' % (lx, ly))
+    W.F["F995"] = {**base, "clase": "factory", "item": "automation-science-pack", "caja": caj(-20, -4, 0, 4)}; r = [round(W.gasta(i, "F995"), 1) for i in ("iron-plate", "copper-plate")]; W.F.pop("F995")
+    mira("gasto: lo marca el producto final, no las máquinas intermedias", r == [12, 6], r)      # la máquina de engranajes sola gastaría 120
+    W.L(S + 'for _,e in pairs(s.find_entities_filtered{force=f,area={{%d-24,%d-10},{%d+16,%d+10}}}) do e.destroy() end rcon.print(1)' % (lx, ly, lx, ly))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
