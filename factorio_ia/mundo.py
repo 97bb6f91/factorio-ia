@@ -544,7 +544,8 @@ class Mundo(Trenes):
         mal = self._cablea(cables)
         k = {p[2] for p in self.postes((x0, y0, x1, y1)) if den(p)}
         if mal != "0" or len(k) != 1: raise RuntimeError(f"la luz no quedó bien: {mal} cables sin unir, {len(k)} redes")
-        f["conectado"].append("power"); self.guarda()
+        if "power" not in f["conectado"]: f["conectado"].append("power")
+        self.guarda()
         return f"CONNECTED: {n} is on the base electric network with {len(ents)} new poles." + self.espera(n), g
 
     # --- sitio libre
@@ -832,6 +833,9 @@ class Mundo(Trenes):
             except NoSePuede as e: mal.append(f"{q}: {e}")
         if not bien: raise NoSePuede("; ".join(mal))
         return "REPAIRED: " + "; ".join(bien) + "." + (" Still missing: " + "; ".join(mal) + "." if mal else ""), gasto
+    def alimenta(self, n, item):
+        """Las construcciones nuestras que le llevan ese material."""
+        return [k for k, q in self.F.items() if q["item"] == item and (q.get("destino") == n or n in q.get("ramas", ()))]
     def desmonta(self, n):
         """Quita una construcción nuestra con todas sus cintas y postes, y recupera los materiales."""
         self.C.d["ultima"] = max(int(self.C.d.get("ultima", 0)), *(int(k[1:]) for k in self.F)); f = self.F[n]
@@ -846,5 +850,6 @@ class Mundo(Trenes):
         for q in self.F.values():
             if q.get("destino") == n: q.pop("destino")
             if n in q.get("ramas", ()): q["ramas"].remove(n)
-            if f["item"] in q["conectado"] and f.get("destino") and self.F.get(f["destino"]) is q: q["conectado"].remove(f["item"])
+        for k in dict.fromkeys([f.get("destino"), *f.get("ramas", ())]):      # quien vivía de ella se queda sin ese material, si no se lo da también otra
+            if k in self.F and f["item"] in self.F[k]["conectado"] and not self.alimenta(k, f["item"]): self.F[k]["conectado"].remove(f["item"])
         self.guarda(); return f"DISMANTLED: {n} and its belts are gone, {r['quitadas']} pieces are back in stock." + muro

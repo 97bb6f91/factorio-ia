@@ -52,8 +52,9 @@ class Partida:
         dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); solas = Counter(q[4] for q in self.W.sin_poste())
         for n, f in self.W.F.items():
             D = dentro[n]; fal = [i for i in self.W.entradas(f) if i not in f["conectado"]]
+            for i in [i for i in fal if self.W.alimenta(n, i)]: fal.remove(i); f["conectado"].append(i)      # lo apuntaron mal partidas de versiones anteriores
             # los postes de una vecina también valen: si sus máquinas trabajan y a ninguna le falta luz, ya está conectada
-            if "power" not in f["conectado"] and f["clase"] in ("factory", "mine", "labs") and any(m["w"] for m in D.values()) and not any(d_(m["otros"]).get("no_power") for m in D.values()) and not self.W.sin_poste(n): f["conectado"].append("power"); self.W.guarda()
+            if "power" not in f["conectado"] and f["clase"] in ("factory", "mine", "labs") and any(m["w"] or m["llena"] for m in D.values()) and not any(d_(m["otros"]).get("no_power") for m in D.values()) and not self.W.sin_poste(n): f["conectado"].append("power"); self.W.guarda()
             if n in rotas: r[n] = f"enemies destroyed {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in rotas[n]).most_common())} of it: repair puts them back"; continue
             if f["clase"] in ("factory", "mine", "power", "labs") and not D: r[n] = "it has no machines left" + (", and there is no ore left under them: dismantle it and place a mine elsewhere" if n in (getattr(self.W, "agotados", None) or {}) else ", and repair does not know them: dismantle it, which returns its belts and poles, and build it again if you need it"); continue
             if "power" not in f["conectado"]: r[n] = "it has no power"
@@ -68,6 +69,8 @@ class Partida:
                 if (m := self.W.revisa_tren(n)[1]): r[n] = m
             elif f["clase"] in ("mine", "power", "labs") and D and not any(m["w"] or m["llena"] for m in D.values()):
                 r[n] = "none of its machines works: " + ", ".join({k for m in D.values() for k in d_(m["otros"])})
+            if n not in r and f["clase"] in ("factory", "power") and (k := sum(d_(m["otros"]).get("no_fuel", 0) for m in D.values())) * 2 >= sum(m["n"] for m in D.values() if d_(m["otros"]).get("no_fuel")) > 0:
+                r[n] = f"{k} of its machines have no fuel: " + ("too little coal reaches it, so give it more coal (another coal mine, or feed it by hand meanwhile)" if "coal" in f["conectado"] else "connect coal to it or feed it by hand")
             if n not in r and "power" in f["conectado"] and (k := max(solas[n], sum(d_(m["otros"]).get("no_power", 0) for m in D.values()))): r[n] = f"{k} of its machines and arms have no electricity: " + (f"use power on {n} again, it puts the missing poles" if solas[n] else "the poles are there, but the network gives none")
             if f["clase"] == "labs" and D and any("missing_science_packs" in d_(m["otros"]) for m in D.values()):
                 r[n] = f"{sum(d_(m['otros']).get('missing_science_packs', 0) for m in D.values())} of its labs lack a science" + "".join(f". {i}{q}" for i in f["conectado"] if i.endswith("science-pack") and not (q := self.W._llegan(i, n)).startswith(", and all"))

@@ -58,7 +58,7 @@ def pasa(mira):
     from types import SimpleNamespace as N
     from factorio_ia.jugador import Partida
     def finge(ritmo):
-        J = Partida.__new__(Partida); J.reloj = 1000.0; J.obra = 1000; J.avisado = False; J.estado_ = {}; J.C = N(receta=lambda i: i); J.W = N(F={"F1": {"clase": "factory", "item": "x", "conectado": ["power"]}}, entradas=lambda f: [], caidos=lambda: {}, sin_poste=lambda n=None: [], L=lambda s: str(int(J.reloj)), J=lambda s: J.estado_)
+        J = Partida.__new__(Partida); J.reloj = 1000.0; J.obra = 1000; J.avisado = False; J.estado_ = {}; J.C = N(receta=lambda i: i); J.W = N(F={"F1": {"clase": "factory", "item": "x", "conectado": ["power"]}}, entradas=lambda f: [], caidos=lambda: {}, sin_poste=lambda n=None: [], alimenta=lambda n, i: [], L=lambda s: str(int(J.reloj)), J=lambda s: J.estado_)
         J.corre = lambda m: setattr(J, "reloj", J.reloj + m * 3600) or m; J.dentro = lambda: {"F1": {"x": {"w": 0 if ritmo != "bien" else 1, "llena": 0, "otros": {"parada": 1}, "falta": {"y": 1}, "hecho": 5 + (J.reloj / 3600 if ritmo == "lenta" else 0)}}}; return J
     J = finge("parada"); a = {"action": "answer", "text": "Todo va bien."}; r = J._hace(a); mira("informe: espera y rechaza lo que se para", "NOT SENT" in r and "F1" in r and J.reloj >= 1000 + 15 * 3600, r)
     r = J._hace(a); mira("informe: si insiste, el programa añade la verdad", r == "" and "no funcionan F1" in a["text"], a)
