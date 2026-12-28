@@ -485,14 +485,17 @@ class Mundo(Planoteca, Trenes):
         return f"CONNECTED: {item} pipe laid from the base network to {a}, {sum(ps)} pieces." + self.espera(a), g
 
     def _cintas_labs(self, item):
-        # Carriles vacíos de las cintas de las que cogen los brazos de los laboratorios, siguiendo la cinta hacia atrás.
+        # Carriles vacíos de las cintas de las que cogen los brazos de los laboratorios, siguiendo la cinta hacia atrás. Un laboratorio pasa los frascos al de al lado: cuentan todos los de la cadena.
         return self.J('''local s,f=game.surfaces.nauvis,game.forces.player local V={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local o={} local vistos={} local labs={} local acepta=false
          for _,l in pairs(s.find_entities_filtered{force=f,type="lab"}) do for _,i in pairs(l.prototype.lab_inputs) do if i=="%s" then acepta=true end end end
          for _,i in pairs(s.find_entities_filtered{force=f,type="inserter"}) do local l=i.drop_target local b=i.pickup_target if l and l.type=="lab" and b and b.type=="transport-belt" then local x=b local k=0
            local id=nil local cam={} while x and k<120 do cam[#cam+1]=x k=k+1 local q=x.belt_neighbours.inputs x=(#q==1 and q[1].type=="transport-belt") and q[1] or nil end
            local cab=cam[#cam].unit_number o[cab]=o[cab] or {labs={},cinta={}} o[cab].labs[l.unit_number]=true if #cam>#o[cab].cinta then o[cab].cinta=cam end end end
-         local z={} for _,g in pairs(o) do local nl=0 for _ in pairs(g.labs) do nl=nl+1 end local v={true,true} local ti=false for _,b in pairs(g.cinta) do if b.get_item_count("%s")>0 then ti=true end for l=1,2 do local q=b.get_transport_line(l) if #q>q.get_item_count("%s") then v[l]=false end end end
-          local c={} for _,b in pairs(g.cinta) do c[#c+1]={math.floor(b.position.x),math.floor(b.position.y),b.direction,b.belt_shape} end z[#z+1]={labs=nl,vacio=v,cinta=c,tiene=ti} end rcon.print(helpers.table_to_json{acepta=acepta,g=z})''' % (item, item, item))
+         local pasa,tot,sin={},0,{} for _,i in pairs(s.find_entities_filtered{force=f,type="inserter"}) do local a,b=i.pickup_target,i.drop_target if a and b and a.type=="lab" and b.type=="lab" then local t=pasa[a.unit_number] or {} pasa[a.unit_number]=t t[#t+1]=b.unit_number end end
+         for _,l in pairs(s.find_entities_filtered{force=f,type="lab"}) do tot=tot+1 if l.get_inventory(defines.inventory.lab_input).get_item_count("%s")==0 then sin[l.unit_number]=true end end local ns=0 for _ in pairs(sin) do ns=ns+1 end
+         local z={} for _,g in pairs(o) do local nl,gs=0,0 local cola={} for u in pairs(g.labs) do cola[#cola+1]=u end
+          local j=1 while cola[j] do for _,u in pairs(pasa[cola[j]] or {}) do if not g.labs[u] then g.labs[u]=true cola[#cola+1]=u end end j=j+1 end for u in pairs(g.labs) do nl=nl+1 if sin[u] then gs=gs+1 end end local v={true,true} local ti=false for _,b in pairs(g.cinta) do if b.get_item_count("%s")>0 then ti=true end for l=1,2 do local q=b.get_transport_line(l) if #q>q.get_item_count("%s") then v[l]=false end end end
+          local c={} for _,b in pairs(g.cinta) do c[#c+1]={math.floor(b.position.x),math.floor(b.position.y),b.direction,b.belt_shape} end z[#z+1]={labs=nl,sin=gs,vacio=v,cinta=c,tiene=ti} end rcon.print(helpers.table_to_json{acepta=acepta,g=z,tot=tot,sin=ns})''' % (item, item, item, item))
     def _ciencias_sin_sitio(self):
         """Ciencias que ya hace una fábrica nuestra, que aún no van a los laboratorios y que no caben en ninguna de las cintas que los alimentan."""
         r = []
@@ -515,8 +518,8 @@ class Mundo(Planoteca, Trenes):
             if not t["g"]: nada = f"{bloque} has no belt of its own: its labs take the packs from their neighbours"
         if otra:
             con = {tuple(c) for q in self.F.values() for r in q.get("carriles", []) if r["item"] == item for c in r["c"]}; t["g"] = [g for g in t["g"] or [] if not g.get("tiene") and not con & {tuple(c[:2]) for c in g["cinta"]}]
-            if not t["g"]: nada = f"every belt that feeds labs already has {item} or no room for it. To use more of it, build more labs"
-        for g in sorted(t["g"] or [], key=lambda g: -g["labs"]):
+            if not t["g"]: hacen = [k for k, q in self.F.items() if q["item"] == item and "labs" in q["conectado"]]; nada = f"every belt that feeds labs already carries {item}, but {t['sin']} of {t['tot']} labs have none now: too little of it arrives. More labs would not help. Make more: see in the status what {' and '.join(hacen)} lack{'s' if len(hacen) == 1 else ''}, or build another factory of {item} and connect it to labs (it goes first where more labs lack it)" if t.get("sin") else f"every belt that feeds labs already has {item} or no room for it. To use more of it, build more labs"
+        for g in sorted(t["g"] or [], key=lambda g: (-g.get("sin", 0), -g["labs"])):      # primero donde más laboratorios no la tienen
             for l in self._carriles(g, item):
                 M = self.mapa(self._caja(*[c[:2] for c in g["cinta"]], m=4)); rectas = {(c[0], c[1]): c[2] for c in g["cinta"]}
                 previstas = {tuple(r[0]) for q in self.F.values() for r in q.get("reserva", [])}; lado = lambda q: (q[0] + (PASO[q[2]][1] if l == 0 else -PASO[q[2]][1]), q[1] + (-PASO[q[2]][0] if l == 0 else PASO[q[2]][0]))
