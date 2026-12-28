@@ -10,7 +10,8 @@ l_ = lambda x: x if isinstance(x, list) else []
 POSTES = (("medium-electric-pole", 9, 3.5), ("small-electric-pole", 7.5, 2.5))      # nombre, largo del cable, zona que cubre
 class NoSePuede(Exception): pass
 
-LEE = '''local s=game.surfaces.nauvis local A={{%d,%d},{%d,%d}} local o={b={},t={},u={},q={},f={}}
+LEE = '''local fl0=math.floor local s=game.surfaces.nauvis local A={{%d,%d},{%d,%d}} local o={b={},t={},u={},q={},f={},m={}}
+for _,e in pairs(s.find_entities_filtered{type="resource",area=A}) do o.m[#o.m+1]={fl0(e.position.x),fl0(e.position.y)} end
 local libre={resource=1,character=1,unit=1,corpse=1,["item-entity"]=1,fish=1,tree=1,["simple-entity"]=1,["character-corpse"]=1,["highlight-box"]=1,["flying-text"]=1,["item-request-proxy"]=1,smoke=1,["smoke-with-trigger"]=1,fire=1,sticker=1,projectile=1,stream=1,explosion=1,["particle-source"]=1,["spider-leg"]=1,["logistic-robot"]=1,["construction-robot"]=1,["rail-remnants"]=1,["optimized-decorative"]=1,["deconstructible-tile-proxy"]=1,["tile-ghost"]=1}
 local V={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local fl=math.floor
 for _,e in pairs(s.find_entities(A)) do if not libre[e.type] then local b=e.bounding_box
@@ -35,26 +36,26 @@ class Mapa(Plano):
         for a, b, c, e in l("b"): self.lleno.update((x, y) for x in range(a, c + 1) for y in range(b, e + 1))
         self.fijo = set(self.lleno); self.delante = {tuple(c) for c in l("q")}; self.lleno |= self.delante
         for x, y, f in l("t"): self.tubos[x, y] = f
-        self.puertos = {tuple(c) for c in l("f")}
+        self.puertos = {tuple(c) for c in l("f")}; self.mineral = {tuple(c) for c in l("m")}
         for k, a, b, c, e in l("u"):
             (a, b), (c, e) = sorted(((a, b), (c, e))); q = {((4 if b == e else 0), (x, y)) for x in range(a, c + 1) for y in range(b, e + 1)}
             (self.tubo_bajo if k else self.tramos).update(q)
     def larga(self, desde, dire, meta, dir_meta, tipo, nom):
         """Como 'cinta', para distancias grandes: primero sin vigilar los cruces consigo misma, y si los hay, con cuidado."""
         salto = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo]; h = lambda c: 1.15 * (abs(c[0] - meta[0]) + abs(c[1] - meta[1])); cola, coste, de, k, fin = [(h(desde), 0, 0, desde, dire)], {(desde, dire): 0}, {}, 0, None
-        libre = lambda c: c == meta or c not in self.lleno and self.dentro(c)
+        libre = lambda c: c == meta or c not in self.lleno and self.dentro(c); caro = getattr(self, "mineral", ()); tapa = lambda c: 3 if c in caro else 0      # una cinta encima del mineral quita sitio a los taladros: mejor rodearlo o ir por debajo
         while cola:
             _, g, _, c, d = heapq.heappop(cola)
             if c == meta and d == dir_meta: fin = (c, d); break
             if g > coste[c, d] or c == meta: continue
             dx, dy = PASO[d]; n = (c[0] + dx, c[1] + dy)
             if not libre(n): continue
-            ops = [(n, d2, 1 + (d2 != d) * .8, None) for d2 in PASO if d2 != (d + 8) % 16 and (n != meta or d2 == dir_meta)]
+            ops = [(n, d2, 1 + (d2 != d) * .8 + tapa(n), None) for d2 in PASO if d2 != (d + 8) % 16 and (n != meta or d2 == dir_meta)]
             if n != meta:
                 for j in range(2, salto + 1):
                     s = (n[0] + dx * j, n[1] + dy * j)
                     if any((d % 8, (n[0] + dx * i, n[1] + dy * i)) in self.tramos for i in range(j + 1)): break
-                    if s != meta and libre(s): ops.append((s, d, 6 + j * .6, (n, s)))
+                    if s != meta and libre(s): ops.append((s, d, 6 + j * .6 + tapa(n) + tapa(s), (n, s)))
             for c2, d2, q, bajo in ops:
                 if g + q < coste.get((c2, d2), 1e9): coste[c2, d2] = g + q; de[c2, d2] = (c, d, bajo); k += 1; heapq.heappush(cola, (g + q + h(c2), g + q, k, c2, d2))
         if not fin: raise NoSeUne(nom)
@@ -697,6 +698,49 @@ class Mundo(Trenes):
             return n
         return suma
 
+    def _huecos(self, item, V, ritmo, quiero, fila):
+        """Taladros sueltos que descargan en una cinta de una mina nuestra que ya lleva ese mineral: aprovechan lo que queda de una veta ocupada. Solo si así caben más que en una fila nueva (fila)."""
+        L = {}      # casilla -> mina dueña
+        for n, f in self.F.items():
+            if f["clase"] != "mine" or f["item"] != item: continue
+            for p in f["piezas"]:
+                if p[0] in SALTO: L[math.floor(p[1]), math.floor(p[2])] = n
+            for x, y, _ in (self.F.get(f.get("destino") or "", {}).get("lineas") or {}).get(item, ()): L.setdefault((x, y), n)
+        ven = {(x, y): a for x, y, a in V}; L = {c: n for c, n in L.items() if any((c[0] + i, c[1] + j) in ven for i in range(-5, 6) for j in range(-5, 6))}
+        if fila >= quiero or not L: return None
+        X, Y = [c[0] for c in L], [c[1] for c in L]; M = self.mapa((min(X) - 6, min(Y) - 6, max(X) + 6, max(Y) + 6)); otra = M.mineral - set(ven); T = "electric-mining-drill"; C = []
+        for (x, y), n in L.items():
+            for dx, dy, dr in ((0, -2, S), (0, 2, N), (-2, 0, E), (2, 0, O)):
+                cx, cy = x + dx, y + dy; zona = {(cx + i, cy + j) for i in range(-2, 3) for j in range(-2, 3)}
+                if any((cx + i, cy + j) in M.lleno for i in (-1, 0, 1) for j in (-1, 0, 1)) or zona & otra: continue
+                if (q := len(zona & ven.keys())) >= 9: C.append((q, cx, cy, dr, n))
+        puestos, usado, lleva = [], set(), Counter()
+        while C and len(puestos) < quiero:      # el que alcanza más mineral que aún no tiene nadie
+            q, cx, cy, dr, n = max(C); z = {(cx + i, cy + j) for i in (-1, 0, 1) for j in (-1, 0, 1)}
+            if self.F[n]["por_min"] + (lleva[n] + 1) * ritmo <= 900: puestos.append((cx, cy, dr, n)); usado |= z; lleva[n] += 1
+            C = [c for c in C if c[1:] != (cx, cy, dr, n) and not {(c[1] + i, c[2] + j) for i in (-1, 0, 1) for j in (-1, 0, 1)} & usado]
+        if len(puestos) <= fila: return None
+        ents = [{"name": T, "x": x + .5, "y": y + .5, "dir": dr} for x, y, dr, _ in puestos]; g = Counter(self.construye(ents)); t = []
+        for n, k in lleva.items():
+            f = self.F[n]; suyos = [e for e, p in zip(ents, puestos) if p[3] == n]; f["piezas"] += self._lista(suyos); f["por_min"] += round(k * ritmo); a, b = f["caja"], self._caja_de(suyos); f["caja"] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+            t.append(f"{k} at {n}" + (f", whose belt goes to {f['destino']}" if f.get("destino") else ""))
+        self.guarda(); self.instante(); mal = ""
+        for n in lleva:
+            if "power" not in self.F[n]["conectado"] or not self.sin_poste(n): continue
+            try: g.update(self.luz(n)[1])
+            except NoSePuede as e: mal += f" WARNING: some of the new drills of {n} have no power: {e}."
+        return f"PLACED: no free row holds that many, so {len(puestos)} electric drills went into the gaps of the {item} patch, dropping onto belts that already carry it: {'; '.join(t)}. Up to {len(puestos) * ritmo:.0f}/min more on those belts." + (f" That is what fits of the {quiero * ritmo:.0f}/min needed." if len(puestos) < quiero else "") + mal + self._reparto(item, V)[:-1] + ".", dict(g)
+    def _reparto(self, item, V):
+        """Cuánto mineral conocido queda, cuánto tienen ya a su alcance los taladros puestos y si hay otra veta: lo que hace falta para decidir cuando no cabe otra mina."""
+        A = self.J('local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{type="mining-drill",force="player"}) do local a=e.mining_area o[#o+1]={a.left_top.x,a.left_top.y,a.right_bottom.x,a.right_bottom.y} end rcon.print(helpers.table_to_json(o))') or []
+        N = {(x, y): n for x, y, n in V}; ya = {q for a, b, c, d in A for x in range(math.floor(a), math.ceil(c)) for y in range(math.floor(b), math.ceil(d)) if (q := (x, y)) in N}; vetas = []; faltan = set(N)
+        while faltan:      # una veta: casillas a menos de 8 unas de otras
+            pila = [faltan.pop()]; veta = list(pila)
+            while pila: x, y = pila.pop(); c = {(x + i, y + j) for i in range(-8, 9) for j in range(-8, 9)} & faltan; faltan -= c; pila += c; veta += c
+            vetas.append(veta)
+        t = "; ".join(f"around ({sum(x for x, _ in v) // len(v)},{sum(y for _, y in v) // len(v)}) {sum(N[q] for q in v) / 1000:.0f}k left, {100 * sum(N[q] for q in v if q in ya) // sum(N[q] for q in v)}% of it already within reach of drills that stand there" for v in sorted(vetas, key=len, reverse=True)[:4])
+        return f" Known {item} patches: {t}." + (f" No other {item} patch is known: more would have to come from land that has not been explored yet." if len(vetas) == 1 else "")
+
     def mina(self, item, por_min):
         """Taladros eléctricos a los dos lados de una cinta, sobre la veta más cercana con sitio."""
         T = "electric-mining-drill"; R = self.C.d["recetas"].get(T, {})
@@ -711,34 +755,48 @@ class Mundo(Trenes):
         if not V: raise NoSePuede(f"no {item} seen in the explored map near the base")
         cinta = max((c for c in self.C.cintas()), key=lambda c: {"transport-belt": 1, "fast-transport-belt": 2, "express-transport-belt": 3}[c]) if por_min > 850 else "transport-belt"
         tope = {"transport-belt": 900, "fast-transport-belt": 1800, "express-transport-belt": 2700}[cinta]; quiero = max(1, math.ceil(min(por_min, tope) / d["r"])); G = {}
+        junta = cinta not in self.sin_salto() and quiero > 2      # con cintas subterráneas, los taladros van pegados y los postes en la misma línea, sobre los tramos enterrados
         for x, y, n in V: G.setdefault((x // 60, y // 60), set()).add((x, y))
         X = {tuple(c) for c in d["x"] or []}; todo = {(x, y) for x, y, _ in V}; mejor = None
         for g in sorted(G, key=lambda g: abs(g[0] * 60 + 30 - cx) + abs(g[1] * 60 + 30 - cy))[:8]:
-            c = (g[0] * 60 - 20, g[1] * 60 - 20, g[0] * 60 + 110, g[1] * 60 + 80); M = self.mapa(c); s = self._libre(M); lleno, veta, otra = s(M.lleno), s(todo), s(X)
-            for y in range(g[1] * 60 - 3, g[1] * 60 + 63):
-                for x0 in range(g[0] * 60 - 3, g[0] * 60 + 60):
+            c = (g[0] * 60 - 20, g[1] * 60 - 20, g[0] * 60 + 110, g[1] * 60 + 110); M = self.mapa(c); s = self._libre(M); normal = s(M.lleno), s(todo), s(X)
+            for de_pie in (False, True):      # filas de oeste a este y, si caben más taladros, de norte a sur: x e y se cambian
+              if mejor and mejor[0][0] >= quiero: break
+              lleno, veta, otra = [(lambda x, y, w=1, h=1, f=f: f(y, x, h, w)) for f in normal] if de_pie else normal; g0, g1, c0, c1 = (g[1], g[0], cy, cx) if de_pie else (g[0], g[1], cx, cy); cerca = [(b, a) for a, b in nidos] if de_pie else nidos
+              for y in range(g1 * 60 - 3, g1 * 60 + 63):
+                for x0 in range(g0 * 60 - 3, g0 * 60 + 60):
                     D = []; i = 0
                     while len(D) < quiero and i < 24:
-                        x = x0 + i * 7 // 2 if i % 2 == 0 else x0 + (i // 2) * 7 + 3; k = 0
+                        x = x0 + i * 3 if junta else x0 + i * 7 // 2 if i % 2 == 0 else x0 + (i // 2) * 7 + 3; k = 0
                         for yy, dr in ((y - 3, S), (y + 1, N)):
                             if len(D) < quiero and not lleno(x, yy, 3, 3) and veta(x - 1, yy - 1, 5, 5) >= 9 and not otra(x - 1, yy - 1, 5, 5): D.append((x, yy, dr)); k += 1
                         if not k: break
                         i += 1
                     while D:      # si la cinta o los postes chocan con algo, la fila se acorta hasta donde quepa
                         fin = max(q[0] for q in D) + 6
-                        if not lleno(x0, y, fin - x0 + 3, 1) and not any(lleno(x0 + j, y - 1, 1, 1) for j in range(-1, fin - x0, 7)): break
+                        if not lleno(x0 - 1, y, fin - x0 + 4, 1) and not (de_pie and lleno(fin, y, 1, 4)) if junta else not lleno(x0, y, fin - x0 + 3, 1) and not (de_pie and lleno(fin, y, 1, 4)) and not any(lleno(x0 + j, y - 1, 1, 1) for j in range(-1, fin - x0, 7)): break
                         D = [q for q in D if q[0] < fin - 6]
                     if not D: continue
-                    if any(math.hypot(max(x0 - a, 0, a - fin), y - b) < 40 for a, b in nidos): junto = True; continue      # como el resto de construcciones: lejos de los nidos
-                    n = (min(len(D), quiero), -(fin - x0), -abs(x0 - cx) - abs(y - cy))
-                    if not mejor or n > mejor[0]: mejor = (n, D, x0, y, fin)
+                    if any(math.hypot(max(x0 - a, 0, a - fin), y - b) < 40 for a, b in cerca): junto = True; continue      # como el resto de construcciones: lejos de los nidos
+                    n = (min(len(D), quiero), lleno(x0, y - 4, fin - 3 - x0, 1) + lleno(x0, y + 4, fin - 3 - x0, 1) if junta else 0, -(fin - x0), -abs(x0 - c0) - abs(y - c1))
+                    if not mejor or n > mejor[0]: mejor = (n, D, x0, y, fin, de_pie)
             if mejor and mejor[0][0] >= quiero: break
+        if (h := self._huecos(item, V, d["r"], quiero, mejor[0][0] if mejor else 0)): return h
         if not mejor and junto: raise NoSePuede(f"the free {item} ore that is known is less than 40 tiles from an enemy nest: a mine there would be attacked at once")
-        if not mejor: raise NoSePuede(f"no free row over the {item} ore: other buildings are in the way or it is mixed with another ore")
-        _, D, x0, y, fin = mejor; ult = max(q[0] for q in D) + 3
+        if not mejor: raise NoSePuede(f"no free row over the {item} ore: other buildings are in the way or it is mixed with another ore." + self._reparto(item, V)[:-1])
+        _, D, x0, y, fin, de_pie = mejor; ult = max(q[0] for q in D) + 3
         ents = [{"name": T, "x": x + 1.5, "y": yy + 1.5, "dir": dr} for x, yy, dr in D] + [{"name": cinta, "x": x + .5, "y": y + .5, "dir": E} for x in range(x0, fin + 1)] + [{"name": "small-electric-pole", "x": x0 + j + .5, "y": y - .5, "dir": 0} for j in range(-1, fin - x0, 7) if x0 + j <= ult + 1]
-        g = self.construye(ents); r = sum(min(tope / 2, sum(q[2] == k for q in D) * d["r"]) for k in (S, N)); n = self.nueva(clase="mine", item=item, por_min=round(r), sale={"c": [fin, y], "tipo": cinta}, caja=self._caja_de(ents), piezas=self._lista(ents))
-        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n)}: up to {r:.0f}/min once it has power" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + f". Its belt ends at ({fin},{y}); use connect to take the {item} to a factory.", g
+        if junta:
+            U = cinta.replace("transport-belt", "underground-belt"); K = (ult - x0) // 3; H = range(4, 3 * K, 6)      # el segundo taladro de cada par descarga en la boca de entrada; tras dos casillas enterradas, el siguiente en la de salida
+            linea = {x: (cinta, None) for x in range(x0, fin + 1)}
+            for h in H: linea[x0 + h] = (U, "input"); linea[x0 + h + 3] = (U, "output"); linea.pop(x0 + h + 1); linea.pop(x0 + h + 2)
+            ents = [e for e in ents if e["name"] == T] + [{"name": a, "x": x + .5, "y": y + .5, "dir": E, **({"boca": b} if b else {})} for x, (a, b) in sorted(linea.items())] + [{"name": "small-electric-pole", "x": x0 + h + .5, "y": y + .5, "dir": 0} for h in (-1, *(h + 1 for h in H))]
+        sal = [fin, y]
+        if de_pie:      # se gira todo, y la última cinta tuerce al este: por ahí salen todas las construcciones
+            for e in ents: e["x"], e["y"] = e["y"], e["x"]; e["dir"] = {S: E, N: O, E: S}[e["dir"]] if e["name"] != "small-electric-pole" else 0
+            sal = [y, fin]; next(e for e in ents if e["name"] == cinta and (e["x"], e["y"]) == (y + .5, fin + .5))["dir"] = E
+        g = self.construye(ents); r = sum(min(tope / 2, sum(q[2] == k for q in D) * d["r"]) for k in (S, N)); n = self.nueva(clase="mine", item=item, por_min=round(r), sale={"c": sal, "tipo": cinta}, caja=self._caja_de(ents), piezas=self._lista(ents))
+        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n)}: up to {r:.0f}/min once it has power" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + ("" if r >= por_min * .98 else "." + self._reparto(item, V)[:-1]) + f". Its belt ends at ({sal[0]},{sal[1]}); use connect to take the {item} to a factory.", g
 
     def _bombas(self, cerca):
         """Orillas donde cabe una bomba: [x, y, dirección, casilla del tubo], de cerca a lejos."""
