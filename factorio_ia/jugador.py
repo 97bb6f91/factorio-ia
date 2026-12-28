@@ -255,6 +255,7 @@ class Partida:
             self.sin_traer = faltan - set(self.C.d["crudos"]) - set(self.C.d["fluidos"])
             if hay: t += f"\nReady to bring with connect, from belts or pipes that exist now: {', '.join(sorted(hay))}. What you put in \"available\" will not be built inside the factory. Check in the status that enough of it is made."
             if restos: t += f"\nThe belts that carry {', '.join(restos)} are not being filled: they hold leftovers or empty a chest, so a factory fed from them stops soon. Better let the factory make it inside."
+            for i in sorted(i for i in trae if trae[i] == "splitter"): t += f"\nNot ready to bring: {W.sin_divisor(i)}."
             for i in faltan: t = t.replace(f"{i} (already available)", f"{i} (you said it is available, but connect CANNOT bring it: see the last line)")
             H = self.H; i = self.C.id(a["item"]); P = [f["sale"] for f in H.lista]
             if (x := [p for p in P if p in hay and p != i and p in self.C.d["fluidos"]]) and i == P[-1]: t += f"\nThe plan above makes {', '.join(x)}, which connect can already bring from the base. If the base makes enough of it, add it to \"available\" and ask again: the plan gets shorter."
