@@ -12,6 +12,10 @@ def pasa(J, mira):
     for i, n in (("stone", 210), ("coal", 400), ("iron-ore", 500), ("copper-ore", 400)): h("gather", f"GATHERED {n}", item=i, count=n)
     h("gather", item="wood", count=60); h("craft", item="stone-furnace", count=6); h("craft", "steam-power", item="iron-plate", count=500); h("craft", "electronics", item="copper-plate", count=380)
     h("power_plant", "PLACED", mw=1.8); h("labs", "automation-science-pack", count=2); luz = F("power"); h("power", factory=luz); h("feed", "FED", item="coal", count=50, to=luz); h("power", "CONNECTED", factory=F("labs"))
+    # lo hecho dentro de una máquina llena cuenta como material, y al cogerlo la máquina sigue
+    S_ = 'local s,f=game.surfaces.nauvis,game.forces.player '; J.W.L(S_ + 'local p=s.find_non_colliding_position("stone-furnace",{0,0},60,1) local e=s.create_entity{name="stone-furnace",position=p,force=f} e.insert{name="coal",count=5} e.insert{name="stone",count=50} e.get_output_inventory().insert{name="stone-brick",count=100} rcon.print(1)')
+    J.corre(.3); a = J.W.mod("materiales").get("stone-brick", 0); J.W.mod("cobra", q={"stone-brick": 60}); b = J.W.L(S_ + 'local n=0 for _,e in pairs(s.find_entities_filtered{type="furnace",force=f}) do n=n+e.get_output_inventory().get_item_count("stone-brick") end rcon.print(n)'); mira("nueva: se coge lo que llena una máquina", a >= 100 and int(b) == a - 60, (a, b))
+    J.W.L(S_ + 'for _,e in pairs(s.find_entities_filtered{type="furnace",force=f}) do if e.get_output_inventory().get_item_count("stone-brick")>0 then e.destroy() end end rcon.print(1)')
     h("gather", item="iron-ore", count=500); h("craft", item="iron-plate", count=500)
     h("craft", item="automation-science-pack", count=55); h("feed", "FED 55", item="automation-science-pack", count=55, to="labs"); h("research", "automation: queued", names=["automation", "electric-mining-drill", "logistics"]); h("feed", item="coal", count=40, to=luz); h("wait", minutes=14)
     h("gather", item="iron-ore", count=500); h("gather", item="iron-ore", count=500); h("gather", item="coal", count=150); h("craft", item="iron-plate", count=1000); h("feed", item="coal", count=50, to=luz)

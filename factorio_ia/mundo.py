@@ -142,7 +142,7 @@ class Mundo(Trenes):
         g, hecho, seg, falta = self.cuentas(cuenta)
         if falta:                                  # con mineral en la bolsa y un horno, las placas también se hacen a mano
             g, hecho, seg, f2 = self.cuentas(cuenta, fundir=True, forzar=False)
-            if f2: raise NoSePuede("not enough materials: missing " + ", ".join(f"{n:g} {i}" + self._bloqueado(i) for i, n in falta.items()) + " (not in the chests and it cannot be made by hand from what there is)" + self.a_mano(cuenta))
+            if f2: raise NoSePuede("not enough materials: missing " + ", ".join(f"{n:g} {i}" + self._bloqueado(i) for i, n in falta.items()) + " (not in the chests and it cannot be made by hand from what there is)" + self.a_mano(cuenta) + self._esperar(falta))
         def cobra(): r = self.mod("cobra", q=g, cuenta=hecho); self.nuevas += r["nuevas"] or []; self.segundos += seg
         return g, cobra
     def _bloqueado(self, item):
@@ -152,10 +152,11 @@ class Mundo(Trenes):
     def a_mano(self, cuenta):
         """La lista entera de lo que hay que recoger para hacerlo todo a mano, o "" si hay algo que no se recoge."""
         if (b := [i for i in self.cuentas(cuenta, fundir=True, forzar=False)[3] if self._bloqueado(i)]): return f". {', '.join(b)} cannot be made until that research is done, whatever you gather"
-        T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; horno = any(T.get(h) for h in ("stone-furnace", "steel-furnace"))
+        T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; _, h_, _, f_ = self.cuentas(cuenta, fundir=True, forzar=False, todo=True)
+        funde = any("smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"] for i in (*h_, *f_)); horno = not funde or any(T.get(h) for h in ("stone-furnace", "steel-furnace"))      # sin nada que fundir no hace falta horno
         falta = {i: n for i, n in self.cuentas({**cuenta, **({} if horno else {"stone-furnace": cuenta.get("stone-furnace", 0) + 1})}, fundir=True, forzar=False, todo=True)[3].items() if n > 0}
         if any(i != "wood" and (i not in self.C.d["crudos"] or i in self.C.d["fluidos"]) for i in falta) or not falta and horno: return ""
-        return (". Everything still to gather by hand for this: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ("; the plates are then smelted on the spot, no need to craft them" if horno else "; there is no furnace left to smelt the plates: craft 1 stone-furnace, and then try this again")
+        return (". Everything still to gather by hand for this: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ("" if not funde else "; the plates are then smelted on the spot, no need to craft them" if horno else "; there is no furnace left to smelt the plates: craft 1 stone-furnace, and then try this again")
     segundos = 0.0      # trabajo a mano pendiente de cobrar en tiempo de juego
 
     def construye(self, ents, quita=(), de=None):
@@ -562,6 +563,10 @@ class Mundo(Trenes):
                 restos.append(t)
                 if len(restos) == 8: break
         return "leftovers" if restos else ""
+    def _esperar(self, falta):
+        """Lo que falta y ya hace una fábrica propia: también vale esperar, porque lo que se acumula en sus máquinas cuenta."""
+        H = [(i, n) for i in falta for n, f in self.F.items() if f["item"] == i and f["clase"] == "factory" and "power" in f["conectado"]][:3]
+        return "".join(f" {n} makes {i}: waiting also works, because what piles up inside its machines counts as stock." for i, n in H)
     def hay_divisor(self):
         """Sacar algo de una cinta que ya va a otro sitio pide un divisor: al principio de la partida no lo hay."""
         T = self.mod("materiales"); return any(self.C.d["recetas"].get(s, {}).get("ok") or (T if isinstance(T, dict) else {}).get(s) for s in ("splitter", "fast-splitter", "express-splitter"))

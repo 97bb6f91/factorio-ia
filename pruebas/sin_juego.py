@@ -187,6 +187,12 @@ def pasa(mira):
     except NoSePuede as e: mira("a mano: sin horno, dice que haga uno", "ore for it is in stock" in str(e) and "craft 1 stone-furnace" in str(e), e)
     try: W.paga({"chapa": 1}); mira("a mano: lo bloqueado sigue sin poder hacerse", False)
     except NoSePuede as e: mira("a mano: lo bloqueado sigue sin poder hacerse", "missing 1 chapa" in str(e), e)
+    bolsa.clear(); bolsa.update({"iron-plate": 90}); W.C.d["recetas"]["poste"] = R_({"wood": 1, "iron-plate": 1}, {"poste": 1})
+    try: W.paga({"poste": 1}); mira("a mano: si no hay que fundir, no pide horno", False)
+    except NoSePuede as e: mira("a mano: si no hay que fundir, no pide horno", "1 wood" in str(e) and "furnace" not in str(e), e)
+    W.F = {"F5": {"item": "iron-plate", "clase": "factory", "conectado": ["power"]}}
+    try: W.paga({"gear": 100}); mira("a mano: si una fábrica propia ya lo hace, dice que vale esperar", False)
+    except NoSePuede as e: mira("a mano: si una fábrica propia ya lo hace, dice que vale esperar", "F5 makes iron-plate: waiting also works" in str(e), e)
     # más laboratorios: solo junto a los que tienen todas las ciencias; el resto en un bloque con todas ellas, reintentando las que salen de una cinta aún vacía
     W = Mundo.__new__(Mundo); W.F = {"F1": {"item": "azul", "sale": 1, "conectado": ["power", "labs"], "clase": "factory"}}; W.C = N(d={"recetas": {"lab": {"ok": 1}}}); W.J = lambda s: [[0, 0, ["rojo", "azul"]], [9, 0, ["rojo"]]]; W.poste = lambda: ("p", 7, 3); W.construye = lambda e, **k: {"lab": 1}; W._caja_de = lambda e: [0, 0, 1, 1]; W._lista = lambda e: []; W.guarda = lambda: None; W.instante = lambda: None; W.luz = lambda n: ("", {})
     desde, pedidas = [], []; W._junto = lambda L, d, *a: desde.extend(d) or ([{"x": 1}], 2); W._bloque_labs = lambda n, p: (W.nueva(clase="labs"), {"lab": n})
@@ -201,7 +207,7 @@ def pasa(mira):
     mira("carriles: el reservado no se da a otra", W._carriles(g_, "roja") == [1] and W._carriles(g_, "verde") == [0, 1])
     W.F["F3"]["carriles"] = [{"item": "roja", "l": 1, "c": [[0, 0]]}]; mira("carriles: se prefiere el suyo", W._carriles(g_, "roja") == [1] and W._carriles(g_, "azul") == [] and W._carriles({**g_, "cinta": [[9, 9, 4, "straight"]]}, "azul") == [0, 1])
     # una cinta en la que más arriba entra otra cosa no vale (la ciencia militar tapó el carril de la verde)
-    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}, cintas=lambda: ["transport-belt"]); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W._pura = lambda t, i: True; W.caudal = lambda t, i: (9, 0); W.ajenos = lambda t, i: ["militar"]
+    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}, cintas=lambda: ["transport-belt"]); W.hay_divisor = lambda: True; W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W._pura = lambda t, i: True; W.caudal = lambda t, i: (9, 0); W.ajenos = lambda t, i: ["militar"]
     try: W.lleva("verde", [((0, 0), 4)]); mira("traer: no coge de una cinta mezclada", False)
     except NoSePuede as e: mira("traer: no coge de una cinta mezclada", "also carry militar" in str(e) and "factory of yours" in str(e), e)
     # si el carril está tapado no se le dice que espere
@@ -232,11 +238,17 @@ def pasa(mira):
         finally: bucle.RESULTADOS = f_
     mira("turnos: se dicen todos", "8 actions in total" in vistos[0] and all(f"({8 - i} actions left" in v for i, v in enumerate(vistos[1:-1], 1)) and "keep the last one" in vistos[-2] and "keep the last one" not in vistos[1], vistos); mira("turnos: el último se dice claro", "LAST ACTION" in vistos[-1] and sum("LAST ACTION" in v for v in vistos) == 1, vistos[-1])
     # "listo para traer" solo si de verdad cabe el divisor
-    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W.ajenos = lambda t, i: []; W._pura = lambda t, i: True; W.caudal = lambda t, i: (60, 0)
+    W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.hay_divisor = lambda: True; W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W.ajenos = lambda t, i: []; W._pura = lambda t, i: True; W.caudal = lambda t, i: (60, 0)
     lleno = {(x, y) for x in range(12) for y in range(12)}; W.mapa = lambda c: N(lleno=lleno); mira("traer: una cinta sin sitio al lado no vale", not W.traible("x")); W.mapa = lambda c: N(lleno={(5, 5)}); mira("traer: con sitio al lado sí", W.traible("x"))
     # una cinta a la que ya no le entra nada no cuenta como suministro: antes van las que tienen fábricas o minas detrás
     W.caudal = lambda t, i: (0, 40); mira("traer: se distingue la cinta que solo tiene restos", W.traible("x") == "leftovers")
     W.caudal = lambda t, i: (60, 0) if t[0] > 50 else (0, 0); W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0], [90, 5, 4, 8, "transport-belt", 85]]; mira("traer: una lejana que se llena vale", W.traible("x") == "flows")
+    C_ = W.C; W.hay_divisor = lambda: False; W.C = N(d={"fluidos": [], "crudos": ["x"], "recetas": {}}); W._bloqueado = lambda i: " [LOCKED: research logistics first]"
+    W.F = {"F1": {"item": "x", "sale": 1, "conectado": [], "destino": "F2"}}; mira("traer: sin divisores, lo que ya va a otro sitio no está listo para traer", W.traible("x") == "splitter")
+    W.F["F1"].pop("destino"); mira("traer: sin divisores, una mina sin destino sí vale", W.traible("x") == "flows")
+    try: W.lleva("x", [((0, 0), 4)]); mira("traer: sin divisores no se intenta", False)
+    except NoSePuede as e: mira("traer: sin divisores dice qué investigar y qué hacer mientras", "logistics" in str(e) and "another mine" in str(e), e)
+    W.hay_divisor = lambda: True; W.C = C_; W.F = {}
     W.mapa = lambda c: N(lleno={(5, 5)}, fijo=set(), ents=[]); pedidas = []; W._toma = lambda M, t, n: pedidas.append(t[0]); W.C.cintas = lambda: {"transport-belt"}
     try: W.lleva("x", [((0, 0), 4)])
     except NoSePuede: pass
