@@ -64,6 +64,10 @@ class Partida:
                 r[n] = f"{sum(d_(m['otros']).get('missing_science_packs', 0) for m in D.values())} of its labs lack a science" + "".join(f". {i}{q}" for i in f["conectado"] if i.endswith("science-pack") and not (q := self.W._llegan(i, n)).startswith(", and all"))
         return r
     @staticmethod
+    def maquinas(ents):
+        """Cuántas máquinas de cada clase lleva un diseño. Los hornos no llevan receta puesta: se cuentan sin decir de qué."""
+        return Counter(f"{e['name']} for {e['recipe']}" if e.get("recipe") else e["name"] for e in ents if e.get("recipe") or "furnace" in e["name"])
+    @staticmethod
     def prevision(d):
         """Qué pasará con la cola de investigación: (texto para la IA, problemas, minutos que dura)."""
         P = l_(d.get("plan")); vel = d.get("vel") or 0
@@ -165,7 +169,7 @@ class Partida:
             try: n, g = self.W.fabrica(it, q, E_, x - x1, y - y1); break
             except NoSePuede as e: ult = e
         else: return f"NOT PLACED: {ult}"
-        maq = Counter(e["name"] + (f" for {e['recipe']}" if e.get("recipe") else "") for e in E_ if e["name"] in MAQUINAS and MAQUINAS[e["name"]] >= 3)
+        maq = self.maquinas(E_)
         return f"PLACED on the map as {n} {self.W.donde(n)}, paid from the stock. Machines in it: {', '.join(f'{q} {i}' for i, q in maq.items())}." + self.W.espera(n)
 
     def comprueba(self):
@@ -243,7 +247,7 @@ class Partida:
         t += propio
         if k == "report_issue": t = t.split(" Do not build this order again.")[0] + " Go on playing: try it in another way."
         if k == "build" and t.startswith("FACTORY DONE ("):      # aquí "hecha" es solo diseñada: en el mapa se pone todo junto al final
-            H = self.H; maq = Counter(f"{e['name']} for {e['recipe']}" for e in compilar(r["diseno"]) if e.get("recipe")) if r and r.get("diseno") else {}; t += f" Machines in this design: {', '.join(f'{q} {i}' for i, q in maq.items())}." if maq else ""
+            H = self.H; maq = self.maquinas(compilar(r["diseno"])) if r and r.get("diseno") else {}; t += f" Machines in this design: {', '.join(f'{q} {i}' for i, q in maq.items())}." if maq else ""
             t = f"DESIGN {len(H.hechas)} of {len(H.lista)} READY, NOTHING PLACED ON THE MAP YET: in the simulator it" + t.split("): it", 1)[1] + " All of them are placed together, already joined, after the last one; until then there is nothing to connect or power."
         if k == "requirements" and "From the final product down" in t:
             v = a.get("available") or []; dado = {i for x in ([v] if isinstance(v, str) else v) if (i := self.C.id(x))}; lleva = W.llevan() | {f["item"] for f in W.F.values() if f["sale"]}
