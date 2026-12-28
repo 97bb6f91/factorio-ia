@@ -21,7 +21,7 @@ ACCIONES = {
  "labs": ({"count": INT}, "Adds more labs, so that research can use more packs per minute. The program gives them power and every science that the other labs have; the first labs of a base get neither: use power on them and connect or feed the science."),
  "gather": ({"item": T, "count": INT}, "Mines ore, stone or coal, or cuts wood, by hand. It takes game time."),
  "craft": ({"item": T, "count": INT}, "Makes items by hand from the stock, smelting plates too if there are stone furnaces and coal. It takes game time."),
- "feed": ({"item": T, "count": INT, "to": T}, "Puts items by hand into the labs (\"to\":\"labs\", or \"F2\" for one block of them) or into the boilers or furnaces of one of your constructions (\"to\":\"F1\")."),
+ "feed": ({"item": T, "count": INT, "to": T}, "Puts items by hand into the labs (\"to\":\"labs\", or \"F2\" for one block of them) into the boilers or furnaces of one of your constructions (\"to\":\"F1\"), or magazines into the turrets of a defence: those are made by hand if there are not enough in stock."),
  "research": ({"names": L}, "Replaces the research queue. It holds 7 technologies at most."),
  "wait": ({"minutes": NUM}, "Lets the game run, 1 to 30 minutes, and returns the new status. It stops early if enemies start to destroy one of your constructions. Time only passes with wait and with hand work."),
  "repair": ({}, "Puts back everything of yours that enemies have destroyed (the status says what is missing, and a ghost keeps the place of each piece), except drills with no ore left under them, paying its materials from the stock."),
