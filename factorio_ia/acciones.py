@@ -20,7 +20,7 @@ ACCIONES = {
  "feed": ({"item": T, "count": INT, "to": T}, "Puts items by hand into the labs (\"to\":\"labs\", or \"F2\" for one block of them) or into the boilers or furnaces of one of your constructions (\"to\":\"F1\")."),
  "research": ({"names": L}, "Replaces the research queue. It holds 7 technologies at most."),
  "wait": ({"minutes": NUM}, "Lets the game run, 1 to 30 minutes, and returns the new status. Time only passes with wait and with hand work."),
- "dismantle": ({"factory": T}, "Removes one of your constructions with its belts and gives the materials back."),
+ "dismantle": ({"factory": T}, "Removes one of your constructions with its belts and gives the materials back. With \"factory\":\"plan\" it drops a plan of several factories that is still being designed."),
  "note": ({"text": T}, "Writes down your goal and plan so that you remember them later."),
  "report_issue": ({"problem": T, "evidence": T}, "If the tools contradict each other or a result looks wrong. A suspicion is enough. Then go on playing in another way."),
  "answer": ({"text": T}, "Your report to the user, in Spanish: what you decided, what you did, what changed in the numbers and what you would do next. State only what the results show."),

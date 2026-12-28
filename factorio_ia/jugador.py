@@ -97,7 +97,8 @@ class Partida:
         elif w < tot: s += f"only {w} of {tot} labs work now."
         elif cortas: s += f"THE SCIENCE MADE. All {tot} labs work, but they use up more {', '.join(cortas)} than is made, and live on what was stored. Make more of it before adding labs."
         else:
-            f = min((P[k] / C[k][0] for k in ya), default=1); mas = int(tot * f) - tot; s += f"THE LABS. All {tot} work, and enough science is made for them: more science alone changes nothing. " + (f"The science made is enough for about {mas} more labs." if mas > 0 else "To go faster you need more labs and also more science, both.")
+            f = min((P[k] / C[k][0] for k in ya), default=1); mas = int(tot * f) - tot; f2 = min((P[k] / C[k][1] for k in C if C[k][1]), default=1); luego = "" if f2 >= f * .95 else f" with the current technology, but later ones in the queue use more science per lab, and for them it is enough for only {int(tot * f2)} labs in all" if int(tot * f2) else " with the current technology, but almost none of a science that later ones in the queue need is made"
+            s += f"THE LABS. All {tot} work, and enough science is made for them: more science alone changes nothing. " + (f"The science made is enough for about {mas} more labs" + luego + "." if mas > 0 else "To go faster you need more labs and also more science, both.")
         l.append(s + " A science that no lab receives blocks every technology that needs it.")
         if C: l.append("Science per minute, each technology uses it at its own speed: " + "; ".join(f"{k}: {hecho.get(k + '-science-pack', 0):.0f} made" + (f" (up to {P[k]:.0f} if there is room, some machines only wait for it)" if P[k] > hecho.get(k + "-science-pack", 0) else "") + f", the current technology uses {a:.0f} with all labs working" + (f", a later one {b:.0f}" if b > a else "") for k, (a, b) in C.items()) + ".")
         return l
@@ -191,6 +192,9 @@ class Partida:
         if k == "note": return "Noted."
         if k == "wait": return f"{self.corre(min(30, max(1, a['minutes']))):.0f} minutes passed.\n" + self.estado()
         if k == "power": return self._g(W.luz(self.fab(a["factory"])))
+        if k == "dismantle" and str(a["factory"]).strip().lower() == "plan":
+            if not self.H.lista: raise NoSePuede("there is no plan in progress")
+            x = self.H.lista[-1]["sale"]; self.H.lista, self.H.hechas, self.H.disenos = [], set(), {}; return f"PLAN DROPPED: the plan for {x} is forgotten; nothing of it was on the map. build now makes the last requirements on its own."
         if k == "dismantle": return W.desmonta(self.fab(a["factory"]))
         if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"])))
         if k == "power_plant": return self._g(W.central(a["mw"]))
@@ -234,13 +238,18 @@ class Partida:
         t += propio
         if k == "report_issue": t = t.split(" Do not build this order again.")[0] + " Go on playing: try it in another way."
         if k == "build" and t.startswith("FACTORY DONE ("):      # aquí "hecha" es solo diseñada: en el mapa se pone todo junto al final
-            H = self.H; t = f"DESIGN {len(H.hechas)} of {len(H.lista)} READY, NOTHING PLACED ON THE MAP YET: in the simulator it" + t.split("): it", 1)[1] + " All of them are placed together, already joined, after the last one; until then there is nothing to connect or power."
+            H = self.H; maq = Counter(f"{e['name']} for {e['recipe']}" for e in compilar(r["diseno"]) if e.get("recipe")) if r and r.get("diseno") else {}; t += f" Machines in this design: {', '.join(f'{q} {i}' for i, q in maq.items())}." if maq else ""
+            t = f"DESIGN {len(H.hechas)} of {len(H.lista)} READY, NOTHING PLACED ON THE MAP YET: in the simulator it" + t.split("): it", 1)[1] + " All of them are placed together, already joined, after the last one; until then there is nothing to connect or power."
         if k == "requirements" and "From the final product down" in t:
             v = a.get("available") or []; dado = {i for x in ([v] if isinstance(v, str) else v) if (i := self.C.id(x))}; lleva = W.llevan() | {f["item"] for f in W.F.values() if f["sale"]}
             hay = {i for i in lleva if i != self.C.id(a["item"]) and re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", t)}; trae = {i: W.traible(i) for i in hay}; hay = {i for i in hay if trae[i] == "flows"}; restos = sorted(i for i in trae if trae[i] == "leftovers"); faltan = {i for i in dado if i not in lleva or i not in trae and i != self.C.id(a["item"]) and not W.traible(i) or trae.get(i) == ""}
             self.sin_traer = faltan - set(self.C.d["crudos"]) - set(self.C.d["fluidos"])
             if hay: t += f"\nReady to bring with connect, from belts or pipes that exist now: {', '.join(sorted(hay))}. What you put in \"available\" will not be built inside the factory. Check in the status that enough of it is made."
             if restos: t += f"\nThe belts that carry {', '.join(restos)} are not being filled: they hold leftovers or empty a chest, so a factory fed from them stops soon. Better let the factory make it inside."
+            for i in faltan: t = t.replace(f"{i} (already available)", f"{i} (you said it is available, but connect CANNOT bring it: see the last line)")
+            H = self.H; i = self.C.id(a["item"]); P = [f["sale"] for f in H.lista]
+            if (x := [p for p in P if p in hay and p != i and p in self.C.d["fluidos"]]) and i == P[-1]: t += f"\nThe plan above makes {', '.join(x)}, which connect can already bring from the base. If the base makes enough of it, add it to \"available\" and ask again: the plan gets shorter."
+            if i in P[:-1]: t += f"\nNOTE: this is factory {P.index(i) + 1} of {len(P)} of the plan in progress for {P[-1]}. build designs it as a part of that plan, and nothing is placed until all {len(P)} are designed. To give the plan up and build {i} on its own, send dismantle with factory \"plan\" first."
             if faltan: t += f"\nNo belt or pipe with room to take from carries only {', '.join(sorted(faltan))}, so connect cannot bring it: leave it out of \"available\" and the factory will make it inside."
         if k == "build" and r and r["ok"] and self.H.hecho:
             self.H.hecho = False; t = t.split(' Now send "answer"')[0].replace("ORDER COMPLETE. The factory is built and works: it can deliver", "DESIGN READY: in the simulator it delivers") + " " + self.coloca()

@@ -1,7 +1,7 @@
 """Servidor MCP por la entrada y salida estándar, sin dependencias. Ofrece las mismas acciones que usa el jugador y el prompt."""
 import json, sys, traceback
 from . import VERSION, config, juego
-from .acciones import ACCIONES, BUS, HABITOS, OBJETIVO, REGLAS, esquema
+from .acciones import _ej, ACCIONES, BUS, HABITOS, OBJETIVO, REGLAS, esquema
 
 VERSIONES = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PROMPT = OBJETIVO + " Use the tools of this server.\n" + REGLAS + "\n" + BUS + "\n" + HABITOS
@@ -18,7 +18,7 @@ class Servidor:
     def llama(self, n, a):
         if n not in ACCIONES: return f"Unknown tool {n}. Tools: {', '.join(ACCIONES)}", True
         falta = [k for k in ACCIONES[n][0] if k not in a and k != "available"]
-        if falta: return f"Missing: {', '.join(falta)}", True
+        if falta: return f"Missing: {', '.join(falta)}. Fields of {n}: {_ej(n)}. {ACCIONES[n][1]}", True
         try:
             d = {"action": n, **a}; t = self.partida().ejecuta(d); return t or "Report accepted." + str(d.get("text", ""))[len(str(a.get("text", ""))):], t.startswith(("NOT DONE", "NOT BUILT", "TOOL ERROR"))
         except config.Falta as e: return str(e), True
