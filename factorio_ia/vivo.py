@@ -69,7 +69,7 @@ class P(BaseHTTPRequestHandler):
                     cortado = msg
                     # Se corta y se le pide la respuesta directa, sin volver a pensar.
                     print(f"\n{ROJO}### Segundo intento: responder sin pensar más{FIN}", flush=True)
-                    d["messages"] = d["messages"] + [{"role": "user", "content": "Your thinking was cut off because it repeated itself. Your notes until then:\n" + notas(cortado["reasoning_content"]) + "\n\nAnswer now, in the required format, with your best solution."}]
+                    d["messages"] = d["messages"] + [{"role": "user", "content": "Your thinking was cut off because it was going in circles. Your notes until then:\n" + notas(cortado["reasoning_content"]) + "\n\nAnswer now, in the required format, with your best solution."}]
                     d["chat_template_kwargs"] = {**d.get("chat_template_kwargs", {}), "enable_thinking": False}
                     msg, uso2, fin, tim = self._genera(d)
                     uso = {"completion_tokens": uso.get("completion_tokens", 0) + uso2.get("completion_tokens", 0), "cortes_por_bucle": 1}

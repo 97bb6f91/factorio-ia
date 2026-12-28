@@ -93,16 +93,16 @@ class Partida:
         l.append("Technologies available now, by the science they need:"); l += [f"- {k}: {', '.join(v)}" for k, v in d_(d["tec"]).items()] or ["- none"]
         if l_(d["hacer"]): l.append("Technologies unlocked by doing something: " + ", ".join(d["hacer"]))
         l.append("Production (made / used per minute, last 10 min): " + ("; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:38]) or "nothing"))
-        l.append("Machines by recipe, base and your factories together (working/total): " + ("; ".join(f"{k} {v['w']}/{v['n']}" + (f" ({v['falta']} lack input)" if v["falta"] else "") + (f" ({v['llena']} full output)" if v["llena"] else "") for k, v in sorted(d_(d["maq"]).items(), key=lambda q: -q[1]["n"])) or "none"))
+        l.append("Machines by recipe, base and your factories together (working/total): " + ("; ".join(f"{k} {v['w']}/{v['n']}" + (f" ({v['falta']} lack input)" if v["falta"] else "") + (f" ({v['llena']} stopped, output full)" if v["llena"] else "") for k, v in sorted(d_(d["maq"]).items(), key=lambda q: -q[1]["n"])) or "none"))
         l.append(f"Power: {d.get('mw', 0):.1f} MW used of {d['cap']:.1f} MW capacity. Drills on ore: {', '.join(f'{k} {v[0]}' for k, v in d_(d['menas']).items()) or 'none'}; {d['secos']} drills with nothing left to mine.")
         M = sorted(d_(self.W.mod("materiales")).items(), key=lambda q: -q[1]); l.append("Stock (chests and inventories): " + (", ".join(f"{a} {b}" for a, b in M[:40]) or "empty"))
-        l.append("Your constructions:" if self.W.F else "Your constructions: none yet."); D = self.dentro(); mal = self.fallos(D)
+        l.append(("Your constructions:" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); mal = self.fallos(D)
         for n, f in self.W.F.items():
             c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; caja = f["caja"]; sitio = f"around ({(caja[0]+caja[2])//2},{(caja[1]+caja[3])//2})"
             t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {f['por_min']:g}/min", "power": f"power plant of {f['por_min']:g} MW", "labs": f"{f['por_min']} labs"}[f["clase"]]
             l.append(f"- {n}: {t}, {sitio}. Power: {'connected' if 'power' in c else 'NOT connected'}." + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
                      + ("" if f["clase"] in ("power", "labs") else " Output: goes to the labs." if "labs" in c else f" Output: goes to {f['destino']}." if f.get("destino") else " Output: not connected."))
-            if D[n]: l.append("  Inside: " + "; ".join(f"{k} {v['w']}/{v['n']} working" + (f", {v['llena']} full output" if v["llena"] else "") + (", " + ", ".join(f"{b} {a}" for a, b in d_(v["otros"]).items()) if d_(v["otros"]) else "") + (" (missing: " + ", ".join(d_(v["falta"])) + ")" if d_(v["falta"]) else "") + (f", {v['hecho']} made so far" if v["hecho"] else "") for k, v in D[n].items()) + ".")
+            if D[n]: l.append("  Inside: " + "; ".join(f"{k} {v['w']}/{v['n']} working" + (f", {v['llena']} stopped, output full" if v["llena"] else "") + (", " + ", ".join(f"{b} {a}" for a, b in d_(v["otros"]).items()) if d_(v["otros"]) else "") + (" (missing: " + ", ".join(d_(v["falta"])) + ")" if d_(v["falta"]) else "") + (f", {v['hecho']} made so far" if v["hecho"] else "") for k, v in D[n].items()) + ".")
             suelta = f["clase"] in ("factory", "mine") and not f.get("destino") and "labs" not in c
             l.append(f"  PROBLEM: {mal[n]}." if n in mal else "  It works, but nothing uses its output yet: connect it to something, or dismantle it." if suelta else "  Works.")
         return "\n".join(l)
@@ -201,10 +201,16 @@ class Partida:
             if n0 or n: a["text"] += f"\n[Laboratorios trabajando: {w0} de {n0} al empezar, {w} de {n} ahora.]"
             if cola: a["text"] += "\n[Aviso del programa sobre la investigación: " + "; ".join(cola) + ".]"
             return ""
+        propio = self._pasos_propios(a) if k == "build" else ""
         t, r = self.H.ejecuta(a)
+        t += propio
+        if k == "report_issue": t = t.split(" Do not build this order again.")[0] + " Go on playing: try it in another way."
+        if k == "build" and t.startswith("FACTORY DONE ("):      # aquí "hecha" es solo diseñada: en el mapa se pone todo junto al final
+            H = self.H; t = f"DESIGN {len(H.hechas)} of {len(H.lista)} READY, NOTHING PLACED ON THE MAP YET: in the simulator it" + t.split("): it", 1)[1] + " All of them are placed together, already joined, after the last one; until then there is nothing to connect or power."
         if k == "requirements" and "From the final product down" in t:
             v = a.get("available") or []; dado = {i for x in ([v] if isinstance(v, str) else v) if (i := self.C.id(x))}; lleva = W.llevan() | {f["item"] for f in W.F.values() if f["sale"]}
             hay = {i for i in lleva if i != self.C.id(a["item"]) and re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", t)}; trae = {i: W.traible(i) for i in hay}; hay = {i for i in hay if trae[i] == "flows"}; restos = sorted(i for i in trae if trae[i] == "leftovers"); faltan = {i for i in dado if i not in lleva or i not in trae and i != self.C.id(a["item"]) and not W.traible(i) or trae.get(i) == ""}
+            self.sin_traer = faltan - set(self.C.d["crudos"]) - set(self.C.d["fluidos"])
             if hay: t += f"\nReady to bring with connect, from belts or pipes that exist now: {', '.join(sorted(hay))}. What you put in \"available\" will not be built inside the factory. Check in the status that enough of it is made."
             if restos: t += f"\nThe belts that carry {', '.join(restos)} are not being filled: they hold leftovers or empty a chest, so a factory fed from them stops soon. Better let the factory make it inside."
             if faltan: t += f"\nNo belt or pipe with room to take from carries only {', '.join(sorted(faltan))}, so connect cannot bring it: leave it out of \"available\" and the factory will make it inside."
@@ -221,9 +227,23 @@ class Partida:
         i = self.C.id(x)
         if not i: raise NoSePuede(self.C.lee(x)[1])
         return i
+    def _pasos_propios(self, a):
+        """Si el plan fabrica algo que la IA dio por disponible y connect no puede traer, manda el paso: si no, el diseño se lo saltaría y la fábrica quedaría sin ello."""
+        H, P = self.H, [s for s in a.get("steps") or [] if isinstance(s, dict) and s.get("make")]; hace = {self.C.id(s["make"]): s for s in P}
+        if H.lista or not H.pide or H.pide[0] not in hace: return ""
+        i, n, base = H.pide; mios = sorted((set(hace) & getattr(self, "sin_traer", set()) & set(base)) - {i})
+        if not mios: return ""
+        pide = {self.C.id(x) for m in mios for v in [hace[m].get("inputs") or []] for x in ([v] if isinstance(v, str) else v)} - set(hace) - {None}
+        H.pide = (i, n, sorted((set(base) - set(mios)) | {x for x in pide if x in self.C.d["crudos"] or self.W.traible(x) == "flows"}))
+        return f" Note: {', '.join(mios)} was in \"available\", but connect cannot bring it, so your own step for it is used."
+    def a_medias(self):
+        """Un pedido de varias fábricas con algunas ya diseñadas: todavía no hay nada en el mapa."""
+        H = getattr(self, "H", None)
+        if not H or not H.hechas or len(H.hechas) >= len(H.lista): return ""
+        return f" Order in progress: {len(H.hechas)} of {len(H.lista)} factories designed ({', '.join(sorted(H.hechas))}), none of them on the map yet. {H._toca()} Send \"build\" for it; they are placed together after the last one."
     def fab(self, n):
         n = str(n).strip().upper()
-        if n not in self.W.F: raise NoSePuede(f"unknown construction {n}; you have {', '.join(self.W.F) or 'none'}")
+        if n not in self.W.F: raise NoSePuede(f"unknown construction {n}; you have {', '.join(self.W.F) or 'none'}.{self.a_medias()}".rstrip("."))
         return n
     @staticmethod
     def _g(r): return r[0] + (" Paid: " + ", ".join(f"{n} {i}" for i, n in r[1].items()) + "." if r[1] else "")

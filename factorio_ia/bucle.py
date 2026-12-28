@@ -2,7 +2,8 @@
 import json, time
 from .acciones import ACCIONES, SISTEMA
 from .config import RESULTADOS
-from .herramientas import accion
+from .bucles import sospechas
+from .herramientas import accion, guarda_sospecha
 
 INICIO = "Take a look at the base, decide what comes next and try to move it forward. "
 
@@ -13,7 +14,7 @@ def _quedan(n):
 
 def juega(J, M, turnos, nombre, di=print):
     """J: Partida, M: Modelo. Devuelve la lista de jugadas."""
-    todo, informes, notas, tok, ia = [], [], [], 0, 0.0; RESULTADOS.mkdir(exist_ok=True); f = RESULTADOS / f"{nombre}.json"
+    todo, informes, notas, tok, ia, dudas = [], [], [], 0, 0.0, 0; RESULTADOS.mkdir(exist_ok=True); f = RESULTADOS / f"{nombre}.json"
     def empieza(quedan):
         t = INICIO + f"You have {quedan} actions in total; each reply uses one, answer included. "
         if informes: t += "The user is away and wants you to keep playing: choose the next goal, different from what is already done. Your earlier reports: " + " || ".join(informes[-3:]) + "\n"
@@ -31,6 +32,8 @@ def juega(J, M, turnos, nombre, di=print):
             if "TOOL ERROR" in res: fallo = fallo or res[:400]
         todo.append({"accion": a, "pensado": m["reasoning_content"], "resultado": res, "tokens": u, "fallo": fallo}); f.write_text(json.dumps(todo, ensure_ascii=False, indent=1), encoding="utf-8")
         di(f"[{i+1}] {json.dumps(a, ensure_ascii=False)[:1500]}\n    -> {res[:600]!r}  ({u.get('completion_tokens')} tok, contexto {u.get('prompt_tokens')}, {time.time()-t0:.0f}s)")
+        if (s := sospechas(m["reasoning_content"] or "")) or a["action"] == "report_issue":
+            dudas += 1; guarda_sospecha(nombre, i + 1, s, todo); di("    (aviso guardado: " + (s[0] if s else str(a.get("problem")))[:200] + ")")
         if a["action"] == "note": notas.append(a["text"])
         if a["action"] == "answer" and not res:
             informes.append(a["text"])
@@ -38,4 +41,4 @@ def juega(J, M, turnos, nombre, di=print):
             msgs = empieza(quedan); continue
         msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}, {"role": "user", "content": "Result: " + res + _quedan(quedan)}]
         if sum(len(x["content"]) for x in msgs) > 90000: msgs = [msgs[0], {"role": "user", "content": "Summary of your last moves: " + " | ".join(json.dumps(x["accion"], ensure_ascii=False)[:160] + " -> " + x["resultado"].split("\n")[0][:140] for x in todo[-14:]) + "\nCurrent state:\n" + J.estado()}]
-    di(f"FIN: {len(todo)} turnos, {tok} tokens, IA {ia:.0f}s, {sum(bool(x['fallo']) for x in todo)} errores de las herramientas"); return todo
+    di(f"FIN: {len(todo)} turnos, {tok} tokens, IA {ia:.0f}s, {sum(bool(x['fallo']) for x in todo)} errores de las herramientas" + (f"\nAVISOS: {dudas} turnos con sospechas sobre las herramientas, guardados en resultados/avisos.jsonl" if dudas else "")); return todo

@@ -132,6 +132,32 @@ def pasa(mira):
         try: t = bucle.juega(J, M, 1, "x", di=lambda *_: None)
         finally: bucle.RESULTADOS = f_
     mira("informe: en el último turno sale con la verdad", t[0]["resultado"] == "" and "no funcionan F1" in t[0]["accion"]["text"], t)
+    # cambiar de opinión sin parar también es un bucle, aunque ninguna frase se repita
+    from factorio_ia.bucles import sospechas
+    vueltas = lambda n: "".join(f"{q} option {i} about {'abcdefghijklmnopqrstuvwxyz'[i]} has another side that matters here. " for i, q in zip(range(n), ["Wait,", "Actually, no,", "Let me reconsider:", "Hold on,"] * 9))
+    largo = "".join(d + ". " + "".join(chr(97 + (i * 7 + k) % 26) * 4 + chr(97 + (i + k * 3) % 26) * 5 + " " for k in range(60)) + ". " for i, d in enumerate(vueltas(20).split(". ")[:-1]))      # 20 dudas, pero lejos unas de otras
+    mira("dudas: se cortan si no acaban", "cambia de opinión" in str(en_bucle(vueltas(18)))); mira("dudas: unas cuantas son pensar", not en_bucle(vueltas(12)), en_bucle(vueltas(12))); mira("dudas: repartidas en un texto largo valen", not en_bucle(largo), en_bucle(largo))
+    mira("sospecha: una frase clara basta", sospechas("I need gears. The build contradicts the status. Fine.") == ["The build contradicts the status"]); mira("sospecha: una vaga no, tres sí", not sospechas("That's odd. Go on.") and len(sospechas("That's odd one. It doesn't match two. This is confusing three.")) == 3)
+    # un pedido de varias fábricas: diseñada no es colocada
+    J = finge("bien"); J.W.F = {}; J.H = N(hechas={"x"}, lista=[1, 2], _toca=lambda: "Next factory: y.", hecho=False, ejecuta=lambda a: ("FACTORY DONE (1 of 2): it can deliver 9/min of x, and 5/min were needed. Next factory: y. Send \"build\" for it." if a["action"] == "build" else "REPORT SAVED for the developer. Do not build this order again. Now send \"answer\".", {"ok": True}))
+    r = J._hace({"action": "build", "steps": []}); mira("varias fábricas: dice que aún no hay nada en el mapa", r.startswith("DESIGN 1 of 2 READY, NOTHING PLACED") and "it can deliver 9/min" in r and "FACTORY DONE" not in r, r)
+    try: J.fab("F1"); mira("varias fábricas: conectar antes de tiempo se explica", False)
+    except NoSePuede as e: mira("varias fábricas: conectar antes de tiempo se explica", "1 of 2 factories designed" in str(e) and "none of them on the map" in str(e), e)
+    r = J._hace({"action": "report_issue", "problem": "p", "evidence": "e"}); mira("avisar no termina la partida", "Go on playing" in r and "answer" not in r, r)
+    # si el plan fabrica algo que se dio por disponible y connect no puede traer, manda el paso; si no hay paso, se respeta (vendrá de otra fábrica)
+    J = finge("bien"); J.C = N(id=lambda x: x, d={"crudos": ["iron-ore"], "fluidos": []}); J.W.traible = lambda i: "flows" if i in ("plate", "gear") else ""; J.sin_traer = {"belt"}
+    pasos_ = [{"make": "belt", "inputs": ["plate", "gear", "raro"]}, {"make": "x", "inputs": ["belt", "arm"]}]; J.H = N(lista=[], pide=("x", 5.0, ["arm", "belt"])); r = J._pasos_propios({"steps": pasos_})
+    mira("disponible: el paso propio manda si no se puede traer", J.H.pide == ("x", 5.0, ["arm", "gear", "plate"]) and "belt was in" in r, (J.H.pide, r))
+    J.H.pide = ("x", 5.0, ["arm", "belt"]); r = J._pasos_propios({"steps": pasos_[1:]}); mira("disponible: sin paso propio se respeta", J.H.pide[2] == ["arm", "belt"] and r == "", r)
+    J.sin_traer = set(); r = J._pasos_propios({"steps": pasos_}); mira("disponible: lo que sí se trae no se toca", J.H.pide[2] == ["arm", "belt"] and r == "", r)
+    # lo que el modelo sospecha se guarda aunque no lo mande, con las jugadas que lo provocaron y sin gastarle nada
+    from factorio_ia import herramientas as he_
+    J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; dice, pens = [], iter(["All good.", "This is a contradiction between build and status.", "All good."])
+    with tempfile.TemporaryDirectory() as d_:
+        bucle.RESULTADOS = pathlib.Path(d_); v_, he_.AVISOS = he_.AVISOS, pathlib.Path(d_) / "avisos.jsonl"
+        try: T_ = bucle.juega(J, N(pregunta=lambda m: ({"content": '{"action":"status"}', "reasoning_content": next(pens)}, {})), 3, "x", di=dice.append); av = [json.loads(l) for l in he_.AVISOS.read_text(encoding="utf-8").splitlines()]
+        finally: bucle.RESULTADOS = f_; he_.AVISOS = v_
+    mira("sospecha: se guarda sola", len(av) == 1 and av[0]["turno"] == 2 and av[0]["tipo"] == "sospecha" and len(av[0]["historia"]) == 2 and len(T_) == 3 and "AVISOS: 1" in dice[-1], (av, dice[-1]))
     # la IA sabe siempre cuántas acciones le quedan y que la última es para el informe
     J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; vistos = []
     M = N(pregunta=lambda msgs: vistos.append(msgs[-1]["content"]) or ({"content": '{"action":"status"}', "reasoning_content": ""}, {}))

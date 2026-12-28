@@ -13,6 +13,12 @@ FORMA = {"search": '{"action":"search","text":"name"}', "requirements": '{"actio
          "build": '{"action":"build","steps":[{"make":"item","machine":"machine","count":1,"inputs":["item"]}]}', "answer": '{"action":"answer","text":"..."}',
          "report_issue": '{"action":"report_issue","problem":"what is wrong with the tools","evidence":"the results that show it"}'}
 
+def guarda_sospecha(partida, turno, frases, jugadas):
+    """Un aviso que el modelo pensó pero no mandó (o mandó sin contar qué pasó antes). No le gasta ninguna acción."""
+    AVISOS.parent.mkdir(exist_ok=True); u = jugadas[-1]
+    with open(AVISOS, "a", encoding="utf-8") as f: f.write(json.dumps({"cuando": time.strftime("%Y-%m-%d %H:%M:%S"), "tipo": "reporte" if u["accion"].get("action") == "report_issue" else "sospecha", "partida": partida, "turno": turno, "frases": frases,
+        "historia": [{"accion": x["accion"], "resultado": x["resultado"][:6000]} for x in jugadas[-6:]]}, ensure_ascii=False, default=str) + "\n")
+
 def accion(m):
     """La orden del modelo. Algunos la escriben al final del pensamiento y dejan la respuesta vacía: vale igual."""
     for txt in (m.get("content") or "", m.get("reasoning_content") or ""):

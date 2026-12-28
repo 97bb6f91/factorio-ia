@@ -22,7 +22,7 @@ ACCIONES = {
  "wait": ({"minutes": NUM}, "Lets the game run, 1 to 30 minutes, and returns the new status. Time only passes with wait and with hand work."),
  "dismantle": ({"factory": T}, "Removes one of your constructions with its belts and gives the materials back."),
  "note": ({"text": T}, "Writes down your goal and plan so that you remember them later."),
- "report_issue": ({"problem": T, "evidence": T}, "Only if the tools contradict themselves."),
+ "report_issue": ({"problem": T, "evidence": T}, "If the tools contradict each other or a result looks wrong. A suspicion is enough. Then go on playing in another way."),
  "answer": ({"text": T}, "Your report to the user, in Spanish: what you decided, what you did, what changed in the numbers and what you would do next. State only what the results show."),
 }
 def esquema(n):
@@ -37,4 +37,4 @@ def _ej(n):
 
 REGLAS = """A program chooses paths, inserters, belts and positions; you decide what and why. Do not trust your memory for recipes or numbers: the tools read the running game. Everything you place is real and is paid from the stock; nothing runs on free supplies, so a new factory does nothing until it has power and every input connected. After acting, wait and check in the status that it works before you say so. If something fails, change the approach instead of repeating it. Do not leave useless constructions: connect them or dismantle them."""
 OBJETIVO = "You are the second player in the user's Factorio world (a safe copy). Look at the state, decide by yourself what moves the base forward most, and do it."
-SISTEMA = OBJETIVO + " Think briefly and in English. Every reply is exactly one JSON action; its result is the next message:\n" + "\n".join(f"{_ej(n)} {d}" for n, (_, d) in ACCIONES.items()) + '\nEach step of build is {"make":"item","machine":"machine","count":N,"inputs":["item"]}.\n' + REGLAS + " You have a limited number of turns."
+SISTEMA = OBJETIVO + " Think briefly and in English. Every reply is exactly one JSON action; its result is the next message:\n" + "\n".join(f"{_ej(n)} {d}" for n, (_, d) in ACCIONES.items()) + '\nEach step of build is {"make":"item","machine":"machine","count":N,"inputs":["item"]}.\n' + REGLAS + " If a result looks wrong, say it in one sentence of your thinking and go on: suspicions are saved for the developer by themselves." + " You have a limited number of turns."

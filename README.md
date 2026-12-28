@@ -100,6 +100,8 @@ En la ronda 6 no hubo errores internos de las herramientas; sí rechazaron algun
 
 **Qué ha cambiado desde esas pruebas.** La previsión ya cuenta cuántos laboratorios tienen cada ciencia, y avisa si los demás se van a parar. La IA sabe en todo momento cuántas acciones le quedan. Y si se pone a encadenar acciones al pensar, se corta y se le pide la respuesta; esto último solo funciona si el modelo se arranca con `python ia.py modelo`. **Todavía no se ha medido si con esto mejora.**
 
+**Avisos de fallos.** Si al pensar el modelo sospecha que una herramienta se equivoca, el programa lo apunta solo en `resultados/avisos.jsonl`, con las últimas jugadas, aunque el modelo no lo mande y sin gastarle una acción. Son sospechas: algunas son malentendidos suyos. Ese archivo se queda en tu equipo. También se corta al modelo si cambia de opinión sin parar (solo con `python ia.py modelo`).
+
 **En una partida nueva, sin mods, avanza muy despacio.** En 40 turnos montó una central pequeña y un laboratorio, que se quedó sin conectar a la luz. No llegó a investigar nada. A Muse le pasó lo mismo.
 
 ### Otros límites

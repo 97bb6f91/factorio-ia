@@ -3,12 +3,22 @@ import re
 from collections import Counter
 
 PEGADAS = re.compile(r'\}\s*\{\s*"action"\s*:')      # una acción escrita justo detrás de otra
+DUDAS = re.compile(r"\breconsider\b|\bre-?think\b|\bactually,? (?:wait|no|hold|let me|you know|i)\b|\bwait\b[,.—-]|\bhold on\b|\bfinal decision\b|\bon second thought|\blet me (?:make a decision|finalize)", re.I)
+VUELTAS = 15                                         # cambios de opinión en 6000 letras: Qwen 15 de 595 turnos, Bonsai 8 de 90, Muse ninguno
+# Lo que escribe un modelo cuando cree que las herramientas se equivocan: con una frase clara basta; de las vagas hacen falta varias.
+CLARA = re.compile(r"[^.\n]*\b(?:contradict\w*|inconsisten(?:t|cy|cies)|discrepanc\w*|a (?:tool )?bug|buggy|misleading|report_issue)\b[^.\n]*", re.I)
+VAGA = re.compile(r"[^.\n]*\b(?:that's (?:odd|strange|weird)|(?:oddly|strangely|weirdly)|(?:doesn't|does not) (?:match|make sense)|confusing)\b[^.\n]*", re.I)
 TOPE = 8                                             # Qwen no lo hizo nunca en 755 turnos; Muse, atascado, 65, 142 y 179 veces
 
 def notas(texto, n=2500):
     """Lo que merece la pena conservar de un pensamiento cortado: si se puso a encadenar acciones, lo de antes y la primera."""
     if len(PEGADAS.findall(texto)) >= TOPE: texto = texto[:PEGADAS.search(texto).start() + 1]
     return texto[-n:]
+
+def sospechas(texto):
+    """Frases en las que duda de lo que dicen las herramientas, o [] si no hay bastante para avisar."""
+    c, v = ([m[0].strip()[:300] for m in P.finditer(texto)] for P in (CLARA, VAGA))
+    return list(dict.fromkeys(c + v))[:12] if c or len(v) >= 3 else []
 
 def en_bucle(texto):
     """Devuelve el motivo si está en bucle, o None."""
@@ -28,6 +38,8 @@ def en_bucle(texto):
             f, n = Counter(frases).most_common(1)[0]
             if n >= tope:
                 return f"misma frase {n} veces: {f[:60]!r}"
+    # 3) No repite frases, pero cambia de opinión sin parar: lo que ya ha pensado basta para decidir.
+    if (n := len(DUDAS.findall(cola))) >= VUELTAS: return f"cambia de opinión {n} veces"
     return None
 
 if __name__ == "__main__":
