@@ -49,10 +49,9 @@ def estacion(x, y, sale, carga, cinta, brazo, poste, zona, cofre):
 def caja_estacion(x, y, sale): return (x - 31, y - 4, 32, 10) if sale == 4 else (x - 1, y - 6, 32, 10)
 
 FIN = (-10 ** 9, 0, 0)
-def traza(ini, metas, choca, dentro, cruza={}, tope=250000, doble=None):
-    """Camino de vía desde la salida de una estación hasta la mejor de varias. metas: {(x, y, salida): coste añadido}. Devuelve (meta, tramos): tramos rectos ('r', x, y, dir) y curvas ('c', x, y, dir, lado); o None."""
-    x0, y0, d0 = ini; fin = {(x, y, (s + 8) % 16): ((x, y, s), k) for (x, y, s), k in metas.items()}; F = [(x, y, k) for (x, y, _), (_, k) in fin.items()]; h = lambda x, y: min(abs(x - a) + abs(y - b) + k for a, b, k in F)
-    if not F: return None
+def traza(ini, metas, choca, dentro, cruza={}, tope=250000, doble=None, visto=None):
+    """Sin metas dice si desde ahí se puede ir a algún sitio: False si es un rincón sin salida. Camino de vía desde la salida de una estación hasta la mejor de varias. metas: {(x, y, salida): coste añadido}. Devuelve (meta, tramos): tramos rectos ('r', x, y, dir) y curvas ('c', x, y, dir, lado); o None."""
+    x0, y0, d0 = ini; fin = {(x, y, (s + 8) % 16): ((x, y, s), k) for (x, y, s), k in (metas or {}).items()}; F = [(x, y, k) for (x, y, _), (_, k) in fin.items()]; h = (lambda x, y: 0) if not metas else lambda x, y: min(abs(x - a) + abs(y - b) + k for a, b, k in F)
     cola, de, g = [(h(x0, y0), 0, (x0, y0, d0))], {}, {(x0, y0, d0): 0}; hecho = set()
     while cola and tope:
         f, c, s = heapq.heappop(cola)
@@ -63,14 +62,16 @@ def traza(ini, metas, choca, dentro, cruza={}, tope=250000, doble=None):
         x, y, d = s; dx, dy = PASOS[d]; a, b = x + dx // 2, y + dy // 2; K = ((a - 1, b - 1), (a, b - 1), (a - 1, b), (a, b))
         if doble: u, v = gira(-4, 0, d); K += tuple((p + u, q + v) for p, q in K)
         T = [((x + dx, y + dy, d), 2, ("r", x, y, d), K)]
-        for l in (1, -1): _, K, (fx, fy), nd = (doble or GIROS)[d, l]; T.append(((x + fx, y + fy, nd), 34, ("c", x, y, d, l), [(x + i, y + j) for i, j in K]))      # más cara que lo que mide: pocas curvas
+        for l in (1, -1): _, K, (fx, fy), nd = (doble or GIROS)[d, l]; T.append(((x + fx, y + fy, nd), 60 if doble else 34, ("c", x, y, d, l), [(x + i, y + j) for i, j in K]))      # más cara que lo que mide: pocas curvas
         for n, k, t, K in T:
             if cruza and (z := [cruza[q] for q in K if q in cruza]):
                 if t[0] == "c" or any(e not in (None, d % 8) for e in z): continue
                 k += 4
             if n in hecho or not dentro(n[:2]) or c + k >= g.get(n, 1e9) or any(map(choca, K)): continue
             g[n] = c + k; de[n] = (s, t); heapq.heappush(cola, (c + k + h(*n[:2]), c + k, n))
-    else: return None
+    else:
+        if visto is not None: visto |= hecho
+        return None if metas else not tope
     while s in de: s, t = de[s]; P.append(t)
     return m, P[::-1]
 def piezas(camino):
@@ -217,13 +218,13 @@ class Trenes(Redes):
         c = Counter()
         for e in ents: c["rail" if e["name"] in RAILES else e["name"]] += RAILES.get(e["name"], 1)
         return c
-    def _vetado(self, caja):
+    def _vetado(self, caja, salvo=()):
         """Casillas por las que no debe pasar una vía aunque estén libres: sin explorar, cerca de un nido o pegadas a otra vía."""
         d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local A={{%d,%d},{%d,%d}} local o={x={},n={},v={}}
          for x=math.floor(A[1][1]/32),math.floor(A[2][1]/32) do for y=math.floor(A[1][2]/32),math.floor(A[2][2]/32) do if not s.is_chunk_generated({x,y}) or not (todo or f.is_chunk_charted(s,{x,y})) then o.x[#o.x+1]={x,y} end end end
          for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy",area=A}) do o.n[#o.n+1]={math.floor(e.position.x/8),math.floor(e.position.y/8)} end
          for _,e in pairs(s.find_entities_filtered{type={"straight-rail","half-diagonal-rail","curved-rail-a","curved-rail-b","legacy-straight-rail","legacy-curved-rail","rail-ramp"},area=A}) do o.v[#o.v+1]={math.floor(e.position.x),math.floor(e.position.y),e.type:find("curved") and 5 or 4} end rcon.print(helpers.table_to_json(o))''' % tuple(caja))
-        X = {tuple(c) for c in d["x"] or []}; N = {(a + i, b + j) for a, b in d["n"] or [] for i in range(-5, 6) for j in range(-5, 6)}; V = {(a + i, b + j) for a, b, r in d["v"] or [] for i in range(-r, r) for j in range(-r, r)}
+        X = {tuple(c) for c in d["x"] or []}; N = {(a + i, b + j) for a, b in d["n"] or [] for i in range(-5, 6) for j in range(-5, 6)}; V = {(a + i, b + j) for a, b, r in d["v"] or [] for i in range(-r, r) for j in range(-r, r)} - set(salvo)
         return lambda c: (c[0] // 32, c[1] // 32) in X or (c[0] // 8, c[1] // 8) in N or c in V
     def _postes_via(self, a, b, pasos, llenas, nom):
         """Postes al lado de la vía que unen las dos estaciones: (piezas, cables), o (None, None) si no caben."""

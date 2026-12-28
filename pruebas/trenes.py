@@ -15,6 +15,10 @@ def planos(mira):
         for carga in (True, False):
             e = T.estacion(1000, 501, s, carga, "transport-belt", "inserter", "small-electric-pole", 2.5, "iron-chest"); X, Y, w, h = T.caja_estacion(1000, 501, s); L = [(q["x"], q["y"]) for q in e["ents"]]
             mira(f"trenes: estación {s} {carga} cabe en su caja y no repite sitio", all(X <= x <= X + w and Y <= y <= Y + h for x, y in L) and len(set(L)) == len(L), e["ents"])
+    # el cruce de cuatro brazos: por la derecha, y con semáforo de cadena en las entradas y normal en las salidas
+    from factorio_ia import redes as R
+    c_ = (101, 51); P = R.cruce(c_); K = R.hueco_cruce(c_); mira("trenes: el cruce cabe en su hueco", all((int(e["x"]), int(e["y"])) in K for e in P)); mira("trenes: el cruce es igual por los cuatro lados", len(P) % 4 == 0 and {(e["name"], *R._mas(c_, T.gira(e["x"] - 101, e["y"] - 51, 4))) for e in P} == {(e["name"], e["x"], e["y"]) for e in P})
+    for d in T.PASOS: S = [e for e in R.brazo(c_, d) if "signal" in e["name"]]; mira(f"trenes: brazo {d} del cruce", sorted((e["name"], e["dir"]) for e in S) == sorted([("rail-chain-signal", d), ("rail-signal", (d + 8) % 16)]), S)
 def _continua(C, a, b):
     s = a
     for t in C:
@@ -47,13 +51,36 @@ def linea(J, mira):
     J.corre(.2); mira("trenes: detecta otra vía y otro tren, y para el suyo", "DANGER" in W.revisa_tren(t)[1] and "manual" in W.revisa_tren(t)[0], W.revisa_tren(t))
     W.L(S + 'for _,e in pairs(s.find_entities_filtered{type="locomotive"}) do if #e.train.carriages==1 then e.destroy() end end rcon.print(1)'); h("dismantle", "DISMANTLED", factory=t); mira("trenes: al quitarla, la muralla y la cinta quedan como estaban", muros() == antes, muros()); mira("trenes: no queda ningún tren", W.L(S + 'rcon.print(s.count_entities_filtered{type={"locomotive","cargo-wagon"}})') == "0")
 
+def cruces_mal(W):
+    """Sin fiarse del programa: desde cada sitio donde se atraviesan dos vías se retrocede raíl a raíl hasta el primer semáforo. Devuelve los que no son de cadena o no están."""
+    d = W.J('''local s=game.surfaces.nauvis local o={r={},s={},c={}} for _,e in pairs(s.find_entities_filtered{type={"straight-rail","curved-rail-a","curved-rail-b"}}) do local q={} for _,k in pairs(defines.rail_direction) do for _,z in pairs(defines.rail_connection_direction) do if z~=defines.rail_connection_direction.none then local v=e.get_connected_rail{rail_direction=k,rail_connection_direction=z} if v then q[#q+1]=v.unit_number end end end end o.r[#o.r+1]={e.unit_number,e.position.x,e.position.y,e.direction,e.name,q} end
+     for _,e in pairs(s.find_entities_filtered{type={"rail-signal","rail-chain-signal"}}) do local q={} for _,v in pairs(e.get_connected_rails()) do q[#q+1]=v.unit_number end o.s[#o.s+1]={e.name,e.position.x,e.position.y,e.direction,q} end rcon.print(helpers.table_to_json(o))''')
+    R = {r[0]: r for r in d["r"]}; sitio = {}; mal = []; de = {}
+    for n, x, y, k, q in d["s"]:
+        for u in q or []: de.setdefault(u, []).append((n, x, y, k))
+    for r in R.values():
+        if r[4] == "straight-rail": sitio.setdefault((r[1], r[2]), []).append(r)
+    dentro = [f["centro"] for f in W._cruces_red().values()]; V = {0: (0, -1), 4: (1, 0), 8: (0, 1), 12: (-1, 0)}
+    for (x, y), P in sitio.items():
+        if len({p[3] for p in P}) < 2 or any(abs(x - a) < 18 and abs(y - b) < 18 for a, b in dentro): continue
+        for p in P:
+            # el sentido de esa vía: la compañera, que va al revés, queda siempre a su izquierda
+            sent = next((s for s in ((0, 8) if p[3] == 0 else (4, 12)) if any(q[3] == p[3] for q in sitio.get((x + T.gira(-4, 0, s)[0], y + T.gira(-4, 0, s)[1]), []))), None)
+            if sent is None: mal.append((x, y, "sin pareja")); continue
+            ant, act = None, p; atras = V[(sent + 8) % 16]; antes = [u for u in p[5] if (R[u][1] - x) * atras[0] + (R[u][2] - y) * atras[1] > 0]; prim = True; visto = {p[0]}
+            while antes:
+                act = R[antes[0]]; visto.add(act[0]); S = [q for q in de.get(act[0], ()) if q[3] is not None]
+                if S: S[0][0] == "rail-chain-signal" or mal.append((x, y, *S[0])); break
+                antes = [u for u in act[5] if u not in visto]
+            else: mal.append((x, y, "sin semáforo antes"))
+    return mal
 def red(J, mira):
     """Tres líneas en una red con rotondas: comparten vías sin tocarse, y cualquier cambio en la red las para."""
     W = J.W; S = "local s,f=game.surfaces.nauvis,game.forces.player "; V = {"iron-ore": (380, 0), "copper-ore": (300, -260), "coal": (300, 260)}
     def h(a, bien, **k): r = J.ejecuta({"action": a, **k}); mira(f"red: {a} {k}", r.startswith(bien), r); return r
     W.L(S + '''s.request_to_generate_chunks({150,0},14) s.force_generate_chunk_requests() f.chart(s,{{-290,-440},{590,440}}) for _,e in pairs(s.find_entities_filtered{area={{-290,-440},{590,440}}}) do if e.force.name~="player" then e.destroy() end end
      local t={} for _,q in pairs(s.find_tiles_filtered{area={{-290,-440},{590,440}},collision_mask="water_tile"}) do t[#t+1]={name="landfill",position=q.position} end s.set_tiles(t) f.research_all_technologies()
-     local c=0 for n,q in pairs{rail=5000,locomotive=20,["cargo-wagon"]=20,["train-stop"]=12,coal=2500,["fast-inserter"]=200,["steel-chest"]=120,["medium-electric-pole"]=250,["big-electric-pole"]=200,["small-electric-pole"]=60,["transport-belt"]=1500,["underground-belt"]=40,["rail-signal"]=300,["rail-chain-signal"]=80,["electric-mining-drill"]=50} do while q>0 do local e=s.create_entity{name="steel-chest",position={-60.5+c%20,-20.5-math.floor(c/20)},force=f} c=c+1 q=q-e.insert{name=n,count=q} end end rcon.print(c)''')
+     local c=0 for n,q in pairs{rail=5000,locomotive=20,["cargo-wagon"]=20,["train-stop"]=12,coal=4000,["fast-inserter"]=200,["steel-chest"]=120,["medium-electric-pole"]=250,["big-electric-pole"]=200,["small-electric-pole"]=60,["transport-belt"]=1500,["underground-belt"]=40,["rail-signal"]=300,["rail-chain-signal"]=80,["electric-mining-drill"]=50} do while q>0 do local e=s.create_entity{name="steel-chest",position={-60.5+c%20,-20.5-math.floor(c/20)},force=f} c=c+1 q=q-e.insert{name=n,count=q} end end rcon.print(c)''')
     for i, (x, y) in V.items(): W.L(S + 'for x=-20,20 do for y=-6,6 do s.create_entity{name="%s",position={%d+x,%d+y},amount=20000} end end rcon.print(1)' % (i, x, y))
     J.C.refresca(); L = []
     for i in V: h("mine", "PLACED", item=i, per_min=600); m = list(W.F)[-1]; r = h("train", "PLACED", **{"from": m, "near": "base"}); k = list(W.F)[-1]; mira(f"red: la línea de {i} entra en la red", W.F[k].get("red"), r[-900:]); L.append((m, k))
@@ -63,6 +90,7 @@ def red(J, mira):
     for q in L: [W.F[n]["conectado"].append("power") for n in q]
     W.guarda(); J.corre(8); ve = lambda k: W.mod("revisa_tren", parada=W.F[k]["parada"], red=W._previsto(W._raiz(k)))
     for _, k in L: v = ve(k); mira(f"red: {k} descarga y no hay problemas", v.get("descargado", 0) > 300 and not W.revisa_tren(k)[1], (v, W.revisa_tren(k)))
+    mira("red: donde dos vías se atraviesan, el semáforo de antes es de cadena", not cruces_mal(W), cruces_mal(W))
     k = L[1][1]; q = W.L(S + 'local e=s.find_entities_filtered{type="rail-chain-signal"}[1] storage_q={name=e.name,position=e.position,direction=e.direction,force=f} e.destroy() rcon.print(1)'); mira("red: si falta un semáforo se paran todos", all("DANGER" in W.revisa_tren(n)[1] and "manual" in W.revisa_tren(n)[0] for _, n in L), W.revisa_tren(k))
     W.L(S + 's.create_entity(storage_q) rcon.print(1)'); mira("red: al reponerlo siguen solos", not W.revisa_tren(k)[1] and "manual" not in W.revisa_tren(k)[0], W.revisa_tren(k))
     rot = W._raiz(k); h("dismantle", "NOT DONE", factory=rot); h("dismantle", "DISMANTLED", factory=k); mira("red: al quitar una línea las demás siguen", not any(W.revisa_tren(n)[1] for _, n in L if n != k), [W.revisa_tren(n) for _, n in L if n != k])

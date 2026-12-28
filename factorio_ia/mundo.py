@@ -118,7 +118,7 @@ class Mundo(Trenes):
             if e.get("sink") or e.get("sumidero"): sale = {"c": c, "tipo": q["name"]}
         g = self.construye(R); return self.nueva(item=item, por_min=por_min, entra=entra, fluidos=flu, sale=sale, caja=self._caja_de(R), piezas=self._lista(R)), g
     @staticmethod
-    def _lista(ents): return [[e["name"], e["x"], e["y"]] for e in ents if not e.get("cambia")]
+    def _lista(ents): return [[e["name"], e["x"], e["y"], *([e["dir"]] if e["name"] == "straight-rail" else [])] for e in ents if not e.get("cambia")]
 
     # --- materiales: de la bolsa, los cofres y los inventarios; lo que falte se fabrica a mano con lo que haya, y eso lleva su tiempo
     def cuentas(self, cuenta, fundir=False, forzar=None, todo=False):
@@ -508,7 +508,7 @@ class Mundo(Trenes):
     def luz(self, n):
         """Engancha una construcción a la red eléctrica de la base."""
         f = self.F[n]
-        if "power" in f["conectado"]: raise NoSePuede(f"{n} is already on the base network")
+        if f["clase"] in ("defence", "junction"): raise NoSePuede(f"{n} needs no power")
         x0, y0, x1, y1 = f["caja"]; den = lambda p: x0 <= p[0] <= x1 and y0 <= p[1] <= y1; nom, cable, _ = self.poste()
         for m in (60, 130, 260):
             P = self.postes((x0 - m, y0 - m, x1 + m, y1 + m)); fuera = Counter({p[2]: p[5] for p in P if not den(p) and p[5]})
@@ -517,7 +517,9 @@ class Mundo(Trenes):
         if not fuera:
             if f["clase"] == "power": f["conectado"].append("power"); self.guarda(); return f"{n} is the first power plant, so its poles are now the base electric network.", {}
             raise NoSePuede("no electric network with generators within 260 tiles; build a power_plant first")
-        red = fuera.most_common(1)[0][0]; mias -= {red}; unidos = [p for p in P if p[2] == red]; M = self.mapa((x0 - m, y0 - m, x1 + m, y1 + m)); ents = []; cables = []
+        red = fuera.most_common(1)[0][0]; mias -= {red}
+        if "power" in f["conectado"] and not mias: raise NoSePuede(f"{n} is already on the base network")
+        unidos = [p for p in P if p[2] == red]; M = self.mapa((x0 - m, y0 - m, x1 + m, y1 + m)); ents = []; cables = []
         while mias:
             a, b = min(((a, b) for a in unidos for b in P if b[2] in mias), key=lambda q: math.dist(q[0][:2], q[1][:2])); act = a; pasos = 0
             while math.dist(act[:2], b[:2]) > min(act[3], b[3]) - .1:
@@ -777,13 +779,50 @@ class Mundo(Trenes):
             return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n)} with {'two belts for up to 4 sciences' if largo else 'one belt for up to 2 sciences (long-handed-inserter is not unlocked)'}. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
         raise NoSePuede(str(ult) if "ult" in locals() else "no free ground for the labs")
 
+    def defiende(self, n, k):
+        """Torretas con munición donde han atacado hace poco a una construcción; si no la han atacado, a su lado, hacia el nido más cercano."""
+        if not 1 <= k <= 12: raise NoSePuede("between 1 and 12 turrets")
+        f = self.F[n]; T = self.mod("materiales")
+        if not self.C.d["recetas"].get("gun-turret", {}).get("ok") and T.get("gun-turret", 0) < k: raise NoSePuede(f"gun-turret is not unlocked yet (technology {self.C.tec.get('gun-turret')})")
+        mias = {(q[1], q[2]) for q in f["piezas"]}; A = self.mod("caidos").get("ataques") or []; A = [q[:2] for q in A if (q[0], q[1]) in mias][-12:] if isinstance(A, list) else []
+        x0, y0, x1, y1 = (int(v) for v in f["caja"])
+        if A: a = A[-1]; A = [q for q in A if math.dist(q, a) < 12]; x0, y0, x1, y1 = (int(g(q[i] for q in A)) for g, i in ((min, 0), (min, 1), (max, 0), (max, 1)))
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; M = self.mapa((x0 - 16, y0 - 16, x1 + 16, y1 + 16)); lleno = self._libre(M)(M.lleno)
+        N = self.J('local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{type="unit-spawner",force="enemy"}) do if game.forces.player.is_chunk_charted(game.surfaces.nauvis,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o[#o+1]={e.position.x,e.position.y} end end rcon.print(helpers.table_to_json(o))'); N = sorted(N if isinstance(N, list) else [], key=lambda q: math.dist(q, (cx, cy)))[:1]
+        lejos = lambda x, y: max(x0 - x, x - x1, y0 - y, y - y1); C = [(x, y) for x in range(x0 - 9, x1 + 10) for y in range(y0 - 9, y1 + 10) if 2 <= lejos(x, y) <= 9 and not lleno(x - 2, y - 2, 4, 4)]
+        C.sort(key=lambda q: math.dist(q, N[0]) if N else math.dist(q, (cx, cy))); S = []
+        for q in C:
+            if all(math.dist(q, p) >= 4 for p in S): S.append(q)
+            if len(S) == k: break
+        if len(S) < k: raise NoSePuede(f"there is room for only {len(S)} turrets next to {n}")
+        E = [{"name": "gun-turret", "x": x, "y": y, "dir": 0} for x, y in S]; self.paga({"gun-turret": k, "firearm-magazine": 10 * k}); gasto = Counter(self.construye(E)); g, cobra = self.paga({"firearm-magazine": 10 * k}); cobra(); gasto.update(g)
+        caja = [min(x for x, _ in S) - 1, min(y for _, y in S) - 1, max(x for x, _ in S) + 1, max(y for _, y in S) + 1]; self.mod("mete", objeto="firearm-magazine", cantidad=10 * k, tipos=["ammo-turret"], area=[caja[:2], caja[2:]], pagado=True)
+        t = self.nueva(clase="defence", item="firearm-magazine", por_min=k, conectado=["power"], destino=n, caja=caja, piezas=self._lista(E))
+        return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("where enemies attacked it in the last 20 minutes" if A else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + ", with 10 magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
+    def torretas(self, n): c = self.F[n]["caja"]; return self.mod("torretas", area=[c[:2], c[2:]])
+    def caidos(self):
+        """Lo que han destruido los enemigos y sigue faltando: {construcción o None: piezas}."""
+        L = self.mod("caidos")["l"] or []; de = {(q[1], q[2]): n for n, f in self.F.items() for q in f["piezas"]}; r = {}
+        for q in L if isinstance(L, list) else []: r.setdefault(de.get((q["x"], q["y"])), []).append(q)
+        return r
+    def repara(self):
+        """Vuelve a poner lo destruido, construcción por construcción: lo que se pueda pagar."""
+        C = self.caidos()
+        if not C: raise NoSePuede("nothing is missing: enemies have destroyed none of your pieces, or they are already back")
+        bien, mal, gasto = [], [], Counter()
+        for n, L in sorted(C.items(), key=lambda q: (q[0] is None, len(q[1]))):
+            q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
+            try: gasto.update(self.construye([{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo")} for e in L])); bien.append(q)
+            except NoSePuede as e: mal.append(f"{q}: {e}")
+        if not bien: raise NoSePuede("; ".join(mal))
+        return "REPAIRED: " + "; ".join(bien) + "." + (" Still missing: " + "; ".join(mal) + "." if mal else ""), gasto
     def desmonta(self, n):
         """Quita una construcción nuestra con todas sus cintas y postes, y recupera los materiales."""
         self.C.d["ultima"] = max(int(self.C.d.get("ultima", 0)), *(int(k[1:]) for k in self.F)); f = self.F[n]
-        if f["clase"] == "junction" and (u := sorted(set(f["usa"].values()), key=lambda k: int(k[1:]))) and u != [f.get("padre")]: raise NoSePuede(f"{', '.join(k for k in u if k != f.get('padre'))} still use this roundabout; dismantle them first")
+        if f["clase"] == "junction" and (u := sorted(set(f["usa"].values()), key=lambda k: int(k[1:]))) and u != [f.get("padre")]: raise NoSePuede(f"{', '.join(k for k in u if k != f.get('padre'))} still use this junction; dismantle them first")
         self.F.pop(n)
         if f["clase"] == "train": self.mod("quita_tren", parada=f["parada"], solo=bool(f.get("red")))
-        for q in self._rotondas().values(): q["usa"] = {d: k for d, k in q["usa"].items() if k != n}
+        for q in self._cruces_red().values(): q["usa"] = {d: k for d, k in q["usa"].items() if k != n}
         r = self.mod("desmonta", piezas=f["piezas"]); muro = ""
         if f.get("muro"):
             try: self._muro(f["muro"]); muro = " The wall it crossed is closed again."

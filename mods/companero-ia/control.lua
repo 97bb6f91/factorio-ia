@@ -85,6 +85,8 @@ local function piezas(s, f, d)
     if not ok or not x then mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y .. " " .. tostring(x) break end
     hechas[#hechas + 1] = x
     if e.recipe then x.set_recipe(e.recipe); if (e.dir or 0) ~= 0 then x.direction = e.dir end end
+    if e.tope then x.get_inventory(defines.inventory.chest).set_bar(e.tope) end
+    if e.carbon then storage.carbon = storage.carbon or {}; storage.carbon[x.unit_number] = true end
     if e.pickup then x.pickup_position = { x.position.x + e.pickup[1], x.position.y + e.pickup[2] }; x.drop_position = { x.position.x + e.drop[1], x.position.y + e.drop[2] } end
   end
   if #mal > 0 then     -- se deja todo como estaba
@@ -101,7 +103,7 @@ end
 local function desmonta(s, f, d)
   local n, b = 0, bolsa()
   for _, p in pairs(d.piezas) do
-    local e = s.find_entity(p[1], { p[2], p[3] })
+    local e = p[4] and s.find_entities_filtered{ name = p[1], position = { p[2], p[3] }, radius = .1, direction = p[4] }[1] or not p[4] and s.find_entity(p[1], { p[2], p[3] })      -- donde dos vías se cruzan hay dos raíles en el mismo sitio
     if e and e.force == f and e.can_be_destroyed() then
       if not e.mine{ inventory = b, force = true, raise_destroyed = true } then e.destroy{ raise_destroy = true } end
       n = n + 1
@@ -148,13 +150,40 @@ local function fabrica(s, f, d)
   return { nuevas = apunta(s, f, d.cuenta) }
 end
 
+-- Lo que destruyen los enemigos se apunta con todo lo que hace falta para volver a ponerlo.
+script.on_event(defines.events.on_entity_died, function(ev)
+  local e = ev.entity; if e.force.name ~= "player" or not e.unit_number or e.type == "character" then return end
+  local ok, r = pcall(function() return e.type == "assembling-machine" and e.get_recipe() or nil end); local l = storage.caidos or {}; storage.caidos = l
+  local q = { name = e.name, tipo = e.type, x = e.position.x, y = e.position.y, dir = e.direction, recipe = ok and r and r.name or nil, boca = e.type == "underground-belt" and e.belt_to_ground_type or nil, tick = game.tick, enemigo = ev.force and ev.force.name == "enemy" or false }
+  if e.type == "inserter" then q.pickup = { e.pickup_position.x - q.x, e.pickup_position.y - q.y }; q.drop = { e.drop_position.x - q.x, e.drop_position.y - q.y } end
+  if e.type == "container" then local i = e.get_inventory(defines.inventory.chest); if i.supports_bar() and i.get_bar() <= #i then q.tope = i.get_bar() end; q.carbon = tren.es_carbon(e) or nil end
+  l[#l + 1] = q; if #l > 3000 then table.remove(l, 1) end
+  local a = storage.ataques or {}; storage.ataques = a; a[#a + 1] = { q.x, q.y, game.tick }; if #a > 300 then table.remove(a, 1) end
+end)
+-- Lo que sigue faltando: si alguien ya ha puesto algo en ese sitio, se olvida.
+local function caidos(s, f, d)
+  local l = {}
+  for _, q in pairs(storage.caidos or {}) do
+    local libre = q.tipo ~= "locomotive" and q.tipo ~= "cargo-wagon"
+    if libre then for _, e in pairs(s.find_entities_filtered{ position = { q.x, q.y }, radius = .3, force = f }) do if e.name == q.name and (e.type ~= "straight-rail" or e.direction == q.dir) or e.type ~= "straight-rail" and e.type ~= "entity-ghost" and e.type ~= "character" and q.tipo ~= "straight-rail" then libre = false end end end
+    if libre and not (d.olvida and d.olvida[q.name .. q.x .. "," .. q.y]) then l[#l + 1] = q end
+  end
+  storage.caidos = l; local a = {}; for _, q in pairs(storage.ataques or {}) do if game.tick - q[3] < 72000 then a[#a + 1] = q end end; return { l = l, ataques = a }
+end
+
+local function torretas(s, f, d)
+  local n, m, v, k = 0, 0, 0, 0
+  for _, e in pairs(s.find_entities_filtered{ force = f, type = "ammo-turret", area = d.area }) do local c = e.get_inventory(defines.inventory.turret_ammo).get_item_count(); n = n + 1; m = m + c; k = k + (e.kills or 0); if c < 3 then v = v + 1 end end
+  return { n = n, balas = m, vacias = v, muertos = k }
+end
+
 -- Meter objetos a mano en laboratorios, calderas u hornos.
 local function mete(s, f, d)
   local l, n = {}, 0
   if d.parada then l = tren.carbon(s, d.parada); if #l == 0 then l = tren.locomotoras(s, d.parada) end else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
-  local hay = math.min(d.cantidad, materiales(s, f)[d.objeto] or 0); local cada = #l > 0 and math.ceil(hay / #l) or 0
+  local hay = d.pagado and d.cantidad or math.min(d.cantidad, materiales(s, f)[d.objeto] or 0); local cada = #l > 0 and math.ceil(hay / #l) or 0
   for _, e in pairs(l) do local k = math.min(cada, hay - n); if k > 0 then n = n + e.insert{ name = d.objeto, count = k } end end
-  if n > 0 then cobra(s, f, { [d.objeto] = n }) end
+  if n > 0 and not d.pagado then cobra(s, f, { [d.objeto] = n }) end
   return { n = n, sitios = #l }
 end
 
@@ -164,8 +193,8 @@ local function con(fn) return function(j)
 end end
 
 remote.add_interface("companero_ia", {
-  zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), fabrica = con(fabrica), mete = con(mete),
-  tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
+  zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), fabrica = con(fabrica), mete = con(mete),
+  tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), semaforos_antes = con(tren.semaforos_antes), cambia_semaforos = con(function(s, f, d) return tren.cambia_semaforos(s, f, d, bolsa(), cobra) end), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
   materiales = con(function(s, f) return materiales(s, f) end),
   cobra = con(function(s, f, d) cobra(s, f, d.q); return { nuevas = apunta(s, f, d.cuenta or {}) } end),
   -- En un mapa recién creado, sin jugadores, se explora el principio como haría uno al llegar.

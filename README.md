@@ -107,9 +107,9 @@ En la ronda 6 no hubo errores internos de las herramientas; sí rechazaron algun
 ### Otros límites
 
 - **Solo suelo de Nauvis.** No construye en otros planetas ni en plataformas espaciales.
-- **Trenes.** Cada línea lleva un solo material sólido. Las líneas comparten una red de vías dobles, una por sentido, unidas por rotondas y con semáforos: en cada tramo hay un tren como mucho, y en una rotonda entra uno cada vez. Antes de arrancar, y cada vez que la IA mira el estado, el programa recorre la red en el juego; si falta un semáforo o hay una vía o un tren de más, para todos los trenes. Si no hay sitio o material para la red, la línea va suelta, con un tren en su propia vía.
-- **Lo que no hacen los trenes.** No usan vías elevadas. Dos vías no se cruzan nunca, así que en un sitio muy lleno puede no caber otra línea, y entonces lo dice. El carbón de los cofres que rellenan las locomotoras se repone a mano; sin carbón para el viaje, un tren se queda en su estación. Y, como en el juego normal, un tren sí puede atropellar a quien cruce la vía.
-- **Sin robots ni defensa.** No levanta torretas ni muros, y evita construir a menos de 40 casillas de un nido.
+- **Trenes.** Cada línea lleva un solo material sólido. Las líneas comparten una red de vías dobles, una por sentido, unidas por cruces de cuatro brazos (34×34) y con semáforos: en cada tramo hay un tren como mucho, y en un cruce entra uno cada vez. Una vía puede atravesar a otra a nivel, siempre en recto y con semáforo de cadena antes, así que una línea no parte la base en dos. Antes de arrancar, y cada vez que la IA mira el estado, el programa recorre la red en el juego; si falta un semáforo o hay una vía o un tren de más, para todos los trenes. Si no hay sitio o material para la red, la línea va suelta, con un tren en su propia vía.
+- **Lo que no hacen los trenes.** No usan vías elevadas. En un sitio muy lleno puede no caber otra línea, y entonces lo dice. Cada línea carga en una sola mina o fábrica. El carbón de los cofres que rellenan las locomotoras se repone a mano; sin carbón para el viaje, un tren se queda en su estación. Y, como en el juego normal, un tren sí puede atropellar a quien cruce la vía.
+- **Defensa básica.** El estado dice qué han destruido los enemigos, `repair` lo vuelve a poner y `defend` coloca torretas con munición donde han atacado. La munición se repone a mano. No levanta muros ni usa robots, y evita construir a menos de 40 casillas de un nido.
 - **Solo conecta desde cintas con un único material.** Si en tu base todo va mezclado, en cofres o en trenes, no lo verá.
 - **Una cinta por entrada.** No equilibra carriles ni amplía fábricas ya puestas: construye otra.
 - **No usa módulos, balizas ni calidad.**
@@ -128,7 +128,7 @@ modelo de IA ──► ia.py ──► copia de tu partida (Factorio sin ventana
 - `factorio_ia/acciones.py`: la lista de acciones y el prompt.
 - `factorio_ia/jugador.py`: ejecuta cada acción y cuenta el resultado.
 - `factorio_ia/trenes.py`: planos y reglas de las líneas de tren.
-- `factorio_ia/redes.py`: la red compartida: vías dobles, rotondas y semáforos, con las reglas que evitan choques y atascos.
+- `factorio_ia/redes.py`: la red compartida: vías dobles, cruces y semáforos, con las reglas que evitan choques y atascos.
 - `factorio_ia/mundo.py`: cintas, tubos, postes, minas y centrales sobre el mapa real.
 - `factorio_ia/colocador.py`, `reparto.py`, `unir.py`: diseño de las fábricas.
 - `mods/factorio-calc-ingame`: calculadora dentro del juego. Es **opcional** y no hace falta para jugar.

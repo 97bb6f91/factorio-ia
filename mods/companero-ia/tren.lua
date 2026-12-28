@@ -4,7 +4,7 @@ local VIAS = { ["straight-rail"] = 1, ["half-diagonal-rail"] = 1, ["curved-rail-
 local function parada(s, xy) return s.find_entities_filtered{ position = xy, radius = 0.5, type = "train-stop" }[1] end
 
 -- Recorre toda la vía unida a una parada. Devuelve las piezas, cuántas hay, cuántas de otras vías se cruzan y los trenes que hay encima.
-local function red(s, p)
+local function red(s, p, cortes)
   local vistas, cola, n, ajenas = {}, {}, 0, 0
   if p and p.connected_rail then cola[1] = p.connected_rail end
   while #cola > 0 do
@@ -16,7 +16,12 @@ local function red(s, p)
       end end end
     end
   end
-  for _, r in pairs(vistas) do for _, k in pairs(r.get_rail_segment_overlaps()) do if not vistas[k.unit_number] then ajenas = ajenas + 1 end end end
+  local pasa = {}; for _, c in pairs(cortes or {}) do for _, q in pairs(s.find_entities_filtered{ name = "straight-rail", position = c, radius = .3 }) do if not vistas[q.unit_number] then pasa[#pasa + 1] = q end end end      -- las que se atraviesan a propósito
+  local visto = {}
+  for _, r in pairs(vistas) do for _, k in pairs(r.get_rail_segment_overlaps()) do if not vistas[k.unit_number] and not visto[k.unit_number] then
+    visto[k.unit_number] = true; local bien = false; for _, q in pairs(pasa) do if k.is_rail_in_same_rail_segment_as(q) then bien = true end end
+    if not bien then ajenas = ajenas + 1 end
+  end end end
   local trenes = {}
   for _, t in pairs(game.train_manager.get_trains{ surface = s }) do
     for _, e in pairs{ t.front_end, t.back_end } do if e and e.rail and vistas[e.rail.unit_number] then trenes[t.id] = t end end
@@ -61,7 +66,7 @@ function M.poner(s, f, d, materiales, cobra, bolsa)
   end
   if not (a and b and a.connected_rail and b.connected_rail) then return falla("a station is not joined to the track") end
   a.backer_name = d.carga.nombre; b.backer_name = d.descarga.nombre
-  local vistas, n, ajenas, otros = red(s, a)
+  local vistas, n, ajenas, otros = red(s, a, d.red and d.red.cortes)
   if not vistas[b.connected_rail.unit_number] then return falla("the track is not continuous between the two stations") end
   if d.red then local m = cuadra(s, vistas, n, ajenas, otros, d.red); if m ~= "" then return falla(m) end
   else
@@ -99,12 +104,39 @@ function M.poner(s, f, d, materiales, cobra, bolsa)
   return { ok = true, fuel = puesto, pila = prototypes.item[d.item].stack_size, huecos = hueco }
 end
 
+-- Los semáforos que dan paso a unos raíles: donde dos vías se atraviesan tienen que ser de cadena. Devuelve los normales y los puntos sin ninguno.
+-- El juego solo da el semáforo de salida de un tramo; el de entrada está pegado a su otro extremo.
+function M.semaforos_antes(s, f, d)
+  local l, visto, faltan = {}, {}, {}
+  for _, p in pairs(d.puntos) do for _, r in pairs(s.find_entities_filtered{ name = "straight-rail", position = p, radius = .3 }) do
+    local salida, hay = {}, false
+    for _, k in pairs(defines.rail_direction) do local e = r.get_rail_segment_signal(k, false); if e then salida[e.unit_number] = true end end
+    for _, k in pairs(defines.rail_direction) do
+      local fin = r.get_rail_segment_end(k)
+      for _, e in pairs(s.find_entities_filtered{ type = { "rail-signal", "rail-chain-signal" }, position = fin.position, radius = 3.5 }) do if not salida[e.unit_number] then
+        hay = true; if e.name == "rail-signal" and not visto[e.unit_number] then visto[e.unit_number] = true; l[#l + 1] = { e.position.x, e.position.y, e.direction } end
+      end end
+    end
+    if not hay then faltan[#faltan + 1] = { r.position.x, r.position.y } end
+  end end
+  return { s = l, faltan = faltan }
+end
+function M.cambia_semaforos(s, f, d, b, cobra)
+  local n = 0
+  for _, q in pairs(d.s) do
+    local e = s.find_entities_filtered{ type = { "rail-signal", "rail-chain-signal" }, position = { q[1], q[2] }, radius = .3 }[1]
+    if e and e.name ~= d.nombre then e.mine{ inventory = b, force = true }; if s.create_entity{ name = d.nombre, position = { q[1], q[2] }, direction = q[3], force = f } then n = n + 1 end end
+  end
+  if d.paga and n > 0 then cobra(s, f, { [d.nombre] = n }) end
+  return { n = n }
+end
+
 -- Los cofres de combustible de una estación. No cuentan como almacén: lo que hay dentro es de las locomotoras.
 function M.es_carbon(e) return (storage.carbon or {})[e.unit_number] == true end
 function M.carbon(s, xy) local l = {}; for _, e in pairs(s.find_entities_filtered{ position = xy, radius = 34, type = "container" }) do if M.es_carbon(e) then l[#l + 1] = e end end return l end
 function M.revisa(s, f, d)
   local a = parada(s, d.parada); if not a then return { mal = "its loading station is gone" } end
-  local vistas, piezas, ajenas, trenes = red(s, a); local n, t, suyos, roto = 0, nil, {}, ""; for _, x in pairs(trenes) do n = n + 1 end
+  local vistas, piezas, ajenas, trenes = red(s, a, d.red and d.red.cortes); local n, t, suyos, roto = 0, nil, {}, ""; for _, x in pairs(trenes) do n = n + 1 end
   for _, x in pairs(a.get_train_stop_trains()) do t = x; suyos[#suyos + 1] = x end
   if not t then return { mal = "its train is gone" } end
   if d.red then roto = cuadra(s, vistas, piezas, ajenas, trenes, d.red); local q = storage.parados or {}; storage.parados = q
