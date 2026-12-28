@@ -467,6 +467,7 @@ class Mundo:
         f = self.F[n]; fal = [i for i in self.entradas(f) if i not in f["conectado"]] + ([] if "power" in f["conectado"] or f["clase"] == "power" else ["power"])
         if not fal and f["clase"] == "labs": return f" {n} is ready: its labs work while there is research in the queue and they hold every science it uses."
         if not fal and f["clase"] == "mine" and not f.get("destino"): return f" {n} has power and digs; its belt goes nowhere yet: use connect to take its {f['item']} where it is needed."
+        if not fal and f["clase"] == "factory" and f["sale"] and not f.get("destino") and "labs" not in f["conectado"]: return f" {n} has all its inputs and power, but its output goes nowhere yet: use connect to take its {f['item']} where it is needed."
         return f" {n} still needs: {', '.join(fal)}." if fal else f" {n} has everything it needs; wait and check that it produces."
     @staticmethod
     def entradas(f): return sorted({v for e in f["entra"] for v in e["lados"].values()} | {x["fluido"] for x in f["fluidos"]})
