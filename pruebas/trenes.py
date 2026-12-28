@@ -1,0 +1,53 @@
+"""Trenes: que los planos cumplan las reglas y que una línea de verdad cargue, cruce una muralla y una cinta, descargue y no pueda chocar."""
+import time
+from factorio_ia import trenes as T
+
+def planos(mira):
+    """Sin juego: la vía sale de una estación, llega a la otra, no pisa nada y solo cruza muros y cintas en recto."""
+    a, b = (0, 1, 4), (200, 101, 12); muro = {(x, y): None for x in (90, 91, 92) for y in range(-300, 400)}; cinta = {(120, y): 4 for y in range(-300, 400)}; tubo = {(x, 60): 0 for x in range(-300, 500)}; cruza = {**muro, **cinta, **tubo}; piedra = {(x, y) for x in range(40, 50) for y in range(-40, 60)}
+    r = T.traza(a, {b: 0}, lambda c: c in piedra, lambda p: -100 < p[0] < 300 and -200 < p[1] < 300, cruza); mira("trenes: hay camino", r and r[0] == b, r)
+    if r:
+        P, K, _ = T.piezas(r[1]); d = {(e["x"] + i, e["y"] + j): e["dir"] for e in P if e["name"] == "straight-rail" for i in (-1, 0) for j in (-1, 0)}
+        mira("trenes: rodea lo que estorba", not set(K) & piedra); mira("trenes: no se cruza a sí misma", len(set(K)) == len(K)); mira("trenes: muros y cintas, solo en recto y de través", all(c in d and cruza[c] in (None, d[c]) for c in K if c in cruza)); mira("trenes: cruza la muralla", any(c in muro for c in K))
+        mira("trenes: cada pieza empieza donde acaba la anterior", _continua(r[1], a, b))
+    mira("trenes: si no hay paso, lo dice", T.traza(a, {b: 0}, lambda c: c[0] == 60, lambda p: -100 < p[0] < 300 and -200 < p[1] < 300) is None)
+    for s in (4, 12):
+        for carga in (True, False):
+            e = T.estacion(1000, 501, s, carga, "transport-belt", "inserter", "small-electric-pole", 2.5, "iron-chest"); X, Y, w, h = T.caja_estacion(1000, 501, s); L = [(q["x"], q["y"]) for q in e["ents"]]
+            mira(f"trenes: estación {s} {carga} cabe en su caja y no repite sitio", all(X <= x <= X + w and Y <= y <= Y + h for x, y in L) and len(set(L)) == len(L), e["ents"])
+def _continua(C, a, b):
+    s = a
+    for t in C:
+        if t[1:4] != s: return False
+        x, y, d = s; s = (x + T.PASOS[d][0], y + T.PASOS[d][1], d) if t[0] == "r" else (x + T.GIROS[d, t[4]][2][0], y + T.GIROS[d, t[4]][2][1], T.GIROS[d, t[4]][3])
+    return s == (b[0], b[1], (b[2] + 8) % 16)
+
+def linea(J, mira):
+    """En una partida nueva: todo investigado, materiales de sobra, una veta lejos y una muralla con una cinta por medio."""
+    W = J.W; S = "local s,f=game.surfaces.nauvis,game.forces.player "
+    def h(a, bien, **k): r = J.ejecuta({"action": a, **k}); mira(f"trenes: {a} {k}", r.startswith(bien), r); return r
+    W.L(S + '''s.request_to_generate_chunks({180,0},9) s.force_generate_chunk_requests() f.chart(s,{{-100,-200},{460,200}}) for _,e in pairs(s.find_entities_filtered{area={{-60,-160},{440,160}}}) do if e.force.name~="player" then e.destroy() end end
+     local t={} for x=-60,440 do for y=-160,160 do if s.get_tile(x,y).collides_with("water_tile") then t[#t+1]={name="landfill",position={x,y}} end end end s.set_tiles(t)
+     for _,e in pairs(s.find_entities_filtered{name="iron-ore"}) do e.destroy() end f.research_all_technologies() for x=300,340 do for y=-6,6 do s.create_entity{name="iron-ore",position={x,y},amount=5000} end end for y=-150,150 do for x=150,151 do s.create_entity{name="stone-wall",position={x+.5,y+.5},force=f} end s.create_entity{name="transport-belt",position={140.5,y+.5},direction=8,force=f} end
+     local c=0 for n,q in pairs{rail=600,locomotive=4,["cargo-wagon"]=4,["train-stop"]=4,coal=800,["fast-inserter"]=60,["steel-chest"]=60,["medium-electric-pole"]=80,["big-electric-pole"]=40,["small-electric-pole"]=40,["transport-belt"]=900,["underground-belt"]=60,gate=60,["electric-mining-drill"]=40,["fast-transport-belt"]=200,splitter=10} do local e for i=1,10 do if q>0 then e=s.create_entity{name="steel-chest",position={-50.5+c,-150.5},force=f} c=c+1 q=q-e.insert{name=n,count=q} end end end rcon.print(c)''')
+    J.C.refresca(); muros = lambda: W.L(S + 'local o={} for _,n in pairs{"stone-wall","gate","transport-belt","underground-belt"} do o[#o+1]=n.."="..s.count_entities_filtered{name=n,area={{138,-160},{153,160}}} end rcon.print(table.concat(o," "))')
+    antes = muros(); h("mine", "PLACED", item="iron-ore", per_min=600); m = list(W.F)[-1]; r = h("train", "PLACED", **{"from": m, "near": "base"})
+    if not r.startswith("PLACED"): return
+    t = list(W.F)[-1]; en = muros(); mira("trenes: la muralla se cruza con puertas y la cinta por debajo", "gates" in r and "gate=4" in en and "underground-belt=2" in en, (en, r[:700]))
+    x, y = W.F[t]["caja"][:2]; W.L(S + 'for _,p in pairs(s.find_entities_filtered{type="electric-pole"}) do local q=s.find_non_colliding_position("electric-energy-interface",p.position,3,.5) if q then local e=s.create_entity{name="electric-energy-interface",position=q,force=f} e.electric_buffer_size=1e9 e.power_production=1e7 e.energy=1e9 end end rcon.print(1)')
+    for q in (m, t): W.F[q]["conectado"].append("power")
+    W.guarda(); J.corre(5); v = W.mod("revisa_tren", parada=W.F[t]["parada"]); mira("trenes: carga, viaja y descarga", v.get("descargado", 0) > 300 and v["trenes"] == 1 and not v["ajenas"], v); mira("trenes: sin problemas", not W.revisa_tren(t)[1], W.revisa_tren(t))
+    h("train", "NOT DONE", **{"from": m, "near": "base"}); h("train", "NOT DONE", **{"from": t, "near": "base"}); h("feed", "FED", item="coal", count=20, to=t); h("feed", "NOT DONE", item="iron-ore", count=20, to=t)
+    px, py = W.F[t]["parada"]; W.L(S + 'local p=s.find_entities_filtered{type="train-stop",position={%s,%s},radius=1}[1] local r=p.connected_rail local k=p.direction==12 and -1 or 1 for i=1,6 do s.create_entity{name="straight-rail",position={r.position.x+2*k*i,r.position.y},direction=4,force=f} end s.create_entity{name="locomotive",position={r.position.x+8*k,r.position.y},direction=4,force=f} rcon.print(1)' % (px, py))
+    J.corre(.2); mira("trenes: detecta otra vía y otro tren, y para el suyo", "DANGER" in W.revisa_tren(t)[1] and "manual" in W.revisa_tren(t)[0], W.revisa_tren(t))
+    W.L(S + 'for _,e in pairs(s.find_entities_filtered{type="locomotive"}) do if #e.train.carriages==1 then e.destroy() end end rcon.print(1)'); h("dismantle", "DISMANTLED", factory=t); mira("trenes: al quitarla, la muralla y la cinta quedan como estaban", muros() == antes, muros()); mira("trenes: no queda ningún tren", W.L(S + 'rcon.print(s.count_entities_filtered{type={"locomotive","cargo-wagon"}})') == "0")
+
+if __name__ == "__main__":
+    import sys
+    from factorio_ia import juego
+    from factorio_ia.jugador import Partida
+    F = []; n = [0]; t0 = time.time()
+    def mira(q, b, det=""): n[0] += 1; b or (F.append(q), print("   MAL ", q, str(det)[:700], flush=True))
+    planos(mira)
+    if "--rapido" not in sys.argv: juego.prepara(None, True, "4242"); juego.enciende(); linea(Partida(), mira); juego.para()
+    print(f"{n[0] - len(F)} de {n[0]} bien en {time.time() - t0:.0f} s"); sys.exit(bool(F))

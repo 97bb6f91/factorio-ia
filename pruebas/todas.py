@@ -15,7 +15,7 @@ def _pasa(rapido):
         if not bien: fallos.append(q); print(f"   MAL  {q}: {str(det)[:700]}", flush=True)
     def parte(t): print(f"[{time.time() - t0:.0f}s] {t}", flush=True)
     from . import sin_juego
-    parte("Sin juego: configuración, modelo, MCP, repositorio"); sin_juego.pasa(mira)
+    parte("Sin juego: configuración, modelo, MCP, repositorio"); sin_juego.pasa(mira); from . import trenes; trenes.planos(mira)
     if not rapido:
         from factorio_ia import juego
         try:
@@ -24,6 +24,7 @@ def _pasa(rapido):
             for modo in ("rapidas", "juego"): k, f = herramientas.pasa(modo); n[0] += k; fallos += f
             parte("Partida nueva: de las manos vacías a la ciencia automática"); from factorio_ia.jugador import Partida; from . import partida_nueva, cliente_mcp
             partida_nueva.pasa(Partida(), mira); parte("Servidor MCP con un cliente de prueba"); cliente_mcp.pasa(mira, lambda t: print("      " + t, flush=True))
+            parte("Trenes: una línea entera"); juego.para(); juego.prepara(None, True, "4242"); juego.enciende(); trenes.linea(Partida(), mira)
         except Exception as e: import traceback; traceback.print_exc(); mira(f"prueba interrumpida: {type(e).__name__}", False, e)
         finally: juego.para()
     print(f"{n[0] - len(fallos)} de {n[0]} pruebas bien en {time.time() - t0:.0f} s." + (f" FALLAN: {fallos}" if fallos else " Todo pasa.")); return bool(fallos)

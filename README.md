@@ -107,7 +107,8 @@ En la ronda 6 no hubo errores internos de las herramientas; sí rechazaron algun
 ### Otros límites
 
 - **Solo suelo de Nauvis.** No construye en otros planetas ni en plataformas espaciales.
-- **Sin trenes, robots ni defensa.** No levanta torretas ni muros, y evita construir a menos de 40 casillas de un nido.
+- **Trenes sencillos.** Cada línea lleva un solo material sólido, con un tren en una vía propia que nunca toca otra: por eso no pueden chocar entre ellos. Cruza murallas con puertas, y cintas y tubos por encima. No usa vías elevadas ni señales, y el carbón de las locomotoras se repone a mano. Como en el juego normal, un tren sí puede atropellar a quien cruce la vía.
+- **Sin robots ni defensa.** No levanta torretas ni muros, y evita construir a menos de 40 casillas de un nido.
 - **Solo conecta desde cintas con un único material.** Si en tu base todo va mezclado, en cofres o en trenes, no lo verá.
 - **Una cinta por entrada.** No equilibra carriles ni amplía fábricas ya puestas: construye otra.
 - **No usa módulos, balizas ni calidad.**
@@ -125,6 +126,7 @@ modelo de IA ──► ia.py ──► copia de tu partida (Factorio sin ventana
 
 - `factorio_ia/acciones.py`: la lista de acciones y el prompt.
 - `factorio_ia/jugador.py`: ejecuta cada acción y cuenta el resultado.
+- `factorio_ia/trenes.py`: planos y reglas de las líneas de tren.
 - `factorio_ia/mundo.py`: cintas, tubos, postes, minas y centrales sobre el mapa real.
 - `factorio_ia/colocador.py`, `reparto.py`, `unir.py`: diseño de las fábricas.
 - `mods/factorio-calc-ingame`: calculadora dentro del juego. Es **opcional** y no hace falta para jugar.

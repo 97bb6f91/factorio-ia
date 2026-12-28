@@ -56,6 +56,8 @@ class Partida:
                 m = D.get(self.C.receta(f["item"]) or f["item"]) or D.get(f["item"])
                 if m and not m["hecho"]: r[n] = f"it has made no {f['item']} yet"
                 elif m and not m["w"] and not m["llena"]: r[n] = f"it is stopped now: {', '.join(d_(m['otros'])) or 'not working'}" + (f" (missing {', '.join(d_(m['falta']))})" if d_(m["falta"]) else "")
+            elif f["clase"] == "train":
+                if (m := self.W.revisa_tren(n)[1]): r[n] = m
             elif f["clase"] in ("mine", "power", "labs") and D and not any(m["w"] or m["llena"] for m in D.values()):
                 r[n] = "none of its machines works: " + ", ".join({k for m in D.values() for k in d_(m["otros"])})
             if f["clase"] == "labs" and D and any("missing_science_packs" in d_(m["otros"]) for m in D.values()):
@@ -126,11 +128,12 @@ class Partida:
         l.append(("Your constructions:" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); mal = self.fallos(D)
         for n, f in self.W.F.items():
             c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; sitio = self.W.donde(n)
-            t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {f['por_min']:g}/min", "power": f"power plant of {f['por_min']:g} MW", "labs": f"{f['por_min']} labs"}[f["clase"]]
+            t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {f['por_min']:g}/min", "power": f"power plant of {f['por_min']:g} MW", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs"}[f["clase"]]
             l.append(f"- {n}: {t}, {sitio}. Power: {'connected' if 'power' in c else 'NOT connected'}." + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
                      + ("" if f["clase"] in ("power", "labs") else " Output: goes to the labs." if "labs" in c else f" Output: goes to {f['destino']}." if f.get("destino") else " Output: not connected."))
             if D[n]: l.append("  Inside: " + "; ".join(f"{k} {v['w']}/{v['n']} working" + (f", {v['llena']} idle, enough made" if v["llena"] else "") + (", " + ", ".join(f"{b} {a}" for a, b in d_(v["otros"]).items()) if d_(v["otros"]) else "") + (" (missing: " + ", ".join(d_(v["falta"])) + ")" if d_(v["falta"]) else "") + (f", {v['hecho']} made so far" if v["hecho"] else "") for k, v in D[n].items()) + ".")
-            suelta = f["clase"] in ("factory", "mine") and not f.get("destino") and "labs" not in c
+            if f["clase"] == "train": l.append(f"  Now: {self.W.revisa_tren(n)[0]}.")
+            suelta = f["clase"] in ("factory", "mine", "train") and not f.get("destino") and "labs" not in c
             l.append(f"  PROBLEM: {mal[n]}." if n in mal else "  It works, but nothing uses its output yet: connect it to something, or dismantle it." if suelta else "  Works.")
         return "\n".join(l)
 
@@ -181,7 +184,7 @@ class Partida:
         try: t = self._hace(a)
         except NoSePuede as e: t = f"NOT DONE: {e}."
         t += self._cobra_tiempo()
-        if a.get("action") in ("build", "connect", "power", "labs", "mine", "power_plant", "dismantle") and not t.startswith("NOT"): self.obra = int(self.W.L("rcon.print(game.tick)"))
+        if a.get("action") in ("build", "connect", "power", "labs", "mine", "train", "power_plant", "dismantle") and not t.startswith("NOT"): self.obra = int(self.W.L("rcon.print(game.tick)"))
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
         return t
     def _hace(self, a):
@@ -197,6 +200,7 @@ class Partida:
             x = self.H.lista[-1]["sale"]; self.H.lista, self.H.hechas, self.H.disenos = [], set(), {}; return f"PLAN DROPPED: the plan for {x} is forgotten; nothing of it was on the map. build now makes the last requirements on its own."
         if k == "dismantle": return W.desmonta(self.fab(a["factory"]))
         if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"])))
+        if k == "train": return self._g(W.tren(self.fab(a["from"]), None if a["near"].strip().lower() in ("base", "center", "centre", "") else self.fab(a["near"])))
         if k == "power_plant": return self._g(W.central(a["mw"]))
         if k == "labs": return self._g(W.laboratorios(a["count"], self.corre))
         if k == "connect":
@@ -212,8 +216,9 @@ class Partida:
         if k == "craft": return self._fabrica(self.item(a["item"]), min(2000, a["count"]))
         if k == "feed":
             it = self.item(a["item"]); todos = a["to"].lower().startswith("lab"); f = None if todos else W.F[self.fab(a["to"])]; labs = todos or f["clase"] == "labs"
+            if not labs and f["clase"] == "train" and it not in ("coal", "solid-fuel", "rocket-fuel", "nuclear-fuel", "wood"): raise NoSePuede("the locomotives take fuel by hand, for example coal; the wagons are filled by the arms of the station")
             if labs and not it.endswith("science-pack"): raise NoSePuede("labs only take science packs")
-            r = W.mod("mete", objeto=it, cantidad=a["count"], tipos=["lab"] if labs else ["boiler", "furnace"], **({} if todos else {"area": [f["caja"][:2], f["caja"][2:]]}))
+            r = W.mod("mete", objeto=it, cantidad=a["count"], tipos=["lab"] if labs else ["boiler", "furnace"], **({"parada": f["parada"]} if f and f["clase"] == "train" else {} if todos else {"area": [f["caja"][:2], f["caja"][2:]]}))
             if not r["n"]: raise NoSePuede("there are no labs" if labs and not r["sitios"] else f"nothing there takes {it}" if W.mod("materiales").get(it) else f"there is no {it} in stock")
             self.corre(.05); q = W.mod("materiales"); q = (q if isinstance(q, dict) else {}).get(it, 0)          # unos segundos, para que el estado ya lo cuente
             return f"FED {r['n']} {it} by hand into {r['sitios']} machines." + (f" You asked for {a['count']}: " + (f"they are full, {q} {it} stay in stock." if q else "there was no more in stock.") if r["n"] < a["count"] else f" {q} left in stock.")
