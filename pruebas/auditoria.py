@@ -222,6 +222,11 @@ def con_juego(J, mira):
     W.F["F995"] = {**base, "clase": "factory", "item": "automation-science-pack", "caja": caj(-20, -4, 0, 4)}; r = [round(W.gasta(i, "F995"), 1) for i in ("iron-plate", "copper-plate")]; W.F.pop("F995")
     mira("gasto: lo marca el producto final, no las máquinas intermedias", r == [12, 6], r)      # la máquina de engranajes sola gastaría 120
     W.L(S + 'for _,e in pairs(s.find_entities_filtered{force=f,area={{%d-24,%d-10},{%d+16,%d+10}}}) do e.destroy() end rcon.print(1)' % (lx, ly, lx, ly))
+    # el ritmo de una mina es el mismo en el estado largo, en el resumido y en su ficha, y no cuenta los taladros sin mineral
+    W.F["F996"] = {**base, "clase": "mine", "item": "iron-ore", "por_min": 240, "conectado": ["power"], "destino": "F1", "sale": {"c": [lx, ly], "tipo": "transport-belt"}, "caja": caj(-20, -4, 0, 4), "piezas": [["electric-mining-drill", 0, 0]] * 8}; dv = J.dentro
+    J.dentro = lambda: {**dv(), "F996": {"electric-mining-drill": {"n": 7, "w": 5, "llena": 0, "hecho": 0, "otros": {"no_minable_resources": 2}, "falta": {}}}}
+    v = jugador.TOPE_ESTADO; jugador.TOPE_ESTADO = 10**6; a = J.estado(); jugador.TOPE_ESTADO = 10; b = J.estado(); jugador.TOPE_ESTADO = v; J.dentro = dv; W.F.pop("F996")
+    mira("mina: su ritmo es el mismo en todos los informes y no cuenta los taladros agotados", "F996: mine of iron-ore, up to 150/min (240/min when it was placed)" in a and "F996 iron-ore mine 150/min to F1" in b, (a[-900:], b[-900:]))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
