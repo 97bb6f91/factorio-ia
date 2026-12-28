@@ -2,7 +2,7 @@
 import math
 from collections import Counter
 from .planos import *
-from .redes import Redes
+from .redes import Redes, caja_anden
 class Trenes(Redes):
     redes_ = True      # las pruebas lo quitan para probar líneas sueltas
     """La parte de Mundo que pone y vigila las líneas de tren."""
@@ -58,35 +58,49 @@ class Trenes(Redes):
                     if lleno(X, Y, w, h): continue
                     p = (x - 26, y + 4) if s == 4 else (x + 6, y - 5)
                     if len(des) > 1 and max(q[0] for q in salidas) > p[0] - 8: continue      # dos cintas necesitan sitio para llegar por la izquierda
-                    A.append((max(abs(p[0] - q[0]) + abs(p[1] - q[1]) for q in salidas) + (0 if p[0] > o[0] else 30) + abs(x - m[0]) * .3 + abs(y - m[1]) * .3, (x, y, s)))
+                    A.append((bool(lleno(*caja_anden(x, y, s))), max(abs(p[0] - q[0]) + abs(p[1] - q[1]) for q in salidas) + (0 if p[0] > o[0] else 30) + abs(x - m[0]) * .3 + abs(y - m[1]) * .3, (x, y, s)))
         B = [((c[0] + 33) & ~1, (c[1] + 4) | 1, 4) for c in self.sitios(34, 12, [m], izq=0)[:40]]; B += [(x - 30, y, 12) for x, y, _ in B]; B.sort(key=lambda c: abs(c[0] - m[0]) + abs(c[1] - m[1]) + .5 * (abs(c[0] - o[0]) + abs(c[1] - o[1])))
         # si el sitio libre queda tan lejos como la propia mina, el tren no ahorra nada
-        cerca_ = [abs(c[0] - m[0]) + abs(c[1] - m[1]) for c in B]; B = [c for c, l in zip(B, cerca_) if recto - l >= 90][:24]
+        cerca_ = [abs(c[0] - m[0]) + abs(c[1] - m[1]) for c in B]; B0 = [c for c, l in zip(B, cerca_) if recto - l >= 90]
+        b4, b12 = [c for c in B0 if c[2] == 4][:12], [c for c in B0 if c[2] == 12][:12]; B = [c for q in zip(b4, b12) for c in q] + b4[len(b12):] + b12[len(b4):]
         if cerca_ and not B: raise NoSePuede(f"the nearest free ground for a station (32x10 tiles) is {min(cerca_)} tiles from there, so a train would save almost nothing: use connect")
         if not A: raise NoSePuede(f"no free ground of 32x10 tiles for a station near the output of {de}")
         if not B: raise NoSePuede("no free ground of 32x10 tiles for a station there")
-        L = []
-        for _, c in sorted(A):
-            if all(abs(c[0] - k[0]) + abs(c[1] - k[1]) > 12 or c[2] != k[2] for k in L): L.append(c)
-            if len(L) == 8: break
+        malo0 = self._vetado((o[0] - 90, o[1] - 70, o[0] + 90, o[1] + 70)); por = {4: [], 12: []}
+        vet = lambda c, fn: any(malo0((X + i, Y + j)) for X, Y, w, h in [fn(*c)] for i in range(0, w, 2) for j in range(0, h, 2))
+        for paso in (True, False):      # primero donde también cabe el desvío a vía doble; en los dos sentidos, por si un lado está tapado
+            for an, sc, c in sorted(A):
+                q = por[c[2]]
+                if paso and an or len(q) == 4 or any(abs(c[0] - k[0]) + abs(c[1] - k[1]) <= 12 for _, k in q) or vet(c, caja_anden if paso else caja_estacion): continue
+                q.append((sc, c))
+        d1, d2 = sorted((por[4], por[12]), key=lambda q: q[0][0] if q else 1e9)
+        L = [c for a, b in zip(d1, d2) for _, c in (a, b)] + [c for _, c in d1[len(d2):] + d2[len(d1):]]
+        if not L: raise NoSePuede(f"the free ground for a station near the output of {de} is too close to {', '.join(q for q in self._que_tapa(*o, 60) if q in ('enemy nests', 'other tracks', 'unexplored land')) or 'enemy nests, other tracks or unexplored land'}")
         # todas comparten red desde la primera: una red en árbol nunca parte el mapa en dos. Si no hay sitio o material, va suelta
         red = ""
         if self.redes_:
             try: return self.linea_red(des, total, item, o, m, L, B, plano, nom, cinta, mueve, fuel)
             except NoSePuede as e: red = f" It has its own separate track, because it could not join a shared network: {e}."
-        L = L[:4]
+        L = L[:6]
         x0, y0, x1, y1 = self._caja(*[c[:2] for c in L + B], m=90); M = self.mapa((x0, y0, x1, y1)); malo = self._vetado((x0, y0, x1, y1)); ult = "no free way for the track between the two places: water, cliffs, buildings, nests or other tracks close it"
         dentro = lambda p: x0 + 2 < p[0] < x1 - 2 and y0 + 2 < p[1] < y1 - 2; llenas = set(M.lleno)
         muros, lineas_, bajo = self._pasos_de((x0, y0, x1, y1)); cruza = {**dict.fromkeys(muros), **lineas_}
         def hueco(c, borde=1): X, Y, w, h = caja_estacion(*c); return {(X + i, Y + j) for i in range(-borde, w + borde) for j in range(-borde, h + borde)}
         boca = lambda c: {(c[0] + (i if c[2] == 4 else -1 - i), c[1] + j) for i in (0, 1) for j in (-1, 0)}
         metas = {b: 1.5 * (abs(b[0] - m[0]) + abs(b[1] - m[1])) for b in B if not hueco(b, 0) & llenas and not any(malo(k) for k in hueco(b, 0))}      # cuanto más cerca del destino, mejor
+        mejor = None
         for a in L:
             Ka = hueco(a) - boca(a); quedan = dict(metas)
             if any(malo(k) for k in Ka): continue
             for _ in range(8):      # si el juego rechaza alguna pieza, se rodea ese punto
-                r = traza(a, {b: k for b, k in quedan.items() if not hueco(b, 0) & Ka}, lambda c: c in llenas and c not in cruza or c in Ka or malo(c), dentro, cruza)
-                if not r: break
+                Q = {b: k for b, k in quedan.items() if not hueco(b, 0) & Ka}
+                if not Q: break
+                v = set(); r = traza(a, Q, lambda c: c in llenas and c not in cruza or c in Ka or malo(c), dentro, cruza, visto=v)
+                if not r:
+                    if v:
+                        p = min(v, key=lambda q: abs(q[0] - m[0]) + abs(q[1] - m[1]))
+                        if not mejor or abs(p[0] - m[0]) + abs(p[1] - m[1]) < abs(mejor[0] - m[0]) + abs(mejor[1] - m[1]): mejor = p
+                    break
                 b, C = r; K = Ka | (hueco(b) - boca(b))
                 V, casillas, pasos = piezas(C)
                 if K & set(casillas): quedan.pop(b); continue      # el camino pasa por encima de la propia estación
@@ -99,6 +113,8 @@ class Trenes(Redes):
                 r = self.mod("cabe_todo", ents=[e for e in ents if e not in puertas and not (e["name"] == "straight-rail" and {(e["x"] + i, e["y"] + j) for i in (-1, 0) for j in (-1, 0)} & tapan)])
                 if r["mal"]: llenas |= {(math.floor(i) + u, math.floor(j) + v) for i, j in r["mal"] for u in (-1, 0) for v in (-1, 0)}; ult = "the game refuses some pieces of the track"; continue
                 t, g = self._pon_tren(des, total, item, pa, pb, ents, cables, casillas, largo, cinta, mueve, fuel, E, muro); return t + red, g
+        if ult.startswith("no free way") and (p := mejor or (B[0] if not metas else L[0])):
+            if (que := self._que_tapa(p[0], p[1])): ult = f"no free way for the track between the two places: blocked around ({p[0]},{p[1]}) by {', '.join(que)}"
         raise NoSePuede(ult)
 
     def _pon_tren(self, des, total, item, pa, pb, ents, cables, casillas, largo, cinta, mueve, fuel, E, muro=()):
@@ -180,6 +196,17 @@ class Trenes(Redes):
          for _,e in pairs(s.find_entities_filtered{type={"straight-rail","half-diagonal-rail","curved-rail-a","curved-rail-b","legacy-straight-rail","legacy-curved-rail","rail-ramp"},area=A}) do o.v[#o.v+1]={math.floor(e.position.x),math.floor(e.position.y),e.type:find("curved") and 5 or 4} end rcon.print(helpers.table_to_json(o))''' % tuple(caja))
         X = {tuple(c) for c in d["x"] or []}; N = {(a + i, b + j) for a, b in d["n"] or [] for i in range(-5, 6) for j in range(-5, 6)}; V = {(a + i, b + j) for a, b, r in d["v"] or [] for i in range(-r, r) for j in range(-r, r)} - set(salvo)
         return lambda c: (c[0] // 32, c[1] // 32) in X or (c[0] // 8, c[1] // 8) in N or c in V
+    def _que_tapa(self, x, y, r=28):
+        """Qué obstáculos concretos hay alrededor de (x, y) cuando no se encuentra paso para la vía."""
+        d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local A={{%d,%d},{%d,%d}} local o={}
+         if s.count_tiles_filtered{area=A,collision_mask="water_tile",limit=1}>0 then o[#o+1]="water" end
+         if s.count_entities_filtered{area=A,type="cliff",limit=1}>0 then o[#o+1]="cliffs" end
+         if s.count_entities_filtered{area={{%d,%d},{%d,%d}},force="enemy",type={"unit-spawner","turret"},limit=1}>0 then o[#o+1]="enemy nests" end
+         if s.count_entities_filtered{area=A,type={"straight-rail","half-diagonal-rail","curved-rail-a","curved-rail-b","legacy-straight-rail","legacy-curved-rail","rail-ramp"},limit=1}>0 then o[#o+1]="other tracks" end
+         if s.count_entities_filtered{area=A,force=f,limit=1}>0 then o[#o+1]="buildings" end
+         for cx=math.floor(A[1][1]/32),math.floor(A[2][1]/32) do for cy=math.floor(A[1][2]/32),math.floor(A[2][2]/32) do if not s.is_chunk_generated({cx,cy}) or not (todo or f.is_chunk_charted(s,{cx,cy})) then o[#o+1]="unexplored land" break end end if o[#o]=="unexplored land" then break end end
+         rcon.print(helpers.table_to_json(o))''' % (x - r, y - r, x + r, y + r, x - r - 40, y - r - 40, x + r + 40, y + r + 40))
+        return d if isinstance(d, list) else []
     def _postes_via(self, a, b, pasos, llenas, nom):
         """Postes al lado de la vía que unen las dos estaciones: (piezas, cables), o (None, None) si no caben."""
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; grande = self.C.d["recetas"].get("big-electric-pole", {}).get("ok") or T.get("big-electric-pole", 0) >= len(pasos) // 12 + 4
