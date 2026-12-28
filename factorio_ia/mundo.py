@@ -375,6 +375,19 @@ class Mundo(Planoteca, Trenes):
             s = self.F[n]["sale"]; largo = sum(abs(e["c"][0] - s["c"][0]) + abs(e["c"][1] - s["c"][1]) + 4 for e in f["entra"] if item in e["lados"].values()); self.paga({s["tipo"]: math.ceil(largo * 1.05)})
         previo = self.mezclas(a); metas = [((e["mezcla"][0], e["mezcla"][1] + (-1 if k == "1" else 1)), S if k == "1" else N) for e in f["entra"] for k, v in e["lados"].items() if v == item] + [(tuple(b["c"]), b["d"]) for b in bocas]
         pide = 0 if libre else self.gasta(item, a)
+        vieja, cabos = self._linea_vieja(item, f)
+        if vieja and not cabos and (D := self._duenos(vieja[0], item)):      # su línea sigue unida a otra de las nuestras: solo faltaba apuntarlo
+            for k in D:
+                if a not in self.F[k].setdefault("ramas", []): self.F[k]["ramas"].append(a)
+            f["conectado"].append(item); self.guarda(); return f"CONNECTED: the {item} line that {a} already had still stands, and {', '.join(D)} feeds it. Nothing had to be built." + self.espera(a), dict(previo)
+        if cabos:      # la línea de antes se quedó sin quien la llene: se alarga desde su principio, y revive también lo que sale de ella
+            ult = ""
+            for c in cabos:
+                try: return self._alarga(item, a, n if libre else None, c, vieja, pide)
+                except NoSePuede as e:
+                    if "not enough materials" in str(e): raise
+                    ult = str(e)
+            raise NoSePuede(f"{a} still has its old {item} line, which starts at {cabos[0][0][0]},{cabos[0][0][1]} and has nothing behind it, and it cannot be extended: {ult}")
         self.usa_plano = a if bocas else None
         try: ents, p = self.lleva(item, metas, ((self.F[n]["sale"]["c"][0], self.F[n]["sale"]["c"][1]), E) if libre else None, self.F[n]["sale"]["tipo"] if libre else "transport-belt", pide=pide)
         finally: self.usa_plano = None
@@ -394,6 +407,33 @@ class Mundo(Planoteca, Trenes):
          local function mete(q) if q and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end
          while cola[i] and i<6000 do local e=cola[i] i=i+1 if e.type=="transport-belt" then local k=math.floor(e.position.x)..","..math.floor(e.position.y) o[k]=(o[k] or 0)+1 end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end end end rcon.print(helpers.table_to_json(o))''' % ",".join(f"{{{x},{y}}}" for x, y in puntos))
         return {tuple(map(int, k.split(","))): n for k, n in r.items()} if isinstance(r, dict) else {}
+    def _linea_vieja(self, item, f):
+        """La línea que una construcción ya tuvo para ese material: (sus cintas que siguen en pie, [(casilla, dirección)] desde donde se puede volver a llenar)."""
+        L = f.get("lineas", {}).get(item) or []
+        if not L: return [], []
+        r = self.J("""local s=game.surfaces.nauvis local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,force="player",type={"transport-belt","underground-belt"}}[1] local o={} if b then local vis,cola,i={[b.unit_number]=true},{b},1
+         while cola[i] and i<6000 do local e=cola[i] i=i+1 local I=e.belt_neighbours.inputs if e.type=="underground-belt" and e.belt_to_ground_type=="output" then local q=e.underground_belt_neighbour if q then I[#I+1]=q end end
+          if #I==0 and e.type=="transport-belt" then o[#o+1]={math.floor(e.position.x),math.floor(e.position.y),e.direction} end for _,q in pairs(I) do if not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end end end rcon.print(helpers.table_to_json{pie=b~=nil,o=o})""" % tuple(L[0][:2]))
+        if not r["pie"]: return [], []
+        if self._duenos(L[0], item): return L, []
+        mina = {(q[0], q[1]) for q in L}; C = []
+        for x, y, d in sorted(r["o"] or [], key=lambda q: (q[0], q[1]) not in mina):
+            dx, dy = PASO[d]; C += [((x - ex, y - ey), k) for k, (ex, ey) in PASO.items() if (ex, ey) != (-dx, -dy)]      # por detrás o por los lados
+        return (L, C) if C else ([], [])
+    def _alarga(self, item, a, n, cabo, vieja, pide):
+        s = self.F[n]["sale"] if n else None; f = self.F[a]; ents, p = self.lleva(item, [cabo], (tuple(s["c"]), E) if n else None, s["tipo"] if n else "transport-belt", pide=pide); flujo = "" if n else self._flujo(p, item, a, pide); g = self.construye(ents, de=a)
+        if n: self.F[n]["destino"] = a
+        else:
+            for k in self._duenos(p, item):
+                if a not in self.F[k].setdefault("ramas", []): self.F[k]["ramas"].append(a)
+        f["lineas"][item] = vieja + [[math.floor(e["x"]), math.floor(e["y"]), e["dir"]] for e in ents if e["name"] in SALTO]; f["conectado"].append(item); self.guarda()
+        otras = sorted(k for k, q in self.F.items() if k != a and item in self.entradas(q) and item not in q["conectado"] and (z := q.get("lineas", {}).get(item)) and set(self._duenos(z[0], item)) & set(self._duenos(vieja[0], item)))
+        for k in otras:
+            for d in self._duenos(vieja[0], item):
+                if k not in self.F[d].setdefault("ramas", []): self.F[d]["ramas"].append(k)
+            self.F[k]["conectado"].append(item)
+        if otras: self.guarda()
+        return f"CONNECTED: {a} still had its old {item} line with nothing behind it; {len(ents)} pieces now join it to {n or f'the belt at {p[0]},{p[1]}'}." + (f" {', '.join(otras)}, fed from that same line, get{'s' if len(otras) == 1 else ''} {item} again too." if otras else "") + flujo + self.espera(a), g
     def _duenos(self, p, item):
         """Las construcciones nuestras cuya salida llega a la cinta p, siguiéndola hacia atrás."""
         S = {n: f["sale"]["c"] for n, f in self.F.items() if f["item"] == item and f["sale"]}
@@ -1059,6 +1099,34 @@ class Mundo(Planoteca, Trenes):
     def alimenta(self, n, item):
         """Las construcciones nuestras que le llevan ese material."""
         return [k for k, q in self.F.items() if q["item"] == item and (q.get("destino") == n or n in q.get("ramas", ()))]
+    def _postes_de_otros(self, piezas):
+        """De los postes que se van a quitar, los que hay que dejar: sin ellos se partiría la red o se quedaría sin luz algo que no se quita."""
+        mios = [p for p in piezas if "pole" in p[0] or p[0] == "substation"]
+        if not mios: return []
+        r = self.J("""local s=game.surfaces.nauvis local W=defines.wire_connector_id.pole_copper local suyas,fuera={},{} for _,p in pairs(helpers.json_to_table([=[%s]=])) do for _,e in pairs(s.find_entities_filtered{name=p[1],position={p[2],p[3]},radius=.3,force="player"}) do fuera[e.unit_number or 0]=true if e.type=="electric-pole" then suyas[#suyas+1]=e end end end
+         local vis,cola,i={},{},1 for _,e in pairs(suyas) do if not vis[e.unit_number] then vis[e.unit_number]=true cola[#cola+1]=e end end local R={}
+         while cola[i] do local e=cola[i] i=i+1 local v={} local c=e.get_wire_connector(W,false) for _,q in pairs(c and c.connections or {}) do local t=q.target.owner if t.valid and t.type=="electric-pole" then v[#v+1]=t.unit_number if not vis[t.unit_number] then vis[t.unit_number]=true cola[#cola+1]=t end end end R[#R+1]={e.unit_number,v} end
+         local U,ya={},{} for _,p in pairs(suyas) do local d=p.prototype.get_supply_area_distance(p.quality) local P=p.position
+          for _,e in pairs(s.find_entities_filtered{area={{P.x-d,P.y-d},{P.x+d,P.y+d}},force="player"}) do if e.unit_number and not fuera[e.unit_number] and not ya[e.unit_number] and e.type~="electric-pole" and e.prototype.electric_energy_source_prototype then ya[e.unit_number]=true local b=e.bounding_box local c={}
+           for _,q in pairs(s.find_entities_filtered{type="electric-pole",area={{b.left_top.x-10,b.left_top.y-10},{b.right_bottom.x+10,b.right_bottom.y+10}},force="player"}) do local k=q.prototype.get_supply_area_distance(q.quality) local z=q.position if z.x+k>b.left_top.x and z.x-k<b.right_bottom.x and z.y+k>b.left_top.y and z.y-k<b.right_bottom.y then c[#c+1]=q.unit_number end end U[#U+1]=c end end end
+         local M={} for _,e in pairs(suyas) do M[#M+1]={e.unit_number,e.name,e.position.x,e.position.y} end rcon.print(helpers.table_to_json{R=R,U=U,M=M})""" % json.dumps([p[:3] for p in piezas]))
+        V = {k: set(v) for k, v in (r["R"] or [])}; U = [set(c) for c in r["U"] or []]; M = {q[0]: q[1:] for q in r["M"] or []}; ajenos = set(V) - set(M)
+        def trozos(V, de):      # en cuántas redes quedan repartidos
+            falta, k = set(de), 0
+            while falta:
+                k += 1; pila = [falta.pop()]; vis = set(pila)
+                while pila:
+                    for q in V.get(pila.pop(), ()):
+                        if q in V and q not in vis: vis.add(q); pila.append(q)
+                falta -= vis
+            return k
+        # un poste mío que da luz a algo ajeno cuenta como ajeno: tiene que seguir unido
+        for k in list(M):
+            if len(V[k]) > 0 or any(k in c for c in U):
+                W2 = {a: b for a, b in V.items() if a != k}; U2 = [c - {k} for c in U]; anclas = ajenos | {next(iter(c)) for c in U if c and not c & ajenos}
+                if all(U2) and trozos(W2, (anclas - {k}) & set(W2)) <= trozos(V, anclas & set(V)): V, U = W2, U2
+            else: V.pop(k)
+        return [M[k] for k in M if k in V]
     def desmonta(self, n):
         """Quita una construcción nuestra con todas sus cintas y postes, y recupera los materiales."""
         self.C.d["ultima"] = max(int(self.C.d.get("ultima", 0)), *(int(k[1:]) for k in self.F)); f = self.F[n]
@@ -1066,17 +1134,23 @@ class Mundo(Planoteca, Trenes):
         if f["clase"] == "train" and self.mod("quita_tren", parada=f["parada"], nombre=n, mira=not f.get("red")).get("ajeno"): raise NoSePuede(f"a train that is not of {n} stands on its track: take it away first")
         self.F.pop(n)
         for q in self._cruces_red().values(): q["usa"] = {d: k for d, k in q["usa"].items() if k != n}
-        r = self.mod("desmonta", piezas=f["piezas"]); muro = ""
+        deja = {(q[1], q[2]) for q in self._postes_de_otros(f["piezas"])}; quita = [p for p in f["piezas"] if (p[1], p[2]) not in deja or not ("pole" in p[0] or p[0] == "substation")]; r = self.mod("desmonta", piezas=quita); muro = ""
+        if deja:      # pasan a otra de las nuestras que tenga luz, para que se reparen y se quiten con ella
+            c = f["caja"]; h = min((k for k, q in self.F.items() if "power" in q["conectado"]), key=lambda k: abs(self.F[k]["caja"][0] - c[0]) + abs(self.F[k]["caja"][1] - c[1]), default=None)
+            if h: self.F[h]["piezas"] += [p for p in f["piezas"] if (p[1], p[2]) in deja and p not in quita]
+            muro += f" {len(deja)} of its electric poles stay, because other machines get their electricity through them."
         if f.get("muro"):
-            try: self._muro(f["muro"]); muro = " The wall it crossed is closed again."
-            except Exception as e: muro = f" WARNING: the wall it crossed is now OPEN around ({f['muro'][0][1]:.0f},{f['muro'][0][2]:.0f}): {e}."
+            try: self._muro(f["muro"]); muro += " The wall it crossed is closed again."
+            except Exception as e: muro += f" WARNING: the wall it crossed is now OPEN around ({f['muro'][0][1]:.0f},{f['muro'][0][2]:.0f}): {e}."
         for q in self.F.values():
             if q.get("destino") == n: q.pop("destino")
             if q.get("via") == n:      # entraba por la cinta de la que se quita: su camino ya no llega
                 q.pop("via"); k = next(k for k, z in self.F.items() if z is q); (q.pop("destino", None) if q.get("destino") == f.get("destino") else q["ramas"].remove(f["destino"]) if f.get("destino") in q.get("ramas", ()) else None); muro += f" {k} used its belt, so the {q['item']} of {k} no longer arrives: connect it again."
             if n in q.get("ramas", ()): q["ramas"].remove(n)
+        quedan = []
         for k in dict.fromkeys([f.get("destino"), *f.get("ramas", ())]):      # quien vivía de ella se queda sin ese material, si no se lo da también otra
-            if k in self.F and f["item"] in self.F[k]["conectado"] and not self.alimenta(k, f["item"]): self.F[k]["conectado"].remove(f["item"])
+            if k in self.F and f["item"] in self.F[k]["conectado"] and not self.alimenta(k, f["item"]): self.F[k]["conectado"].remove(f["item"]); quedan.append(k)
+        if quedan: muro += f" {', '.join(quedan)} took {f['item']} from it and now {'have' if len(quedan) > 1 else 'has'} none coming: use connect to give {'them' if len(quedan) > 1 else 'it'} {f['item']} from another place."
         for k in f.get("bloques", ()):      # los laboratorios que recibían su ciencia
             if k in self.F and f["item"] in self.F[k]["conectado"] and not any(q["item"] == f["item"] and k in q.get("bloques", ()) for q in self.F.values()): self.F[k]["conectado"].remove(f["item"])
         self.guarda(); return f"DISMANTLED: {n} and its belts are gone, {r['quitadas']} pieces are back in stock{f", {r['rotas']} were lost" if r['rotas'] else ''}." + muro
