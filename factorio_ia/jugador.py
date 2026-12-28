@@ -89,13 +89,13 @@ class Partida:
         if not P: return "", ["the research queue is empty, so the labs do nothing"], 0
         if not vel: return "", [], 0
         hecho = {a.replace("-science-pack", ""): b for a, b, _ in l_(d["flujo"]) if a.endswith("-science-pack")}; hay = d_(d.get("hay")); t = 0; pide = Counter(); antes = {}; filas = []; pocos = {}; G = d.get("grupos")
-        tot = sum(d_(d.get("labs")).values()); packs = d.get("packs"); tiene = lambda k: d_(packs).get(k, 0) if packs is not None else tot          # laboratorios que tienen ahora esa ciencia
+        tot = sum(d_(d.get("labs")).values()); packs = d.get("packs"); w = d_(d.get("labs")).get("working", 0); tiene = lambda k: d_(packs).get(k, 0) if packs is not None else tot          # laboratorios que tienen ahora esa ciencia
         for n, u, e, c in P:
             k0 = min(c, key=tiene, default=None); n0 = tiene(k0) if k0 else tot; f0 = n0 / tot if tot else 0          # solo investigan los que tienen todas sus ciencias a la vez
             if isinstance(G, list): B = [q for q in G if set(c) <= set(l_(q[1]))]; n0 = len(B); f0 = sum(q[0] for q in B) / vel
             m = u * e / vel / (f0 or 1)
             if n0 < tot and k0 not in pocos: pocos[k0] = (n, t, n0)
-            t0, t = t, t + m; pide.update({k: u * v for k, v in c.items()}); filas.append(f"{n} {m:.0f} min ({', '.join(f'{u * v:.0f} {k}' for k, v in c.items())}" + (f"; {f'ONLY {n0} of {tot} labs have' if n0 else 'NO lab has'} {k0 if n0 == tiene(k0) else 'all its sciences together'} now, {'the others cannot work on it' if n0 else 'so it does not advance; this is the time once all labs have them'}" if n0 < tot else "") + ")")
+            t0, t = t, t + m; pide.update({k: u * v for k, v in c.items()}); filas.append(f"{n} {m:.0f} min ({', '.join(f'{u * v:.0f} {k}' for k, v in c.items())}" + (f"; {f'ONLY {n0} of {tot} labs have' if n0 else 'NO lab has'} {k0 if n0 == tiene(k0) else 'all its sciences together'} now, {'the others cannot work on it' if n0 else f'and the {w} that work now are using up the last packs they took: they stop unless more arrive; this is the time once all labs have them' if w and not filas else 'so it does not advance; this is the time once all labs have them'}" if n0 < tot else "") + ")")
             for k in c:
                 if k not in antes and pide[k] > hay.get(k, 0) + hecho.get(k, 0) * t: antes[k] = (n, t0)      # cuándo empieza, no cuándo acaba
         s = "Forecast of the queue at the full speed of the labs you have that hold its sciences (each technology spends a different time per pack): " + "; ".join(filas) + f". Total {t:.0f} min, then research stops unless you queue more.\nPacks for the whole queue: " + "; ".join(f"{k} needs {v:.0f}, there are {hay.get(k, 0)} on belts, in chests and in labs, made {hecho.get(k, 0)}/min" + (f" -> NOT ENOUGH, it slows down or stops at {antes[k][0]}" if k in antes else "") for k, v in pide.items()) + "."
@@ -117,7 +117,7 @@ class Partida:
         cortas = [k for k in ya if P[k] < .95 * C[k][0]]; faltan = [k for k in ya if packs.get(k, 0) < tot]
         s = "What limits research now: "; paradas = {"no_power": "have no electricity", "low_power": "have too little electricity", "frozen": "are frozen", "disabled_by_control_behavior": "are switched off", "no_research_in_progress": "have nothing to research"}
         if (z := {k: v for k, v in labs.items() if k in paradas and k != "low_power"}): s += " and ".join(f"{v} of {tot} labs {paradas[k]}" for k, v in z.items()) + ": solve that first, science alone does not start them."
-        elif w < tot and faltan: s += f"{tot - w} of {tot} labs do not work, because " + " and ".join(f"only {packs.get(k, 0)} of them have {k} science" for k in faltan) + ". " + (f"Too little is made of {', '.join(cortas)}: make more, and connect it to labs." if cortas else "Enough is made, so the problem is that it does not reach them: see the labs below, and connect it to the block of labs that lacks it.")
+        elif w < tot and faltan: s += f"{tot - w} of {tot} labs do not work, because " + " and ".join(f"only {packs.get(k, 0)} of them have {k} science" for k in faltan) + ". " + (f"Too little is made of {', '.join(cortas)}: make more, and connect it to labs." + (f" Enough {' and '.join(z)} is made now, but it does not reach every lab yet: wait a few minutes, and if that does not change, connect it to the labs that lack it." if (z := [k for k in faltan if k not in cortas]) else "") if cortas else "Enough is made, so the problem is that it does not reach them: see the labs below, and connect it to the block of labs that lacks it.")
         elif w < tot: s += f"only {w} of {tot} labs work now."
         elif cortas: s += f"THE SCIENCE MADE. All {tot} labs work, but they use up more {', '.join(cortas)} than is made, and live on what was stored. Make more of it before adding labs."
         else:
