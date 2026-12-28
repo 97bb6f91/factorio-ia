@@ -244,6 +244,17 @@ def con_juego(J, mira):
     s2 = mcp.Servidor(); s2.J = type("J", (), {"ejecuta": lambda *a: (_ for _ in ()).throw(ConnectionResetError(10054, "reset"))})()
     with contextlib.redirect_stderr(io.StringIO()): r2, mal2 = s2.llama("answer", {"text": "ok"})
     mira("mcp: si Factorio no vuelve, devuelve error reintentable y limpia la sesión", mal2 and "lost connection to Factorio" in r2 and "Try again" in r2 and s2.J is None, (mal2, r2))
+    # estado con muchas construcciones averiadas o atacadas: se pliega bajo el tope sin ocultar problemas ni perder inspect
+    ks = [f"F{700 + i}" for i in range(30)]; ca_, de_, ro_ = W.caidos, J.dentro, J._rotas
+    try:
+        for k in ks: W.F[k] = {**base, "clase": "factory", "item": "iron-plate", "por_min": 60, "conectado": ["power", "iron-ore", "coal"], "destino": "F1", "sale": {"c": [lx, ly], "tipo": "transport-belt"}, "caja": caj(-20, -4, 0, 4)}
+        W.caidos = lambda: {"": [{"name": "splitter", "enemigo": True}], **{k: [{"name": p, "enemigo": True} for p in ("transport-belt", "underground-belt", "small-electric-pole", "steel-furnace", "inserter", "fast-inserter") * 3] for k in ks[:25]}}
+        J.dentro = lambda: {**de_(), **{k: {"iron-plate": {"n": 4, "w": 0, "llena": 0, "hecho": 10, "otros": {"no_power": 4}, "falta": {}}} for k in ks}}
+        r = J.estado(); det = J.ejecuta({"action": "inspect", "item": ks[0]})
+    finally:
+        W.caidos, J.dentro, J._rotas = ca_, de_, ro_
+        for k in ks: W.F.pop(k, None)
+    mira("estado: muchas averías y bajas caben bajo TOPE_ESTADO sin perder problemas ni detalle", len(r) <= jugador.TOPE_ESTADO and all(k in r for k in ks) and r.count("PROBLEM:") >= len(ks) and "total missing:" in r and "rest of the base" in r and "transport-belt" in det and det.startswith(f"- {ks[0]}: "), (len(r), r.count("PROBLEM:"), det[:200]))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

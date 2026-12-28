@@ -32,7 +32,7 @@ d_ = lambda x: x if isinstance(x, dict) else {}
 l_ = lambda x: x if isinstance(x, list) else []
 
 PREVISION = 60       # minutos de investigación que tiene que quedar encaminada al terminar
-TOPE_ESTADO = 8500   # letras de un estado con todo detallado
+TOPE_ESTADO = 7500   # letras máximas de un estado; algunos clientes MCP cortan salidas más largas
 PRUEBA = 15          # minutos de juego que una obra tiene que seguir funcionando antes de darla por buena
 class Partida:
     ini = None          # lo que investigaban los laboratorios la primera vez que se miraron
@@ -157,11 +157,11 @@ class Partida:
         if (C := self.W.caidos()): l.append(f"{'ENEMIES HAVE' if any(e.get('enemigo') for L in C.values() for e in L) else 'SOMETHING, NOT ENEMIES, HAS'} DESTROYED {sum(map(len, C.values()))} of your pieces, now missing: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common(4))}{f' and {z} more' if (z := len(L) - sum(k for _, k in Counter(e['name'] for e in L).most_common(4))) else ''}" for n, L in C.items()) + ". Each one is marked with a ghost that keeps its place. A cut pole or belt also stops what comes after it. repair puts everything back if you have the materials, and defend puts turrets where a construction was attacked.")
         self._rotas = set(C)
         if (G := getattr(self.W, "agotados", None)): l.append("Destroyed and NOT marked, because no ore is left under them: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).items())}" for n, L in G.items()) + ".")
-        l.append(("Your constructions (they have power and every input connected, and nothing in them is stopped, unless their line says so):" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); mal = self.fallos(D); breves, medias, filas = {}, {}, {}
+        l.append(("Your constructions (they have power and every input connected, and nothing in them is stopped, unless their line says so):" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); mal = self.fallos(D); breves, medias, filas, cortos = {}, {}, {}, {}
         for n, f in self.W.F.items():
             c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; sitio = self.W.donde(n)
             t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {self.ritmo_mina(f, D[n]):.0f}/min" + (f" ({f['por_min']:g}/min when it was placed)" if self.ritmo_mina(f, D[n]) < f['por_min'] * .99 else ""), "radar": "radar", "blueprint": f"the player's blueprint \"{f.get('plano')}\"", "power": f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets that protect {f.get('destino')}"}[f["clase"]]
-            filas[n] = len(l); corto = f"{n} {f['item'] if f['clase'] in ('factory', 'mine', 'train') else f['clase']}{' ' + f['clase'] if f['clase'] in ('mine', 'train') else ''}" + (f" {self.ritmo_mina(f, D[n]) if f['clase'] == 'mine' else f['por_min']:.4g}/min" if f["sale"] else "") + (" to " + ", ".join([f["destino"], *f.get("ramas", ())]) if f.get("destino") and f["clase"] != "defence" else " to the labs" if "labs" in c else "")
+            filas[n] = len(l); cortos[n] = corto = f"{n} {f['item'] if f['clase'] in ('factory', 'mine', 'train') else f['clase']}{' ' + f['clase'] if f['clase'] in ('mine', 'train') else ''}" + (f" {self.ritmo_mina(f, D[n]) if f['clase'] == 'mine' else f['por_min']:.4g}/min" if f["sale"] else "") + (" to " + ", ".join([f["destino"], *f.get("ramas", ())]) if f.get("destino") and f["clase"] != "defence" else " to the labs" if "labs" in c else "")
             l.append(f"- {n}: {t}, {sitio}." + (" Power: NOT connected." if 'power' not in c else " Power: joined to the network, but no electricity arrives." if any(d_(m['otros']).get('no_power') for m in D[n].values()) and not any(m['w'] for m in D[n].values()) else "") + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if fal else f" Takes {', '.join(ent)}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
                      + ("" if f["clase"] in ("power", "labs", "radar", "blueprint") else " Output: goes to the labs." if "labs" in c else f" Output: goes to {f['destino']}{', and branches of its belt also feed ' + ', '.join(f['ramas']) if f.get('ramas') else ''}." if f.get("destino") else " Output: not connected."))
             quieta = n in mal or any(d_(v["otros"]) for v in D[n].values())
@@ -179,21 +179,54 @@ class Partida:
                 if not suelta: medias[n] = corto + " (" + ", ".join(f"{k} {v['w']}/{v['n']} working: " + ", ".join(f"{b} {a}" for a, b in d_(v["otros"]).items()) + (f" (missing {', '.join(d_(v['falta']))})" if d_(v["falta"]) else "") for k, v in D[n].items() if d_(v["otros"])) + ")"
             else:
                 l[-1] += va[1:]
-                if not suelta: breves[len(l) - 1] = corto
+                if not suelta: breves[n] = corto
         fin = [*filas.values(), len(l)][1:]; self.detalle = {n: "\n".join(l[a:b]) for (n, a), b in zip(filas.items(), fin)}
-        if any(f["clase"] == "radar" for f in self.W.F.values()) and (v := self.W.vetas_libres()): l.append("Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(v) + ". mine uses the nearest one with room.")
-        largo = lambda: sum(map(len, l)) > TOPE_ESTADO      # una base grande se pliega por partes, sin tocar lo que está mal: algunos programas no dejan leer a la IA un texto más largo
+        vetas = self.W.vetas_libres() if any(f["clase"] == "radar" for f in self.W.F.values()) else []
+        if vetas: l.append("Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas) + ". mine uses the nearest one with room.")
+        largo = lambda: sum(map(len, l)) + len(l) > TOPE_ESTADO      # una base grande se pliega por partes, sin ocultar ningún problema: algunos programas no dejan leer a la IA un texto más largo
+        ver = ' inspect with the name of one, for example "F1", shows all about it.'
+        def cambia(pref, txt):
+            if (i := next((i for i, q in enumerate(l) if q.startswith(pref)), None)) is not None: l[i] = txt
         if largo() and self.W.F:
-            fuera, cola = set(breves), []; ver = ' inspect with the name of one, for example "F1", shows all about it.'
-            if sum(len(q) for i, q in enumerate(l) if i not in fuera) + sum(map(len, breves.values())) > TOPE_ESTADO:
+            fuera, cola = {i for (n, a), b in zip(filas.items(), fin) if n in breves for i in range(a, b)}, []
+            if sum(len(q) + 1 for i, q in enumerate(l) if i not in fuera) + sum(map(len, breves.values())) > TOPE_ESTADO:
                 for (n, a), b in zip(filas.items(), fin):
                     if n in medias: fuera |= set(range(a, b))
                 if medias: cola.append("These work, but not with all their machines: " + "; ".join(medias.values()) + "." + ("" if breves else ver))
                 fuera |= {i for (n, a), b in zip(filas.items(), fin) if n in mal and (n in C or "power" not in self.W.F[n]["conectado"]) for i in range(a, b) if l[i].startswith("  Inside: ")}      # rota o sin luz: que sus máquinas estén paradas no dice nada más
             if breves: cola.append("These others work, with everything connected and nothing stopped: " + "; ".join(breves.values()) + "." + ver)
             l = [q for i, q in enumerate(l) if i not in fuera] + cola
-        if largo() and (i := next((i for i, q in enumerate(l) if q.startswith("Machines by recipe")), None)) is not None:
-            M = {k: v for k, v in d_(d["maq"]).items() if v["falta"]}; l[i] = "Machines by recipe that lack something at this very moment, base and your factories together (working/total): " + ("; ".join(f"{k} {v['w']}/{v['n']} ({v['falta']} lack {', '.join(d_(v.get('pide'))) or 'input'})" for k, v in M.items()) or "none") + ". The other recipes lack nothing."
+        if largo():
+            M_ = {k: v for k, v in d_(d["maq"]).items() if v["falta"]}; cambia("Machines by recipe", "Machines by recipe that lack something at this very moment, base and your factories together (working/total): " + ("; ".join(f"{k} {v['w']}/{v['n']} ({v['falta']} lack {', '.join(d_(v.get('pide'))) or 'input'})" for k, v in M_.items()) or "none") + ". The other recipes lack nothing.")
+        if largo() and C:
+            T_ = Counter(e["name"] for L in C.values() for e in L); top = T_.most_common(6); mas = sum(T_.values()) - sum(k for _, k in top); nc = sum(bool(k) for k in C); rb = [e["name"] for k, L in C.items() if not k for e in L]
+            donde = (f" in {nc} construction{'s' * (nc != 1)}" if nc else "") + (f"{' and' if nc else ' in'} the rest of the base ({', '.join(f'{k} {i}' for i, k in Counter(rb).most_common(3))})" if rb else "")
+            cambia(("ENEMIES HAVE DESTROYED", "SOMETHING, NOT ENEMIES, HAS DESTROYED"), f"{'ENEMIES HAVE' if any(e.get('enemigo') for L in C.values() for e in L) else 'SOMETHING, NOT ENEMIES, HAS'} DESTROYED {sum(T_.values())} of your pieces{donde}, total missing: {', '.join(f'{k} {i}' for i, k in top)}{f' and {mas} more' if mas else ''}. Each one is marked with a ghost that keeps its place. A cut pole or belt also stops what comes after it. repair puts everything back if you have the materials, and defend puts turrets where a construction was attacked.")
+        plego = False
+        def pliega_mal(solo_c, corto_id=False):
+            nonlocal plego
+            i = 0
+            while i < len(l):
+                if l[i].startswith("- ") and (n := l[i][2:].split()[0].rstrip(":")) in mal and (not solo_c or n in C):
+                    j = i + 1
+                    while j < len(l) and l[j].startswith("  "): j += 1
+                    et = n if corto_id else cortos[n] + (" (no electricity)" if n in C and "power" in self.W.F[n]["conectado"] and any(d_(v["otros"]).get("no_power") for v in D[n].values()) and not any(v["w"] for v in D[n].values()) else "")
+                    msg = f"{'enemies' if any(e.get('enemigo') for e in C[n]) else 'something, not enemies,'} destroyed {len(C[n])} piece{'s' * (len(C[n]) != 1)} (repair)" if n in C else mal[n]
+                    l[i:j] = [f"- {et}: PROBLEM: {msg}."]; plego = True; i += 1
+                else: i += 1
+        if largo() and mal and C: pliega_mal(True)
+        if largo() and mal: pliega_mal(False)
+        if plego and not breves and not medias: l.append(ver.strip())
+        if largo() and medias: cambia("These work, but not with all their machines:", "These work, but not with all their machines: " + "; ".join(cortos[n] for n in medias) + "." + ("" if breves else ver))
+        if largo() and breves: cambia("These others work, with everything connected and nothing stopped:", "These others work, with everything connected and nothing stopped: " + "; ".join(f"{n} {self.W.F[n]['item'] if self.W.F[n]['clase'] in ('factory', 'mine', 'train') else self.W.F[n]['clase']}" for n in breves) + "." + ver)
+        if largo() and len(vetas) > 6: cambia("Free ore patches known", "Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas[:6]) + f"; and {len(vetas) - 6} more. mine uses the nearest one with room.")
+        if largo() and len(l_(d["flujo"])) > 15: cambia("Production ", f"Production (made / used per minute, last 10 min), top 15 of {len(l_(d['flujo']))}: " + "; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:15]))
+        if largo() and len(M) > 15: cambia("Stock", f"Stock (chests, inventories, and finished items piling up inside machines), the 15 largest of {len(M)} kinds: " + ", ".join(f"{a} {b}" for a, b in M[:15]))
+        if largo() and d_(d["tec"]):
+            for k, v in d_(d["tec"]).items():
+                if len(v) > 4: cambia(f"- {k}: ", f"- {k}: {', '.join(v[:4])} and {len(v) - 4} more")
+        if largo() and breves: cambia("These others work, with everything connected and nothing stopped:", "These others work, with everything connected and nothing stopped: " + ", ".join(breves) + "." + ver)
+        if largo() and mal: pliega_mal(False, True)
         return "\n".join(l)
 
     # --- el tiempo
