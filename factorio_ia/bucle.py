@@ -28,7 +28,10 @@ def juega(J, M, turnos, nombre, di=print):
         else:
             if a["action"] == "answer" and not quedan: J.avisado = True      # último turno: el informe sale ya, con lo que haya comprobado el programa
             try: res = J.ejecuta(a)
-            except Exception as e: fallo = f"{type(e).__name__}: {str(e)[:400]}"; res = f"TOOL ERROR (the program failed, not you): {fallo}"; J.pausa()
+            except Exception as e:
+                fallo = f"{type(e).__name__}: {str(e)[:400]}"; res = f"TOOL ERROR (the program failed, not you): {fallo}"
+                try: J.pausa()
+                except Exception: pass
             if "TOOL ERROR" in res: fallo = fallo or res[:400]
         todo.append({"accion": a, "pensado": m["reasoning_content"], "resultado": res, "tokens": u, "fallo": fallo}); f.write_text(json.dumps(todo, ensure_ascii=False, indent=1), encoding="utf-8")
         di(f"[{i+1}] {json.dumps(a, ensure_ascii=False)[:1500]}\n    -> {res[:600]!r}  ({u.get('completion_tokens')} tok, contexto {u.get('prompt_tokens')}, {time.time()-t0:.0f}s)")

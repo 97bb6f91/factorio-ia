@@ -227,6 +227,23 @@ def con_juego(J, mira):
     J.dentro = lambda: {**dv(), "F996": {"electric-mining-drill": {"n": 7, "w": 5, "llena": 0, "hecho": 0, "otros": {"no_minable_resources": 2}, "falta": {}}}}
     v = jugador.TOPE_ESTADO; jugador.TOPE_ESTADO = 10**6; a = J.estado(); jugador.TOPE_ESTADO = 10; b = J.estado(); jugador.TOPE_ESTADO = v; J.dentro = dv; W.F.pop("F996")
     mira("mina: su ritmo es el mismo en todos los informes y no cuenta los taladros agotados", "F996: mine of iron-ore, up to 150/min (240/min when it was placed)" in a and "F996 iron-ore mine 150/min to F1" in b, (a[-900:], b[-900:]))
+    # si se corta el socket RCON, reconecta sin perder la sesión ni tirar answer; si no vuelve, avisa claro
+    import contextlib, io
+    from factorio_ia import mcp
+    s_ = mcp.Servidor(); s_.J = J; ob_, av_ = J.obra, J.avisado; J.obra, J.avisado = None, True
+    class _Roto:
+        def sendall(self, b): pass
+        def recv(self, n): raise ConnectionResetError(10054, "reset")
+        def close(self): pass
+    viejo_s = W.r.s; viejo_s.close(); W.r.s = _Roto()
+    try: r, mal = s_.llama("answer", {"text": "ok"})
+    finally:
+        J.obra, J.avisado = ob_, av_
+        if isinstance(W.r.s, _Roto): W.r = type(W.r)(getattr(W.r, "puerto", J.C.puerto))
+    mira("rcon: reconecta tras un corte de socket sin perder la sesión", not mal and r.startswith("Report accepted.") and s_.J is J and W.L("rcon.print(1)") == "1", (mal, r))
+    s2 = mcp.Servidor(); s2.J = type("J", (), {"ejecuta": lambda *a: (_ for _ in ()).throw(ConnectionResetError(10054, "reset"))})()
+    with contextlib.redirect_stderr(io.StringIO()): r2, mal2 = s2.llama("answer", {"text": "ok"})
+    mira("mcp: si Factorio no vuelve, devuelve error reintentable y limpia la sesión", mal2 and "lost connection to Factorio" in r2 and "Try again" in r2 and s2.J is None, (mal2, r2))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

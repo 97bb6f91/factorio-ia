@@ -15,6 +15,10 @@ class Servidor:
             juego.enciende(); from .jugador import Partida
             self.J = Partida()
         return self.J
+    def _suelta(self):
+        for k in ("W", "C", "T"):
+            if (r := getattr(getattr(self.J, k, None), "r", None)) and hasattr(r, "cierra"): r.cierra()
+        self.J = None
     def llama(self, n, a):
         if n not in ACCIONES: return f"Unknown tool {n}. Tools: {', '.join(ACCIONES)}", True
         falta = [k for k in ACCIONES[n][0] if k not in a and k != "available"]
@@ -23,7 +27,8 @@ class Servidor:
         try:
             d = {"action": n, **a}; t = self.partida().ejecuta(d); return t or "Report accepted." + str(d.get("text", ""))[len(str(a.get("text", ""))):], t.startswith(("NOT DONE", "NOT BUILT", "TOOL ERROR")) or "NOT PLACED" in t
         except config.Falta as e: return str(e), True
-        except Exception as e: traceback.print_exc(file=sys.stderr); self.J = None; return f"TOOL ERROR (the program failed, not you): {type(e).__name__}: {str(e)[:400]}", True
+        except ConnectionError as e: traceback.print_exc(file=sys.stderr); self._suelta(); return f"TOOL ERROR (the program failed, not you): lost connection to Factorio ({str(e)[:300]}). Try again.", True
+        except Exception as e: traceback.print_exc(file=sys.stderr); self._suelta(); return f"TOOL ERROR (the program failed, not you): {type(e).__name__}: {str(e)[:400]}", True
     def atiende(self, m):
         """Respuesta a un mensaje JSON-RPC, o None si es un aviso."""
         q, p = m.get("method"), m.get("params") or {}

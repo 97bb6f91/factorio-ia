@@ -19,13 +19,30 @@ def texto_lua(datos):
 
 class Rcon:
     def __init__(self, puerto=None):
-        puerto = puerto or config.puerto("simulador_rcon")
-        try: self.s = socket.create_connection(("127.0.0.1", puerto), 10)
-        except OSError as e: raise ConnectionError(f"Factorio no responde en el puerto {puerto}: ¿está arrancado? Prueba con: python ia.py encender") from e
+        self.puerto, self.s = puerto or config.puerto("simulador_rcon"), None
+        self._conecta()
+
+    def _conecta(self):
+        self.cierra()
+        try: self.s = socket.create_connection(("127.0.0.1", self.puerto), 10)
+        except OSError as e: raise ConnectionError(f"Factorio no responde en el puerto {self.puerto}: ¿está arrancado? Prueba con: python ia.py encender") from e
         self.s.settimeout(60)
-        self._env(3, config.clave_rcon())
-        if self._rec()[0] == -1:
-            raise config.Falta(f"El puerto {puerto} lo usa el Factorio de otra copia de este programa. Ciérralo allí con 'python ia.py parar' o cambia los puertos en config.toml.")
+        try:
+            self._env(3, config.clave_rcon())
+            if self._rec()[0] == -1:
+                raise config.Falta(f"El puerto {self.puerto} lo usa el Factorio de otra copia de este programa. Ciérralo allí con 'python ia.py parar' o cambia los puertos en config.toml.")
+        except BaseException:
+            self.cierra(); raise
+
+    def cierra(self):
+        if self.s:
+            try: self.s.close()
+            except OSError: pass
+            self.s = None
+
+    def __del__(self):
+        try: self.cierra()
+        except Exception: pass
 
     def _env(self, tipo, txt):
         b = struct.pack("<ii", 1, tipo) + txt.encode() + b"\0\0"
@@ -45,8 +62,17 @@ class Rcon:
         return struct.unpack("<i", b[:4])[0], b[8:-2].decode()
 
     def lua(self, codigo):
-        self._env(2, "/silent-command " + codigo)
-        return self._rec()[1]
+        for i in range(3):
+            try:
+                if not self.s: self._conecta()
+                self._env(2, "/silent-command " + codigo)
+                return self._rec()[1]
+            except TimeoutError:
+                self.cierra(); raise
+            except OSError:
+                self.cierra()
+                if i == 2: raise
+                if i: time.sleep(.5)
 
     def llama(self, f, datos=None):
         arg = "" if datos is None else ", " + texto_lua(datos)
