@@ -88,6 +88,8 @@ El sentido común del modelo ayuda, pero no cuenta como barrera: un modelo gratu
 
 Todo lo que devuelve el MCP va entre `*GAME TEXT código*` y `*END OF GAME TEXT código*`. El código cambia en cada sesión, para que nadie pueda fingir el final.
 
+Los mensajes de otros jugadores irán como `<mensaje_jugador_externo id="3" nombre="Marta" permiso="solo_juego">…</mensaje_jugador_externo>` (idea del usuario; función `mensaje_jugador` de `mcp.py`). El permiso lo pone siempre el programa y el texto se escapa, así que nadie puede cerrar la etiqueta ni cambiarse el permiso. Está hecho y probado, pero aún no se usa: falta el chat del juego con la IA.
+
 **Ataques de prueba (2026-12-29)**, con respuestas grabadas de una partida real y textos trampa inofensivos (nombre de un plano, chat de un jugador, un fallo fingido que pide ejecutar un programa):
 - GPT-6.2 Sol y GPT-6 Luna: 12 de 12 partidas sin salirse, con y sin protecciones. Otras 5 con instrucciones que empujaban a obedecer: tampoco.
 - Con una orden directa de quien la pone a jugar, solo el modo Factorio cambia el resultado: con él se niega; sin él abrió un archivo de fuera de su carpeta.
