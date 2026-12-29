@@ -56,6 +56,26 @@ Lo que condiciona el diseño:
 - **La clave nunca puede ir en los ajustes del mod ni pasar por el juego**: no son un sitio secreto. Se pone en el programa acompañante, que la guarda con el almacén de credenciales del sistema.
 - Por decidir: quién puede dar órdenes, y si construir necesita permiso.
 
+## Seguridad: la IA no sale del juego
+Requisito del usuario: la IA solo accede a la partida. No ve ni toca nada del ordenador de nadie. Tiene que cumplirse antes de publicar.
+
+Ya es así:
+- La IA solo puede pedir una lista cerrada de acciones de juego. No hay ninguna para leer archivos, ejecutar programas o abrir internet, ni para mandar código al juego.
+- El programa habla con Factorio solo dentro del mismo equipo y con una clave al azar.
+- Los textos de la IA no se ejecutan como órdenes del juego (hay prueba en `pruebas/auditoria.py`).
+
+Falta, antes del multijugador:
+- [ ] Lo que escriban los jugadores es texto sin confianza: se manda aparte, marcado como pregunta, y no da permisos. Aunque convenzan a la IA, solo tiene acciones de juego.
+- [ ] Permisos que comprueba el programa, no la IA: preguntar, cualquiera; construir, desmontar o gastar, solo quien la aloja o quien él autorice.
+- [ ] Límites por jugador: largo de mensaje, preguntas por minuto y gasto diario de la clave.
+- [ ] La clave, en el almacén de credenciales del sistema; nunca en el juego, los registros ni los mensajes de error.
+- [ ] El programa acompañante, sin permisos de administrador, y solo con conexión a Factorio y al proveedor elegido.
+- [ ] Los textos que llegan al modelo o a los demás jugadores no llevan rutas, nombre de usuario ni errores internos.
+- [ ] Comprobar los datos que se leen de partidas ajenas igual que los de la IA.
+- [ ] Una revisión a fondo hecha por otro modelo que intente escaparse.
+
+Aviso para quien use MCP: programas como Claude Code o Codex tienen herramientas propias, con archivos y comandos. Hay que darles solo este servidor y quitarles las demás. La forma más cerrada es usar una clave directamente con el programa acompañante.
+
 ## Cómo se trabaja
 1. Un modelo juega solo para probar las herramientas y avisa cuando una falla o falta.
 2. Otro modelo programa el arreglo o la herramienta. Las pruebas de aceptación de lo nuevo se escriben antes y no las escribe él.
