@@ -300,7 +300,10 @@ class Partida:
         try: t = self._hace(a)
         except NoSePuede as e: t = f"NOT DONE: {e}."
         t += self._cobra_tiempo()
-        if a.get("action") not in ("status", "wait") and (n := set(C := self.W.caidos()) - self._rotas): t += f" WARNING: enemies have destroyed pieces of {', '.join(sorted(q or 'the rest of the base' for q in n))}; the status says which."; self._rotas = set(C)
+        if a.get("action") not in ("status", "wait"):
+            C = self.W.caidos()
+            if (n := set(C) - self._rotas): t += f" WARNING: enemies have destroyed pieces of {', '.join(sorted(q or 'the rest of the base' for q in n))}; the status says which."
+            self._rotas = set(C)
         # el juego está en pausa: unos instantes para que las máquinas se enteren de lo nuevo (la luz, por ejemplo) antes de mirarlas
         if a.get("action") in ("build", "connect", "power", "labs", "mine", "train", "power_plant", "place_blueprint", "radar", "repair", "defend", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
@@ -325,7 +328,7 @@ class Partida:
         if k == "place_blueprint": return self._g(W.coloca_plano(str(a["name"]), "base" if str(a["near"]).lower() == "base" else self.fab(a["near"])))
         if k == "radar": return self._g(W.radar(a["toward"]))
         if k == "defend": return self._g(W.defiende(self.fab(a["factory"]), int(a["turrets"])))
-        if k == "repair": return self._g(W.repara())
+        if k == "repair": r = self._g(W.repara()); self._rotas = set(W.caidos()); return r
         if k == "dismantle": return W.desmonta(self.fab(a["factory"]))
         if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"])))
         if k == "train": return self._g(W.tren([self.fab(q) for q in str(a["from"]).upper().replace("AND", ",").replace(",", " ").split()] or [self.fab("")], None if a["near"].strip().lower() in ("base", "center", "centre", "") else self.fab(a["near"])))
@@ -344,20 +347,32 @@ class Partida:
             return f"GATHERED {r['n']} {it} by hand at {r['sitio']['x']},{r['sitio']['y']}. {W.mod('materiales').get(it, 0)} in stock now."
         if k == "craft": return self._fabrica(self.item(a["item"]), min(2000, a["count"]))
         if k == "feed":
-            it = self.item(a["item"]); todos = a["to"].lower().startswith("lab"); f = None if todos else W.F[self.fab(a["to"])]; labs = todos or f["clase"] == "labs"
+            it = self.item(a["item"]); todos = a["to"].lower().startswith("lab"); nom = None if todos else self.fab(a["to"]); f = None if todos else W.F[nom]; labs = todos or f["clase"] == "labs"
             if not labs and f["clase"] == "train" and it not in ("coal", "solid-fuel", "rocket-fuel", "nuclear-fuel", "wood"): raise NoSePuede("the locomotives take fuel by hand, for example coal; the wagons are filled by the arms of the station")
             if labs and not it.endswith("science-pack"): raise NoSePuede("labs only take science packs")
             if f and (f["clase"] == "defence") != it.endswith("-magazine"): raise NoSePuede("turrets take magazines, and nothing else does")
-            T = W.mod("materiales"); hay = (T if isinstance(T, dict) else {}).get(it, 0); antes = ""
-            if it.endswith("-magazine") and hay < a["count"]:      # la munición que falte se hace a mano, como las cintas al conectar; si no se puede, se mete la que haya
-                try: antes = self._fabrica(it, min(2000, a["count"]) - hay).split(". ")[0] + ". "
+            tipos = ["lab"] if labs else ["ammo-turret"] if f["clase"] == "defence" else ["boiler", "furnace"]
+            donde = {"parada": f["parada"], "nombre": nom, "carbon": f.get("carbon")} if f and f["clase"] == "train" else {} if todos else {"area": [f["caja"][:2], f["caja"][2:]]}
+            v = W.mod("mete", objeto=it, cantidad=a["count"], tipos=tipos, mira=True, **donde)
+            que = "labs" if labs else {"defence": "turrets", "power": "boilers", "train": "fuel chests or locomotives"}.get(f["clase"], "machines")
+            if not v["sitios"]:
+                rotas = W.caidos(); esp = set(tipos) | ({"container", "train-stop"} if f and f["clase"] == "train" else set())
+                perd = [e for q in (rotas.values() if todos else (rotas.get(nom) or (),)) for e in q if e.get("tipo") in esp]
+                if perd: raise NoSePuede(f"{'there are no standing labs' if todos else f'{nom} has no standing {que}'} ({'enemies' if any(e.get('enemigo') for e in perd) else 'something, not enemies,'} destroyed {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in perd).most_common())}): use repair first")
+                if todos: raise NoSePuede("there are no labs")
+                if f["clase"] in ("defence", "labs", "power", "train") or any("furnace" in p[0] or "boiler" in p[0] for p in f.get("piezas", ())): raise NoSePuede(f"{nom} has no standing {que} left, and repair has none to put back")
+                raise NoSePuede(f"nothing there takes {it}")
+            if not v["caben"]: raise NoSePuede(f"all {v['sitios']} standing {que} {'there' if todos else f'of {nom}'} are already full" if v.get("llena") else f"nothing there takes {it}")
+            T = W.mod("materiales"); hay = (T if isinstance(T, dict) else {}).get(it, 0); antes = ""; quiero = min(a["count"], v["hueco"]) if v.get("hueco") else a["count"]
+            if it.endswith("-magazine") and hay < quiero:      # la munición que falte se hace a mano, como las cintas al conectar; si no se puede, se mete la que haya
+                try: antes = self._fabrica(it, min(2000, quiero) - hay).split(". ")[0] + ". "
                 except NoSePuede as e:
                     if not hay: raise NoSePuede(f"there is no {it} in stock, and it was not possible to make it: {e}")
-            r = W.mod("mete", objeto=it, cantidad=a["count"], tipos=["lab"] if labs else ["ammo-turret"] if f["clase"] == "defence" else ["boiler", "furnace"], **({"parada": f["parada"], "nombre": self.fab(a["to"]), "carbon": f.get("carbon")} if f and f["clase"] == "train" else {} if todos else {"area": [f["caja"][:2], f["caja"][2:]]}))
-            if not r["n"]: raise NoSePuede("there are no labs" if labs and not r["sitios"] else f"nothing there takes {it}" if W.mod("materiales").get(it) else f"there is no {it} in stock" + (": gather it first" if it in self.C.d["crudos"] else ": make it first with craft" if self.C.recetas(it) else ""))
+            r = W.mod("mete", objeto=it, cantidad=a["count"], tipos=tipos, **donde)
+            if not r["n"]: raise NoSePuede(f"there is no {it} in stock" + (": gather it first" if it in self.C.d["crudos"] else ": make it first with craft" if self.C.recetas(it) else "") if not W.mod("materiales").get(it) else f"nothing there takes {it}")
             if f and f["clase"] == "train": f["fuel"] = it; W.guarda()
             self.corre(.05); q = W.mod("materiales"); q = (q if isinstance(q, dict) else {}).get(it, 0)          # unos segundos, para que el estado ya lo cuente
-            return f"{antes}FED {r['n']} {it} by hand into {r['sitios']} machines." + (f" You asked for {a['count']}: " + (f"they are full, {q} {it} stay in stock." if q else "there was no more in stock.") if r["n"] < a["count"] else f" {q} left in stock.")
+            return f"{antes}FED {r['n']} {it} by hand into {r['sitios']} machines." + (f" You asked for {a['count']}: " + (f"they are full, {q} {it} stay in stock." if q else "they are full now, 0 left in stock." if v.get("hueco") and r["n"] >= v["hueco"] else "there was no more in stock.") if r["n"] < a["count"] else f" {q} left in stock.")
         if k == "research":
             r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table([==[%s]==])) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then o[#o+1]=n..": it is not researched with science, it is unlocked by doing something" elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % json.dumps(a["names"])); return "Research: " + r
         if k == "answer":

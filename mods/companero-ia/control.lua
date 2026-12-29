@@ -286,12 +286,22 @@ local function mete(s, f, d)
   local l, n = {}, 0
   if d.en then for _, p in pairs(d.en) do for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, position = p, radius = .3 }) do l[#l + 1] = e end end
   elseif d.parada then l = tren.carbon(s, d.parada, d.carbon); if #l == 0 then l = tren.locomotoras(s, d.parada) end else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
-  local hay = d.pagado and d.cantidad or math.min(d.cantidad, materiales(s, f)[d.objeto] or 0); local cada = #l > 0 and math.ceil(hay / #l) or 0
-  for _, e in pairs(l) do local k = math.min(cada, hay - n); if k > 0 then n = n + e.insert{ name = d.objeto, count = k } end end
+  local g, hueco, llena, comb = {}, 0, false, (prototypes.item[d.objeto] and prototypes.item[d.objeto].fuel_value or 0) > 0
+  for _, e in pairs(l) do
+    if e.can_insert{ name = d.objeto, count = 1 } then
+      g[#g + 1] = e
+      if e.type == "ammo-turret" then hueco = hueco + e.get_inventory(defines.inventory.turret_ammo).get_insertable_count(d.objeto) end
+    elseif e.get_item_count(d.objeto) > 0 or (e.type == "ammo-turret" and not e.get_inventory(defines.inventory.turret_ammo).is_empty()) or (e.type == "container" and not e.get_inventory(defines.inventory.chest).is_empty()) or (comb and e.get_fuel_inventory() and not e.get_fuel_inventory().is_empty()) then
+      llena = true
+    end
+  end
+  if d.mira then return { sitios = #l, caben = #g, hueco = hueco, llena = llena } end
+  local hay = d.pagado and d.cantidad or math.min(d.cantidad, materiales(s, f)[d.objeto] or 0)
+  for i, e in ipairs(g) do local k = math.min(math.ceil((hay - n) / (#g - i + 1)), hay - n); if k > 0 then n = n + e.insert{ name = d.objeto, count = k } end end
   if n > 0 and not d.pagado then cobra(s, f, { [d.objeto] = n }) end
   if n > 0 and d.parada then tren.combustible(s, d, d.objeto) end
   if d.pagado and n < d.cantidad then bolsa().insert{ name = d.objeto, count = d.cantidad - n } end      -- lo pagado que no cupo vuelve
-  return { n = n, sitios = #l }
+  return { n = n, sitios = #g }
 end
 
 local function con(fn) return function(j)
