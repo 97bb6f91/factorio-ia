@@ -106,7 +106,7 @@ class Planoteca:
             except NoSePuede as e: t_ = f" WARNING: the pipes at its fluid inputs could not be placed: {e}."
             else: t_ = ""
         else: t_ = ""
-        if not any("pole" in e["name"] or e["name"] == "substation" for e in L) and not self.sin_poste(n): self.F[n]["conectado"].append("power"); self.guarda()
+        if not any("pole" in e["name"] or e["name"] == "substation" for e in L) and not self.sin_luz(n): self.F[n]["conectado"].append("power"); self.guarda()
         t = f"PLACED: {n} is the player's blueprint \"{p['n']}\"" + (f", turned so that its output faces east" if giro else "") + f", with {len(L)} pieces, {self.donde(n)}." + (f" It makes {item}, up to {sal[item]:.0f}/min with everything it takes." if fabrica else "")
         una = [b["items"][0] for b in bocas if len(b["items"]) == 1 and b["items"] != ["?"]]
         if una: t += f" Belts to connect: {', '.join(dict.fromkeys(una))}."
