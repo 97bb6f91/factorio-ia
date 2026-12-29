@@ -179,6 +179,6 @@ El juego está en pausa mientras la IA piensa.
 ## Créditos y licencias
 
 - La calculadora de `mods/factorio-calc-ingame` es una obra derivada de [factorio-calculator](https://github.com/anthfgreco/factorio-calculator), de anthfgreco, que parte de la de [Kirk McDonald](https://github.com/KirkMcDonald/kirkmcdonald.github.io). Licencia Apache 2.0: ver `LICENSE`, `NOTICE` y `CAMBIOS.md` en esa carpeta.
-- El resto del código está escrito para este proyecto, entero con IA (ver [Hecho con IA](#hecho-con-ia)). Todavía no tiene licencia de uso público.
+- El resto del código está escrito para este proyecto, totalmente con IA: sobre todo por Claude, y una parte por Gemini (ver [Hecho con IA](#hecho-con-ia)). Todavía no tiene licencia de uso público.
 - Los consejos de juego del prompt se inspiran en las guías y el análisis de errores del [Factorio Learning Environment](https://github.com/JackHopkins/factorio-learning-environment) (licencia MIT). Están escritos de nuevo: no se ha copiado código ni texto.
 - Factorio es de Wube Software. Este proyecto no tiene relación con ellos y no incluye archivos del juego.
