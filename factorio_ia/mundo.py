@@ -1133,9 +1133,10 @@ class Mundo(Planoteca, Trenes):
             t["g"] = [g for g in t["g"] if g.get("bloque") == bloque or not g.get("bloque") and not self.F[bloque].get("bocas_labs")]
             if not t["g"]: nada = f"{bloque} has no belt of its own: its labs take the packs from their neighbours"
         todos = t["g"] or []
+        for g in todos: g["lleva"] = bool(g.get("tiene") or g.get("bloque") and item in self.F[g["bloque"]]["conectado"] and any(r["item"] == item and [list(c) for c in r["c"]][:1] == [list(g["cinta"][0][:2])] for f_ in self.F.values() for r in f_.get("carriles", [])))      # su cinta es la de esa ciencia, aunque ahora esté seca
         def refuerza(k, G, suelta=False):
             """k entra en la línea que ya lleva esa ciencia a los laboratorios de G que peor están y a los que aún no llega."""
-            G = sorted((g for g in G if g.get("tiene") and g["cinta"]), key=lambda g: -g["sin"]); G = [g for g in G if k not in self._duenos(g["cinta"][-1][:2], item)]
+            G = sorted((g for g in G if g["lleva"]), key=lambda g: -g["sin"]); G = [g for g in G if k not in self._duenos(g["cinta"][-1][:2], item)]
             if not G: raise NoSePuede(f"{k} already feeds them")
             T = None if suelta else [q for q in self.tomas(item, self.F[k]["sale"]["c"]) if k in self._duenos(q, item)][:12]
             if T == []: raise NoSePuede(f"the belt of {k} has no straight stretch with {item} and room for a splitter")
@@ -1157,7 +1158,7 @@ class Mundo(Planoteca, Trenes):
                         except NoSePuede as e: nada += f". A branch from {k}, whose labs have enough, was tried too: {e}"
         aviso = ""
         if n and not otra and not bloque:      # una fábrica nueva va primero a los que peor están, aunque su cinta ya lleve esa ciencia
-            G = [g for g in todos if g.get("tiene") and 2 * g.get("sin", 0) > g["labs"]]
+            G = [g for g in todos if g["lleva"] and 2 * g.get("sin", 0) > g["labs"]]
             if G and max(g["sin"] for g in G) > max((g.get("sin", 0) for g in t["g"] if self._carriles(g, item)), default=0):
                 try: return refuerza(n, G, True)
                 except NoSePuede as e:
@@ -1198,12 +1199,14 @@ class Mundo(Planoteca, Trenes):
                     self.guarda(); n = n or bloque
                     return f"CONNECTED: {item} from {'a belt of the base' if n == bloque else n} joins a free lane of the belt that feeds {g['labs']} labs, {len(ents)} pieces of belt." + aviso + self.espera(n), gasto
         if otra and t["g"] and not t.get("sin"): nada = f"no lab lacks {item} at this moment, and the belts that do not carry it have both lanes busy with other sciences"
-        if otra and t["g"] and (G := [g for g in todos if g.get("tiene") and 2 * g.get("sin", 0) > g["labs"]]):      # a los demás no les cabe otra ciencia, pero hay cintas que ya la llevan y se quedan cortas
+        if otra and t["g"] and (G := [g for g in todos if g["lleva"] and 2 * g.get("sin", 0) > g["labs"]]):      # a los demás no les cabe otra ciencia, pero hay cintas que ya la llevan y se quedan cortas
             for k in [n, *(q for q, h in self.F.items() if q != n and h["item"] == item and h["sale"] and "labs" in h["conectado"])]:
                 R = [g for g in todos if k in self._duenos(g["cinta"][-1][:2], item)]
                 if any(2 * g.get("sin", 0) > g["labs"] for g in R): continue      # la suya tampoco da abasto
                 try: return refuerza(k, G)
                 except NoSePuede as e: nada += f". A branch from {k}, whose labs have enough, was tried too: {e}"
+            K = [k for k, h in self.F.items() if h["item"] == item and h["sale"] and "labs" in h["conectado"]]
+            if "A branch from" not in nada: nada = f"{t['sin']} of {t['tot']} labs hold no {item}. The belts of {len({u for g in G for u in l_(g['faltan'])})} of them already carry it, but it is used up as it arrives, so more labs would not help: {' and '.join(K)} make{'s' if len(K) == 1 else ''} up to {sum(self.F[k]['por_min'] for k in K):.0f}/min in all. Another factory of {item}, connected to labs, goes first where more labs lack it. The other belts have both lanes busy with other sciences"
         raise NoSePuede(nada)
 
     def _ramal_labs(self, item, k, g, T):
@@ -1220,7 +1223,7 @@ class Mundo(Planoteca, Trenes):
             v = []
             while c in sig and c not in cab and c not in v: v.append(c); c = sig[c]
             z = cab.get(c, c); cab.update({q: z for q in v}); return z
-        lleva = {fin(c) for c in sig if H[c][1]}; R = {c: d for c, d in R.items() if c in suyas or c in sig and fin(c) in lleva}
+        lleva = {fin(c) for c in sig if H[c][1]}; ult_ = {sig[c]: c for c in sig if sig[c] not in sig}; lleva |= {z for z, c in ult_.items() if z not in lleva and self._duenos(c, item)}; R = {c: d for c, d in R.items() if c in suyas or c in sig and fin(c) in lleva}
         if not R: raise NoSePuede("the line that feeds those labs has no stretch to join")
         self.usa_sale = None if T else tuple(s["c"])
         try: M = self.mapa(self._caja(*R, m=3)); C = []

@@ -228,6 +228,7 @@ class Partida:
         if d.get("inv"): l.append(f"Sciences that the queued research uses: {', '.join(d_(d['gasta']))}.")
         if tot and (pre := self.prevision(d)[0]): l += pre.split("\n")
         l.append("Technologies available now, by the science they need:"); l += [f"- {k}: {', '.join(v)}" for k, v in d_(d["tec"]).items()] or ["- none"]
+        cf = self.C.d.get("con_fluido") or {}; d["hacer"] = [h + (" [no tool of yours can do this]" if h.startswith(tuple(f"{h.split(' (')[0]} (mine-entity {n} {o})" for o in cf for n in [h.split("mine-entity ")[-1].split(" ")[0]])) else "") for h in l_(d["hacer"])]      # menas que piden un fluido: mine no las saca
         if l_(d["hacer"]): l.append("Technologies unlocked by doing something: " + ", ".join(d["hacer"]))
         l.append("Production (made / used per minute, last 10 min): " + ("; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:38]) or "nothing"))
         l.append("Machines by recipe at this very moment, base and your factories together (working/total). Idle with enough made is good: they start again by themselves when somebody takes more: " + ("; ".join(f"{k} {v['w']}/{v['n']}" + (f" ({v['falta']} lack {', '.join(d_(v.get('pide'))) or 'input'})" if v["falta"] else "") + (f" ({v['llena']} idle, enough made)" if v["llena"] else "") for k, v in sorted(d_(d["maq"]).items(), key=lambda q: -q[1]["n"])) or "none"))
