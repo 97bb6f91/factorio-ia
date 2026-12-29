@@ -844,8 +844,61 @@ class Mundo(Planoteca, Trenes):
         z = {}
         for n, flu, largo in (r.get("l") if isinstance(r.get("l"), list) else ()):
             L = sorted((k for k in self.alimenta(n, flu) if self.F[k]["clase"] == "mine"), key=lambda k: int(k[1:]) if k[1:].isdigit() else 0)
-            z[n] = f"the {flu} pipe network that reaches it is {largo} tiles long, over the game's limit of {r['tope']}, so nothing flows in it" + (f": dismantle {L[-1]} (its pipeline goes with it), place it again and connect it to {n}, and the program puts pumps where they are needed" if L else ": cut it with a pump")
+            z[n] = f"the {flu} pipe network that reaches it is {largo} tiles long, over the game's limit of {r['tope']}, so nothing flows in it: use repair, which puts a pump in it" + (f". If repair cannot, dismantle {L[-1]} (its pipeline goes with it), place it again and connect it to {n}" if L else "")
         return z
+    def acorta_tubos(self):
+        """Mete una bomba en cada red de tubos que pasa del límite del juego, donde la parte en dos que quepan: los pozos a un lado y lo que gasta al otro. Devuelve (textos, problemas, gasto)."""
+        bien, mal, gasto = [], [], Counter()
+        for _ in range(4):
+            if not (z := self.tubos_largos()): break
+            n = next(iter(z)); x = next(q for q in self.F[n]["fluidos"] if f"the {q['fluido']} pipe" in z[n]); flu = x["fluido"]; tope = int(self.L("rcon.print(prototypes.utility_constants.default_pipeline_extent)") or 320)
+            d = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local e0=s.find_entities_filtered{force=f,type="pipe",position={%d+.5,%d+.5},radius=.4}[1] local red={["pipe"]=1,["pipe-to-ground"]=1,["storage-tank"]=1} local vis,cola,o={[e0.unit_number]=true},{e0},{} local i=1 while cola[i] do local e=cola[i] i=i+1 local ve,da,pide={},0,0 for _,c in pairs(e.get_fluid_box_pipe_connections(1) or {}) do local t=c.target if t then if red[t.type] then ve[#ve+1]=t.unit_number if not vis[t.unit_number] then vis[t.unit_number]=true cola[#cola+1]=t end else local k=(t.get_fluid_box_pipe_connections(c.target_fluidbox_index) or {})[c.target_pipe_connection_index] if k and k.flow_direction=="output" then da=1 else pide=1 end end end end local b=e.bounding_box o[#o+1]={e.unit_number,e.type,math.floor(e.position.x),math.floor(e.position.y),ve,da,pide,math.floor(b.left_top.x+.05),math.floor(b.left_top.y+.05),math.ceil(b.right_bottom.x-.05),math.ceil(b.right_bottom.y-.05)} end rcon.print(helpers.table_to_json(o))''' % tuple(x["c"]))
+            pozos = {tuple(f["sale"]["c"]) for f in self.F.values() if f["clase"] == "mine" and f.get("item") == flu and f.get("sale")}; bocas = {tuple(q["c"]) for f in self.F.values() for q in f.get("fluidos") or () if q["fluido"] == flu}
+            for q in d: q[5] = q[5] or (q[2], q[3]) in pozos; q[6] = q[6] or (q[2], q[3]) in bocas
+            N = {q[0]: q for q in d}; ve = {k: list(q[4]) if isinstance(q[4], list) else [] for k, q in N.items()}; c_ = lambda k: (N[k][2], N[k][3])
+            def lado(a, b):      # lo que queda del lado de 'a' al cortar entre a y b; None si no se separan
+                V, C = {a}, [a]
+                while C:
+                    for w in ve[k := C.pop()]:
+                        if (k, w) == (a, b): continue
+                        if w == b: return None
+                        if w not in V: V.add(w); C.append(w)
+                return V
+            mide = lambda V: max(max(N[k][9] for k in V) - min(N[k][7] for k in V), max(N[k][10] for k in V) - min(N[k][8] for k in V)); op = []
+            for a in N:
+                for b in ve[a]:
+                    if N[a][1] not in ("pipe", "pipe-to-ground") or N[a][1] != N[b][1]: continue
+                    (ax, ay), (bx, by) = c_(a), c_(b)
+                    if ax != bx and ay != by: continue
+                    j = abs(ax - bx) + abs(ay - by); dx, dy = (bx > ax) - (bx < ax), (by > ay) - (by < ay); D = next(k for k, p in PASO.items() if p == (dx, dy))
+                    if N[a][1] == "pipe": sirve = j == 1 and sorted(c_(k) for k in ve[a]) == sorted([(ax - dx, ay - dy), (bx, by)]) and sorted(c_(k) for k in ve[b]) == sorted([(ax, ay), (bx + dx, by + dy)])
+                    else: sirve = j >= 5
+                    if not sirve or not (A := lado(a, b)): continue
+                    B = set(N) - A
+                    if any(N[k][5] for k in A) and any(N[k][6] for k in B) and max(mide(A), mide(B)) <= tope: op.append((any(N[k][6] for k in A), max(mide(A), mide(B)), a, b, D, j))
+            puesta = False; ult = "no straight stretch of it leaves the wells on one side and what uses them on the other"
+            for _, _, a, b, D, j in sorted(op)[:12]:
+                (ax, ay), (dx, dy) = c_(a), PASO[D]; en = lambda i: (ax + dx * i + .5, ay + dy * i + .5); bomba = lambda i: {"name": "pump", "x": (en(i)[0] + en(i + 1)[0]) / 2, "y": (en(i)[1] + en(i + 1)[1]) / 2, "dir": D}
+                due = lambda k: next((m for m, f in self.F.items() if any(p[0] == N[k][1] and (math.floor(p[1]), math.floor(p[2])) == c_(k) for p in f.get("piezas", ()))), None); k_ = due(a) or due(b) or n
+                if N[a][1] == "pipe": viejas = [["pipe", *en(0)], ["pipe", *en(1)]]; planes = [[bomba(0)]]
+                else: viejas = []; planes = [[{"name": "pipe-to-ground", "x": en(i)[0], "y": en(i)[1], "dir": D}, bomba(i + 1), {"name": "pipe-to-ground", "x": en(i + 3)[0], "y": en(i + 3)[1], "dir": (D + 8) % 16}] for i in range(1, j - 3)]
+                for E_ in planes:
+                    try:
+                        if viejas: self.paga(Counter({"pump": 1})); self.mod("desmonta", piezas=viejas)
+                        g = Counter(self.construye(E_, de=k_))
+                    except NoSePuede as err:
+                        if viejas: self.mod("piezas", ents=[{"name": "pipe", "x": p[1], "y": p[2], "dir": 0} for p in viejas])
+                        ult = str(err)
+                        if "not enough" in ult or "researched" in ult: break
+                        continue
+                    if viejas:
+                        for f in self.F.values(): f["piezas"] = [p for p in f.get("piezas", ()) if list(p[:3]) not in viejas]
+                    self.guarda(); self.instante(); luz = self._luz_bombas(k_, 1, g); gasto.update(g); puesta = True
+                    bien.append(f"the {flu} pipe network of {n}, longer than {tope} tiles (1 pump at {E_[len(E_) // 2]['x']:.0f},{E_[len(E_) // 2]['y']:.0f}, so it flows again)." + luz); break
+                else: continue
+                break
+            if not puesta: mal.append(f"the {flu} pipe network of {n} is longer than {tope} tiles and needs a pump: {ult}"); break
+        return bien, mal, gasto
     def _red_arriba(self, item, a, dest):
         """Los tubos de la red que ya llega a 'dest', también los que quedan antes de sus bombas: lo que entre por cualquiera acaba en 'a'. Devuelve a cuáles se puede unir otro y todos."""
         r = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local sube={} for _,b in pairs(s.find_entities_filtered{force=f,type="pump"}) do local de,al for _,c in pairs(b.get_fluid_box_pipe_connections(1) or {}) do if c.target and c.target_fluidbox_index then local ok,g=pcall(function() return c.target.get_fluid_segment_id(c.target_fluidbox_index) end) if ok and g then if c.flow_direction=="input" then de=g elseif c.flow_direction=="output" then al=g end end end end if de and al then sube[al]=sube[al] or {} table.insert(sube[al],de) end end
@@ -2283,6 +2336,14 @@ class Mundo(Planoteca, Trenes):
             r.setdefault(n, []).append(e)
         return r
     def repara(self):
+        """Repone lo destruido y pone bombas en las redes de tubos que se han hecho demasiado largas."""
+        err = None
+        try: t, g = self._repone()
+        except NoSePuede as e: t, g, err = "", {}, e
+        b, m, g2 = self.acorta_tubos()
+        if err and not b: raise NoSePuede(str(err) + "".join(f". {q}" for q in m)) if m else err
+        return " ".join([*([t] if t else []), *(f"REPAIRED: {q}" for q in b), *(f"Still wrong: {q}." for q in m)]), dict(Counter(g) + g2)
+    def _repone(self):
         """Vuelve a poner lo destruido, construcción por construcción: lo que se pueda pagar."""
         C = self.caidos()
         for n, L in self.sin_cinta().items():

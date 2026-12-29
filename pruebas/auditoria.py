@@ -709,6 +709,8 @@ def con_juego(J, mira):
             mira("red larga: con la red bien no avisa", "F982" not in W.tubos_largos(), W.tubos_largos())
             W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="pump",area={{%d,%d},{%d,%d}}}) do local p,d=e.position,e.direction e.destroy() local h=(d==4 or d==12) for q=-1,1,2 do s.create_entity{name="pipe",position={p.x+(h and q*.5 or 0),p.y+(h and 0 or q*.5)},force=f} end end rcon.print(1)' % (lx - 10, ly - 18, lx + 385, ly + 18)); J.corre(.1)
             mira("red larga: si pasa del límite, dice cuál y qué hacer", "over the game's limit" in W.tubos_largos().get("F982", "") and "dismantle F983" in W.tubos_largos().get("F982", ""), W.tubos_largos())
+            rl_ = J.ejecuta({"action": "repair"}); J.corre(.1); d4_ = red_()
+            mira("red larga: reparar le mete una bomba y vuelve a correr", "1 pump at" in rl_ and d4_["bombas"] == 1 and d4_["largo"] <= 322 and not d4_["cortados"] and not W.tubos_largos(), (rl_, d4_, W.tubos_largos()))
         for k in ("F981", "F982", "F983"): W.F.pop(k, None)
         W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % (lx - 20, ly - 20, lx + 390, ly + 20))
     W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("pump", "pipe", "pipe-to-ground", "storage-tank")}); lx, ly = lxy_
