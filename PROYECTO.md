@@ -36,7 +36,7 @@ One tool at a time: it is added, polished by playing, and only then comes the ne
 - [x] Solar plant, with accumulators if there are any (brought forward: the coal patch of the base was running out)
 - [x] 3. Clearing nests: waves of turrets that advance and are picked up again (`clear_nests`), to be able to grow and reach more oil
 - [x] Crafting before placing (user's idea): what is missing from the stock is made by hand first, at a player's speed, and only then placed
-- [ ] Steam plants with the water brought by pipe, when the nearest shore is full
+- [x] Steam plants with the water brought by pipe, when the nearest shore is full
 - [ ] 4. Advanced refinery that does not get stuck: it gives three fluids at once and stops if one fills up. Needed for lubricant (yellow science) and rocket fuel
 - [ ] 5. Trains for crude oil and other fluids (user's idea), for very distant fields or several at once: tank wagons, pumps and tanks at the stations
 - [ ] 6. Purple and yellow science: play them and polish
@@ -135,4 +135,4 @@ Warning for MCP users: programs such as Claude Code or Codex have tools of their
 4. Tests are not lowered so that something passes. Games are always played on copies.
 
 ## State (2026-12-29)
-The long test game is at stage 72, about 19.5 game hours in: blue science, plastic, advanced circuits, trains, distant mines and 10 MW of solar power. After a big attack, the AI rebuilt its 884 destroyed pieces. It stopped there because it found no shore for another steam plant; that is being fixed. Next comes the advanced refinery.
+The long test game is at stage 72, about 19.5 game hours in: blue science, plastic, advanced circuits, trains, distant mines and 10 MW of solar power. After a big attack, the AI rebuilt its 884 destroyed pieces. It stopped there because it found no shore for another steam plant; that is fixed now. Next comes the advanced refinery.

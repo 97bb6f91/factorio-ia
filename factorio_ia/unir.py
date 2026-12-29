@@ -58,18 +58,20 @@ class Plano:
             else: self.pon({"name": tipo, "x": st[0][0] + .5, "y": st[0][1] + .5, "dir": st[1], "id": nom})
             st = (c, d)
 
-    def tubo(self, red, desde, hasta, nom):
+    def tubo(self, red, desde, hasta, nom, limite=0):
         """Une con tubos el conjunto de casillas 'desde' con cualquiera de 'hasta' (las dos son tubos de la misma red)."""
         ajeno = lambda c: any(self.tubos.get((c[0] + a, c[1] + b), red) != red for a, b in PASO.values())
         libre = lambda c: self.dentro(c) and c not in self.lleno and not ajeno(c)
         xs, ys = [c[0] for c in hasta], [c[1] for c in hasta]
         h = lambda c: max(min(xs) - c[0], 0, c[0] - max(xs)) + max(min(ys) - c[1], 0, c[1] - max(ys))
-        cola, coste, de, k = [(h(c), 0, i, c) for i, c in enumerate(sorted(desde))], {c: 0 for c in desde}, {}, len(desde); fin = None
+        cola, coste, de, k = [(h(c), 0, i, c) for i, c in enumerate(sorted(desde))], {c: 0 for c in desde}, {}, len(desde); fin = None; pasos = 0
         heapq.heapify(cola)
         while cola:
             _, g, _, c = heapq.heappop(cola)
             if c in hasta: fin = c; break
             if g > coste[c]: continue
+            pasos += 1
+            if limite and pasos > limite: break
             propias, z, i = set(), c, 0          # lo que el propio camino acaba de ocupar: no puede volver a pisarlo
             while z in de and i < 14:
                 propias.add(z); z, b = de[z]; i += 1
@@ -84,6 +86,7 @@ class Plano:
                 for z, q, bajo in ops:
                     if g + q < coste.get(z, 1e9):
                         coste[z] = g + q; de[z] = (c, bajo); k += 1; heapq.heappush(cola, (g + q + h(z), g + q, k, z))
+        self.pasos = pasos
         if fin is None: raise NoSeUne(nom)
         trazo = []
         z = fin

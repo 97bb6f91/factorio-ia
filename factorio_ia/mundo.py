@@ -1380,6 +1380,55 @@ class Mundo(Planoteca, Trenes):
         c = self.F[n]["caja"]; dist = math.dist(((c[0] + c[2]) / 2, (c[1] + c[3]) / 2), (cx, cy)); lejos = f" ({dist:.0f} tiles from the base)" if dist > 150 else ""
         return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n)}{lejos}: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once it has power'}" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + ("" if r >= por_min * .98 else "." + self._reparto(item, V)[:-1]) + f". Its belt ends at ({sal[0]},{sal[1]}); use connect to take the {item} to a factory.", g
 
+    def _no_vistos(self, caja):
+        """Casillas dentro de 'caja' que caen en bloques aún sin explorar."""
+        x0, y0, x1, y1 = caja
+        nc = self.J('local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local o={} for a=%d,%d do for b=%d,%d do local c={a,b} if not (f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c))) then o[#o+1]={a,b} end end end rcon.print(helpers.table_to_json(o))' % (x0 // 32, x1 // 32, y0 // 32, y1 // 32))
+        return {(x, y) for a, b in (nc if isinstance(nc, list) else ()) for x in range(max(x0, a * 32), min(x1 + 1, a * 32 + 32)) for y in range(max(y0, b * 32), min(y1 + 1, b * 32 + 32))}
+    def _bombas_en(self, cerca, r1, r0=0, lim=12, paso=14):
+        """Orillas seguras donde cabe una bomba en el anillo (r0, r1]: ([[x, y, dir, [zx, zy]]], orillas_junto_a_nido)."""
+        r = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local cx,cy,r0,r1,lim,paso=%d,%d,%d,%d,%d,%d
+         local en={} for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy",position={cx,cy},radius=r1+50}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then en[#en+1]={e.position.x,e.position.y} end end
+         local function vis(x,y) local c={math.floor(x/32),math.floor(y/32)} return f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) end
+         local function seg(x,y) for _,q in pairs(en) do if (x-q[1])^2+(y-q[2])^2<1600 then return false end end return true end
+         local l=s.find_tiles_filtered{position={cx,cy},radius=r1,collision_mask="water_tile"} local w={} for _,t in ipairs(l) do w[t.position.x..","..t.position.y]=true end
+         local b,r02={},r0*r0 for _,t in ipairs(l) do local tx,ty=t.position.x,t.position.y local d2=(tx-cx)^2+(ty-cy)^2 if (r0==0 or d2>r02) and vis(tx,ty) and (not w[(tx+1)..","..ty] or not w[(tx-1)..","..ty] or not w[tx..","..(ty+1)] or not w[tx..","..(ty-1)]) then b[#b+1]={tx,ty,d2} end end
+         table.sort(b,function(a,c) return a[3]<c[3] end) local o,ni={},{}
+         for _,t in ipairs(b) do if #o>=lim then break end local x,y=t[1]+.5,t[2]+.5 local lejos=true for _,q in pairs(o) do if math.abs(q[1]-x)+math.abs(q[2]-y)<paso then lejos=false break end end
+          if lejos then local mal_n=false for _,q in pairs{{0,1},{-1,0},{0,-1},{1,0}} do local p={x+q[1],y+q[2]}
+           if lejos and vis(p[1],p[2]) and not s.get_tile(p[1],p[2]).collides_with("water_tile") then
+            if not seg(p[1],p[2]) then mal_n=true else for d=0,12,4 do
+             if lejos and s.can_place_entity{name="offshore-pump",position=p,direction=d,force=f,build_check_type=defines.build_check_type.manual_ghost,forced=true} and s.count_entities_filtered{position=p,radius=.9,type="cliff",limit=1}==0 then
+              local e=s.create_entity{name="offshore-pump",position=p,direction=d,force=f} if e then local k=e.get_fluid_box_pipe_connections(1)[1] if k then local c=k.target_position
+               if vis(c.x,c.y) and s.can_place_entity{name="pipe",position=c,force=f,build_check_type=defines.build_check_type.manual_ghost,forced=true} and s.count_entities_filtered{position=c,radius=.6,type="cliff",limit=1}==0 then lejos=false o[#o+1]={e.position.x,e.position.y,d,{math.floor(c.x),math.floor(c.y)}} end end e.destroy() end end end end end end
+           if lejos and mal_n and #ni<10 then local ok=true for _,q in pairs(ni) do if math.abs(q[1]-x)+math.abs(q[2]-y)<paso then ok=false break end end if ok then ni[#ni+1]={x,y} end end end end
+         rcon.print(helpers.table_to_json{o=o,nido=#ni})''' % (int(cerca[0]), int(cerca[1]), r0, r1, lim, paso))
+        return (r["o"] if isinstance(r, dict) and isinstance(r.get("o"), list) else []), (r.get("nido", 0) if isinstance(r, dict) else 0)
+    def _tubo_agua(self, sh, c, obra, bbox_dest, tope, M=None, limite=15000):
+        """Bomba de agua en 'sh' y tubería hasta 'c', cortada con bombas si supera 'tope'. Devuelve (piezas, n_bombas, atrapada)."""
+        sx, sy, sd, z = sh; z = tuple(z)
+        if M is None:
+            bx = self._caja(z, c, (bbox_dest[0], bbox_dest[1]), (bbox_dest[2], bbox_dest[3]), m=30)
+            M = self.mapa(bx); M.lleno |= self._no_vistos(bx)
+        M2 = Mapa.__new__(Mapa)
+        M2.__dict__ = {**M.__dict__, "ents": [], "lleno": set(M.lleno) | (M.puertos - set(M.tubos)), "tubos": {k: ("water_old" if v == "water" else v) for k, v in M.tubos.items()}, "tubo_bajo": set(M.tubo_bajo)}
+        for e in obra: M2.lleno.update(self._ocupa(e))
+        M2.lleno |= {(math.floor(e["x"]), math.floor(e["y"]) - 3) for e in obra if e["name"] == "steam-engine"}
+        M2.lleno |= {(c[0] - i, c[1] + 2) for i in range(2, 6)}      # paso libre delante de la cinta de carbón
+        if z != c and (z in M2.lleno or any((v := M2.tubos.get((z[0] + ax, z[1] + ay))) is not None and v != "water_old" for ax, ay in PASO.values())): return None, 0, True
+        bbox_ori = (min(math.floor(sx), z[0]), min(math.floor(sy), z[1]), max(math.floor(sx) + 1, z[0] + 1), max(math.floor(sy) + 1, z[1] + 1))
+        for ax, ay in PASO.values():
+            nb = (z[0] + ax, z[1] + ay)
+            if M2.tubos.get(nb) == "water_old": bbox_ori = self._une_cajas(bbox_ori, self._caja_red(nb))
+        if z == c:
+            if self._ext_caja(self._une_cajas(bbox_ori, bbox_dest)) <= tope: return [{"name": "offshore-pump", "x": sx, "y": sy, "dir": sd}], 0, False
+            return None, 0, False
+        M2.lleno |= {(math.floor(sx), math.floor(sy))} - {z}; M2.tubos[z] = M2.tubos[c] = "water"; M2.lleno.add(z)
+        lleno0, tubos0 = set(M2.lleno), dict(M2.tubos)
+        try: M2.tubo("water", {z}, {c}, "water", limite=limite)
+        except NoSeUne: return None, 0, getattr(M2, "pasos", limite) < 250
+        ents_t, nb = self._corta_tubo(M2, M2.trazo, "water", lleno0, tubos0, bbox_ori, bbox_dest, tope)
+        return [{"name": "offshore-pump", "x": sx, "y": sy, "dir": sd}, {"name": "pipe", "x": z[0] + .5, "y": z[1] + .5, "dir": 0}] + ents_t, nb, False
     def _bombas(self, cerca):
         """Orillas donde cabe una bomba: [x, y, dirección, casilla del tubo], de cerca a lejos."""
         for radio in (70, 160, 320):
@@ -1544,8 +1593,18 @@ class Mundo(Planoteca, Trenes):
         else: txt = f"PLACED: {n} is a solar power plant of {mw_real:g} MW average ({mw_pico:g} MW at midday) {self.donde(n)}{partes}: {n_pan} solar panels and 0 accumulators ({sin_acc}), with {n_pol} {p_nom}. Needs no fuel or water, but without accumulators it gives nothing at night, so steam has to cover it. Use power on {n} to join it to the base electric network."
         return txt, g
 
+    @staticmethod
+    def _ents_vapor(X, Y, k):
+        ents, fin = [], X
+        for j in range(k):
+            a = X + 1 + (j // 2) * 7 + (j % 2) * 3; fin = a + 3
+            ents += [{"name": "steam-engine", "x": a + 1.5, "y": Y + 3.5, "dir": N}, {"name": "steam-engine", "x": a + 1.5, "y": Y + 8.5, "dir": N}, {"name": "boiler", "x": a + 1.5, "y": Y + 12, "dir": N}, {"name": "burner-inserter", "x": a + 1.5, "y": Y + 13.5, "dir": S}]
+            if j % 2 and j < k - 1: ents.append({"name": "pipe", "x": a + 3.5, "y": Y + 12.5, "dir": 0})
+            if j % 2 or j == k - 1: ents.append({"name": "small-electric-pole", "x": a + 3.5, "y": Y + 5.5, "dir": 0})
+        ents += [{"name": "small-electric-pole", "x": X + .5, "y": Y + 5.5, "dir": 0}, {"name": "pipe", "x": X + .5, "y": Y + 12.5, "dir": 0}] + [{"name": "transport-belt", "x": a + .5, "y": Y + 14.5, "dir": E} for a in range(X - 1, fin)]
+        return ents, fin
     def central(self, mw, kind="steam"):
-        """Calderas y máquinas de vapor junto al agua: grupos de dos calderas con un poste en medio; o solar."""
+        """Calderas y máquinas de vapor junto al agua o en terreno libre con tubería; o solar."""
         try: mw = float(mw)
         except (TypeError, ValueError): raise NoSePuede("mw must be a positive number")
         if not math.isfinite(mw) or mw <= 0: raise NoSePuede("mw must be above 0")
@@ -1554,24 +1613,161 @@ class Mundo(Planoteca, Trenes):
         if tipo != "steam": raise NoSePuede('kind must be "steam" or "solar"')
         for t in ("offshore-pump", "boiler", "steam-engine"):
             if not self.C.d["recetas"].get(t, {}).get("ok") and not self.mod("materiales").get(t): raise NoSePuede(f"{t} is not unlocked yet (technology {self.C.tec.get(t)})")
-        k = max(1, min(20, math.ceil(mw / 1.8))); ancho = k * 3 + (k + 1) // 2 + 2; alto = 15; ult = "no free ground of that size near the shore"
-        for x, y, _, z in self._bombas(self.centro()):
-            c = (z[0] - 60, z[1] - 60, z[0] + 60, z[1] + 60); M = self.mapa(c); lleno = self._libre(M)(M.lleno)
-            S_ = sorted(((X, Y) for X in range(c[0] + 14, c[2] - ancho - 4) for Y in range(c[1] + 4, c[3] - alto - 4) if not lleno(X - 12, Y - 2, ancho + 14, alto + 4)), key=lambda q: abs(q[0] - z[0]) + abs(q[1] + 12 - z[1]))
-            for X, Y in S_[:1] + S_[60:61] + S_[400:401]:
-                ents = []; fin = X
-                for j in range(k):
-                    a = X + 1 + (j // 2) * 7 + (j % 2) * 3; fin = a + 3
-                    ents += [{"name": "steam-engine", "x": a + 1.5, "y": Y + 3.5, "dir": N}, {"name": "steam-engine", "x": a + 1.5, "y": Y + 8.5, "dir": N}, {"name": "boiler", "x": a + 1.5, "y": Y + 12, "dir": N}, {"name": "burner-inserter", "x": a + 1.5, "y": Y + 13.5, "dir": S}]
-                    if j % 2 and j < k - 1: ents.append({"name": "pipe", "x": a + 3.5, "y": Y + 12.5, "dir": 0})
-                    if j % 2 or j == k - 1: ents.append({"name": "small-electric-pole", "x": a + 3.5, "y": Y + 5.5, "dir": 0})
-                ents += [{"name": "small-electric-pole", "x": X + .5, "y": Y + 5.5, "dir": 0}, {"name": "pipe", "x": X + .5, "y": Y + 12.5, "dir": 0}] + [{"name": "transport-belt", "x": a + .5, "y": Y + 14.5, "dir": E} for a in range(X - 1, fin)]
-                try: agua = self._agua((X, Y + 12), ents)
-                except NoSePuede as e: ult = str(e); continue
-                todo = ents + agua; g = self.construye(todo)
-                n = self.nueva(clase="power", item="electricity", por_min=round(k * 1.8, 1), entra=[{"c": [X - 1, Y + 14], "tipo": "transport-belt", "lados": {"1": "coal"}, "mezcla": None}], conectado=["water"], caja=self._caja_de(ents), piezas=self._lista(todo))
-                return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n)} with its own water pump. It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", g
-        raise NoSePuede(ult)
+        k = max(1, min(20, math.ceil(mw / 1.8))); an_de = lambda j: j * 3 + (j + 1) // 2 + 2
+        ancho, alto = an_de(k), 15; cx, cy = self.centro(); en = self._enemigos()
+        tope = int(self.L("rcon.print(prototypes.utility_constants.default_pipeline_extent)") or 320)
+        salva = lambda X, Y, an, en_l: not en_l or all(math.hypot(max(X - 1 - ex, 0, ex - (X + an)), max(Y - ey, 0, ey - (Y + alto))) >= 40 for ex, ey in en_l)
+        def coloca(X, Y, sh, ents, agua, nb, primer_lago, en_orilla):
+            todo = ents + agua; g = Counter(self.construye(todo))
+            n = self.nueva(clase="power", item="electricity", por_min=round(k * 1.8, 1), entra=[{"c": [X - 1, Y + 14], "tipo": "transport-belt", "lados": {"1": "coal"}, "mezcla": None}], conectado=["water"], caja=self._caja_de(ents), piezas=self._lista(todo))
+            dist_a = round(math.hypot(X - sh[0], Y + 12 - sh[1]))
+            if primer_lago and en_orilla and not nb and dist_a <= 65:
+                return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n)} with its own water pump. It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", dict(g)
+            pb = f" ({nb} pump{'s' * (nb != 1)} on the pipe)" if nb else ""
+            ag = f"with water piped from a shore {dist_a} tiles away{pb}" if dist_a > 60 or not en_orilla or nb else "with its own water pump"
+            luz_b = (self._luz_bombas(n, nb, g) + f" Water will not reach the boilers until its pump{'s' * (nb != 1)} {'have' if nb > 1 else 'has'} electricity from the base network (a plant without water cannot start itself).") if nb else ""
+            return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n)} {ag}.{luz_b} It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", dict(g)
+        cajas_base, sin_exp_base = None, False
+        def carga_base():
+            nonlocal cajas_base, sin_exp_base
+            if cajas_base is not None: return
+            def poda(B):
+                B = sorted((b for b in dict.fromkeys(B) if b[2] - b[0] >= 14 and b[3] - b[1] >= 18), key=lambda b: -(b[2] - b[0]) * (b[3] - b[1])); out = []
+                for b in B:
+                    if not any(a[0] <= b[0] and a[1] <= b[1] and a[2] >= b[2] and a[3] >= b[3] for a in out): out.append(b)
+                return out
+            def segura(bx):
+                B = [bx]
+                for ex, ey, *_ in en:
+                    if ex + 41 <= bx[0] or ex - 41 >= bx[2] or ey + 41 <= bx[1] or ey - 41 >= bx[3]: continue
+                    nuevo = []
+                    for a0, b0, a1, b1 in B:
+                        if math.hypot(max(a0 - ex, 0, ex - a1), max(b0 - ey, 0, ey - b1)) >= 40: nuevo.append((a0, b0, a1, b1))
+                        else:
+                            for q in ((a0, b0, math.floor(ex - 40.5), b1), (math.ceil(ex + 40.5), b0, a1, b1), (a0, b0, a1, math.floor(ey - 40.5)), (a0, math.ceil(ey + 40.5), a1, b1)):
+                                if q[2] - q[0] >= 14 and q[3] - q[1] >= 18: nuevo.append(q)
+                    B = poda(nuevo)
+                    if not B: break
+                return B
+            B = []
+            for i in (-1, 0, 1):
+                for j in (-1, 0, 1):
+                    z_ = self.T.zona(cx + i * 112, cy + j * 112, 96)[1]
+                    if z_.get("sin_explorar"): sin_exp_base = True
+                    for h in z_["huecos"] or []:
+                        bx = (h["x"], h["y"], h["x"] + h["ancho"], h["y"] + h["alto"])
+                        if bx[2] - bx[0] >= 14 and bx[3] - bx[1] >= 18: B += segura(bx)
+            cajas_base = poda(B)
+        tot_orillas = tot_nido = max_k_orilla = 0; primer_lago = True; ult = ""; hay_tubo_mal = False; hay_bomba = self._hay_bomba()
+        for r0, r1, paso in ((0, 70, 14), (70, 160, 16), (160, 320, 20)):
+            orillas, n_ni = self._bombas_en((cx, cy), r1, r0, 12, paso); tot_nido += n_ni
+            if not orillas: continue
+            tot_orillas += len(orillas)
+            # 1. Junto a una orilla de este anillo (agrupando orillas cercanas en un solo mapa)
+            grupos = []
+            for sh in orillas:
+                z = sh[3]
+                g_ = next((g for g in grupos if max(max(q[3][0] for q in g), z[0]) - min(min(q[3][0] for q in g), z[0]) <= 90 and max(max(q[3][1] for q in g), z[1]) - min(min(q[3][1] for q in g), z[1]) <= 90), None)
+                (g_.append(sh) if g_ is not None else grupos.append([sh]))
+            muertas = set()
+            for gr in grupos:
+                xs, ys = [q[3][0] for q in gr], [q[3][1] for q in gr]
+                c_box = (min(xs) - 60, min(ys) - 60, max(xs) + 60, max(ys) + 60)
+                M = self.mapa(c_box); nv = self._no_vistos(c_box); M.lleno |= nv; lleno = self._libre(M)(M.lleno | M.mineral)
+                en_c = [(ex, ey) for ex, ey, *_ in en if c_box[0] - 42 <= ex <= c_box[2] + 42 and c_box[1] - 42 <= ey <= c_box[3] + 42]
+                for sh in gr:
+                    z = sh[3]
+                    x_a, x_b = max(c_box[0] + 14, z[0] - 46), min(c_box[2] - ancho - 4, z[0] + 60 - ancho - 4)
+                    y_a, y_b = max(c_box[1] + 4, z[1] - 56), min(c_box[3] - alto - 4, z[1] + 60 - alto - 4)
+                    S_ = sorted(((X, Y) for X in range(x_a, x_b) for Y in range(y_a, y_b) if not lleno(X - 12, Y - 2, ancho + 14, alto + 4) and salva(X, Y, ancho, en_c)), key=lambda q: abs(q[0] - z[0]) + abs(q[1] + 12 - z[1]))
+                    if not S_ and k > 1 and max_k_orilla < k - 1:
+                        lo, hi = max_k_orilla + 1, k - 1
+                        while lo <= hi:
+                            mid = (lo + hi) // 2; am = an_de(mid)
+                            if any(not lleno(X - 12, Y - 2, am + 14, alto + 4) and salva(X, Y, am, en_c) for X in range(x_a, min(c_box[2] - am - 4, z[0] + 60 - am - 4), 2) for Y in range(y_a, y_b, 2)): max_k_orilla = mid; lo = mid + 1
+                            else: hi = mid - 1
+                    for X, Y in S_[:1] + S_[60:61] + S_[400:401]:
+                        ents, fin = self._ents_vapor(X, Y, k)
+                        try: agua, nb, atrap = self._tubo_agua(sh, (X, Y + 12), ents, (X, Y + 11, fin, Y + 13), tope, M=M)
+                        except NoSePuede as e: ult = str(e); hay_tubo_mal = True; continue
+                        if not agua:
+                            hay_tubo_mal = True; ult = "no free path for a water pipe from the shore"
+                            if atrap: muertas.add((sh[0], sh[1])); break
+                            continue
+                        try: return coloca(X, Y, sh, ents, agua, nb, primer_lago, True)
+                        except NoSePuede as e:
+                            if "the game refuses these pieces" in str(e): ult = str(e); continue
+                            raise
+            # 2. Terreno libre cerca de la base (hasta ~200 casillas), con agua por tubería desde una orilla de este anillo
+            carga_base()
+            vivas = [sh for sh in orillas if (sh[0], sh[1]) not in muertas]
+            cands = []
+            for idx, (a0, b0, a1, b1) in enumerate(cajas_base):
+                izq, mt = (12, 2) if a1 - a0 >= ancho + 14 and b1 - b0 >= alto + 4 else (6, 1) if a1 - a0 >= ancho + 8 and b1 - b0 >= alto + 3 else (0, 0)
+                if not izq: continue
+                xa, xb = a0 + izq, a1 - ancho - 2; ya, yb = b0 + mt, b1 - alto - 2
+                for sh in vivas:
+                    z = sh[3]
+                    X = min(max(round((cx - ancho / 2 + .8 * z[0]) / 1.8), xa), xb)
+                    Y = min(max(round((cy - alto / 2 + .8 * (z[1] - 12)) / 1.8), ya), yb)
+                    db = math.hypot(X + ancho / 2 - cx, Y + alto / 2 - cy)
+                    if db > 225:
+                        X = min(max(round(cx - ancho / 2), xa), xb); Y = min(max(round(cy - alto / 2), ya), yb)
+                        db = math.hypot(X + ancho / 2 - cx, Y + alto / 2 - cy)
+                        if db > 225: continue
+                    da = abs(X - z[0]) + abs(Y + 12 - z[1])
+                    pide_b = max(abs(X - z[0]) + ancho, abs(Y + 12 - z[1]) + 2) > tope
+                    cands.append((pide_b and not hay_bomba, db + .8 * da, idx, X, Y, izq, mt, sh))
+            cands.sort(key=lambda q: (q[0], q[1]))
+            prob_rect_sh, prob_sh, mal_rect = set(), Counter(), set()
+            for _, _, idx, X0, Y0, izq, mt, sh in cands:
+                sk = (sh[0], sh[1])
+                if sk in muertas or idx in mal_rect or (idx, sk) in prob_rect_sh or prob_sh[sk] >= 3: continue
+                if len(prob_rect_sh) >= 12: break
+                prob_rect_sh.add((idx, sk)); prob_sh[sk] += 1
+                a0, b0, a1, b1 = cajas_base[idx]; z = sh[3]
+                xa, xb = a0 + izq, a1 - ancho - 2; ya, yb = b0 + mt, b1 - alto - 2
+                bx = self._caja(z, (X0, Y0), (X0 + ancho, Y0 + alto), m=30)
+                M = self.mapa(bx); nv = self._no_vistos(bx); M.lleno |= nv; lleno = self._libre(M)(M.lleno | M.mineral)
+                en_c = [(ex, ey) for ex, ey, *_ in en if bx[0] - 42 <= ex <= bx[2] + 42 and bx[1] - 42 <= ey <= bx[3] + 42]
+                X, Y = X0, Y0
+                if lleno(X - izq, Y - mt, ancho + izq + 2, alto + mt + 2) or not salva(X, Y, ancho, en_c):
+                    rx0, rx1 = max(xa, bx[0] + izq), min(xb, bx[2] - ancho - 2)
+                    ry0, ry1 = max(ya, bx[1] + mt), min(yb, bx[3] - alto - 2)
+                    alt = min(((abs(x_ - X0) + abs(y_ - Y0), x_, y_) for x_ in range(rx0, rx1 + 1, 2) for y_ in range(ry0, ry1 + 1, 2) if not lleno(x_ - izq, y_ - mt, ancho + izq + 2, alto + mt + 2) and salva(x_, y_, ancho, en_c)), default=None)
+                    if not alt:
+                        if rx0 == xa and rx1 == xb and ry0 == ya and ry1 == yb: mal_rect.add(idx)
+                        continue
+                    X, Y = alt[1], alt[2]
+                ents, fin = self._ents_vapor(X, Y, k)
+                try: agua, nb, atrap = self._tubo_agua(sh, (X, Y + 12), ents, (X, Y + 11, fin, Y + 13), tope, M=M)
+                except NoSePuede as e: ult = str(e); hay_tubo_mal = True; continue
+                if not agua:
+                    hay_tubo_mal = True; ult = "no free path for a water pipe from the shore"
+                    if atrap: muertas.add(sk)
+                    continue
+                try: return coloca(X, Y, sh, ents, agua, nb, primer_lago, False)
+                except NoSePuede as e:
+                    if "the game refuses these pieces" in str(e): ult = str(e); continue
+                    raise
+            primer_lago = False
+        carga_base()
+        max_k_base = max((j for j in range(k - 1, 0, -1) if any(b[2] - b[0] >= an_de(j) + 8 and b[3] - b[1] >= alto + 3 and math.hypot(min(max(cx, b[0]), b[2]) - cx, min(max(cy, b[1]), b[3]) - cy) <= 220 for b in cajas_base)), default=0)
+        max_k = max(max_k_orilla, max_k_base) if tot_orillas and not (hay_tubo_mal and any(b[2] - b[0] >= ancho + 8 and b[3] - b[1] >= alto + 3 for b in cajas_base)) else max_k_orilla
+        mat = self.mod("materiales"); mat = mat if isinstance(mat, dict) else {}
+        sin_exp = sin_exp_base or next(iter(self._conocidos([(cx // 32, cy // 32)]).values()), 841) < 841
+        if not tot_orillas:
+            motivo = f"no safe shore for a water pump in the explored map within 320 tiles of the base (0 safe shores found; {tot_nido} shore{'s' * (tot_nido != 1)} within 40 tiles of an enemy nest)" if tot_nido else "no shore for a water pump in the explored map within 320 tiles of the base (0 shores found)"
+        elif hay_tubo_mal:
+            motivo = f"tried {tot_orillas} shore{'s' * (tot_orillas != 1)} up to 320 tiles from the base and free ground up to 200 tiles away, but could not bring water by pipe ({ult})"
+        else:
+            motivo = f"tried {tot_orillas} shore{'s' * (tot_orillas != 1)} up to 320 tiles from the base and free ground up to 200 tiles away: no free ground of {ancho}x{alto} tiles (not on ore and at least 40 tiles from enemy nests)"
+        ops = []
+        if max_k: ops.append(f"try fewer mw (up to {max_k * 1.8:.1f} MW fits)")
+        if self.C.d["recetas"].get("solar-panel", {}).get("ok") or mat.get("solar-panel", 0) > 0: ops.append('use solar (power_plant with kind "solar")')
+        else: ops.append("research solar-energy to use solar power_plant")
+        if sin_exp: ops.append("place a radar to uncover unexplored land")
+        raise NoSePuede(motivo + ". You can " + (", ".join(ops[:-1]) + ", or " + ops[-1] if len(ops) > 1 else ops[0]))
 
     def laboratorios(self, cuantos, corre=None):
         """Más laboratorios: encadenados a los que hay (un brazo pasa los frascos de uno a otro) o, si no hay ninguno, un bloque nuevo con dos cintas."""
