@@ -52,7 +52,7 @@ Aparcado: el ordenador que enciende a la IA, limitar lo que ve y alcanza, vías 
 
 Dos formas de poner la IA, separadas:
 1. **Clave de un proveedor** (OpenRouter y otros gratuitos o de pago): sin MCP. La IA se maneja desde el juego; el programa acompañante llama al proveedor.
-2. **Suscripción, por MCP**: con soporte probado para ChatGPT (Codex) y Antigravity, y Grok como extra.
+2. **Suscripción, por MCP**: solo los grandes: OpenAI (ChatGPT/Codex), Claude, Google (Antigravity) y Grok (Grok Build, un programa de terminal que admite MCP locales). Meta queda pendiente: su aplicación Muse para Windows es de diciembre de 2026 y no consta que admita MCP. El resto de proveedores, por la vía 1.
 
 Lo que condiciona el diseño:
 - Un mod no puede conectarse a internet. Lo hace el programa acompañante, en el ordenador de quien aloja la IA.
