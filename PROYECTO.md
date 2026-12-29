@@ -135,4 +135,4 @@ Warning for MCP users: programs such as Claude Code or Codex have tools of their
 4. Tests are not lowered so that something passes. Games are always played on copies.
 
 ## State (2026-12-29)
-The long test game is at stage 72, about 19.5 game hours in: blue science, plastic, advanced circuits, trains, distant mines and 10 MW of solar power. After a big attack, the AI rebuilt its 884 destroyed pieces. It stopped there because it found no shore for another steam plant; that is fixed now. Next comes the advanced refinery.
+The long test game is at stage 73, almost 20 game hours in: blue science, plastic, advanced circuits, trains, distant mines and 10 MW of solar power. At the last check, 28 of its 29 labs were working. Next comes the advanced refinery.

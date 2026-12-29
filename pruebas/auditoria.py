@@ -959,6 +959,19 @@ def con_juego(J, mira):
         mira("agua: no quita nada de lo que había", ag_["muros"] == W.J(S + 'local n=0 for i=-80,80,4 do for j=-80,80,4 do if math.abs(i)>9 or math.abs(j)>9 then n=n+1 end end end rcon.print(helpers.table_to_json{n=n})')["n"], ag_)
     finally:
         W.centro = cen_; W.F.clear(); W.F.update(F0_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % (lx - 170, ly - 130, lx + 170, ly + 130)); W.caidos(); lx, ly = lxy_
+    # la fábrica sale con cinta rápida y no hay para tanta: se lleva con la normal, y se dice
+    from factorio_ia.mundo import NoSePuede as NSP_; F0_ = dict(W.F); caja_ = (lx - 45, ly - 12, lx + 45, ly + 12); W.L(S + 's.request_to_generate_chunks({%d,%d},3) s.force_generate_chunk_requests() for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) for i=0,2 do s.create_entity{name="fast-transport-belt",position={%d+i+.5,%d+.5},direction=4,force=f} end s.create_entity{name="transport-belt",position={%d+.5,%d+.5},direction=4,force=f} rcon.print(1)' % (lx, ly, *caja_, caja_[0], caja_[2], caja_[1], caja_[3], lx - 42, ly, lx + 40, ly)); W.instante()
+    a_ = W.nueva(clase="factory", item="iron-gear-wheel", por_min=60, sale={"c": [lx - 40, ly], "d": 4, "tipo": "fast-transport-belt"}, caja=[lx - 43, ly - 1, lx - 39, ly + 2], piezas=[["fast-transport-belt", lx - 42 + i + .5, ly + .5] for i in range(3)])
+    b_ = W.nueva(clase="factory", item="pipe", por_min=60, bocas=[{"c": [lx + 39, ly], "d": 4, "items": ["iron-gear-wheel"]}], caja=[lx + 40, ly - 1, lx + 42, ly + 2], piezas=[["transport-belt", lx + 40.5, ly + .5]]); vp_ = W._paga
+    def cara_(c, *a, **k):
+        if c.get("fast-transport-belt", 0) > 20: raise NSP_("not enough materials: missing 3604 iron-plate")
+        return vp_(c, *a, **k)
+    W._paga = cara_
+    try: rl_ = J.ejecuta({"action": "connect", "item": "iron-gear-wheel", "to": b_})
+    finally: W._paga = vp_
+    cl_ = W.J(S + 'local n=s.count_entities_filtered{name="transport-belt",area={{%d,%d},{%d,%d}}} rcon.print(helpers.table_to_json{n=n})' % caja_)["n"]
+    mira("sin material para cinta rápida, la línea se hace con la normal y se dice por qué", rl_.startswith("CONNECTED") and "laid with transport-belt" in rl_ and cl_ > 60, (rl_, cl_))
+    W.F.clear(); W.F.update(F0_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % caja_); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

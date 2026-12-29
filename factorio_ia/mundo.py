@@ -532,13 +532,18 @@ class Mundo(Planoteca, Trenes):
         if (q := next((b for b in bocas if len(b["items"]) > 1), None)): raise NoSePuede(f"the belt of {a} at {q['c'][0]},{q['c'][1]} carries {' and '.join(q['items'])} mixed; connect cannot do that, the player has to join it")
         if not bocas and not any(item in e["lados"].values() for e in f["entra"]): ent = sorted({v for e in f["entra"] for v in e["lados"].values()} | {x["fluido"] for x in f["fluidos"]} | set(self.entradas(f))); raise NoSePuede(f"{a} does not take {item}" + (f"; it takes {', '.join(ent)}" if ent else "; it takes no inputs"))
         if L:            # la cuenta entera antes de tocar nada: si no, primero falta para el tramo de la entrada y luego para la línea
-            pag, err = [], None
+            pag, err = [], None; lenta = {}      # lenta: las que no se pueden pagar con la cinta de su salida, pero sí con la normal
             for k in L:
-                s = self.F[k]["sale"]; largo = sum(abs(e["c"][0] - s["c"][0]) + abs(e["c"][1] - s["c"][1]) + 4 for e in f["entra"] if item in e["lados"].values())
+                s = self.F[k]["sale"]; D_ = [abs(e["c"][0] - s["c"][0]) + abs(e["c"][1] - s["c"][1]) for e in f["entra"] if item in e["lados"].values()]; largo = max(D_, default=0) + 4 * len(D_)
                 try: self.paga({s["tipo"]: math.ceil(largo * 1.05)}); pag.append(k)
-                except NoSePuede as e: err = err or e
+                except NoSePuede as e:
+                    if s["tipo"] in SALTO and s["tipo"] != "transport-belt":
+                        try: self.paga({"transport-belt": math.ceil(largo * 1.05)}); pag.append(k); lenta[k] = s["tipo"]; continue
+                        except NoSePuede as e2: e = e2
+                    err = err or e
             if not pag: raise err
             L = pag
+        if not L: lenta = {}
         n0 = len(f["piezas"]); previo = self.mezclas(a); extra_p = len(f["piezas"]) - n0; metas = [((e["mezcla"][0], e["mezcla"][1] + (-1 if k == "1" else 1)), S if k == "1" else N) for e in f["entra"] for k, v in e["lados"].items() if v == item] + [(tuple(b["c"]), b["d"]) for b in bocas]
         pide = 0 if L else self.gasta(item, a)
         vieja, cabos = self._linea_vieja(item, f)
@@ -558,12 +563,18 @@ class Mundo(Planoteca, Trenes):
         mal = []
         for k in (L or [None]):
             self.usa_plano = a if bocas else None
-            try: ents, p = self.lleva(item, metas, ((self.F[k]["sale"]["c"][0], self.F[k]["sale"]["c"][1]), self.F[k]["sale"].get("d", E)) if k else None, self.F[k]["sale"]["tipo"] if k else "transport-belt", quita=self._c_stock(k) if k else (), pide=pide); n = k; break
+            try:
+                ents, p = self.lleva(item, metas, ((self.F[k]["sale"]["c"][0], self.F[k]["sale"]["c"][1]), self.F[k]["sale"].get("d", E)) if k else None, "transport-belt" if not k or k in lenta else self.F[k]["sale"]["tipo"], quita=self._c_stock(k) if k else (), pide=pide)
+                if k and k not in lenta and self.F[k]["sale"]["tipo"] != "transport-belt":      # el camino de verdad puede salir más largo que la cuenta de antes
+                    try: self._paga(self._cuesta(ents))
+                    except NoSePuede: ents, p = self.lleva(item, metas, ((self.F[k]["sale"]["c"][0], self.F[k]["sale"]["c"][1]), self.F[k]["sale"].get("d", E)), "transport-belt", quita=self._c_stock(k), pide=pide); lenta[k] = self.F[k]["sale"]["tipo"]
+                n = k; break
             except NoSePuede as e: mal.append((k, str(e)))
             finally: self.usa_plano = None
         else: raise NoSePuede(mal[0][1] if len(mal) == 1 else f"cannot bring {item} from any of {', '.join(k for k, _ in mal)}: " + "; ".join(f"{k} ({e})" for k, e in mal))
         for b in bocas: b["items"] = [item]
         flujo = "" if n else self._flujo(p, item, a, pide)
+        if n and n in lenta and not any(e["name"] == lenta[n] for e in ents): flujo = f" It is laid with transport-belt (up to 450/min in each lane) because there are not enough materials for {lenta[n]}, the kind that leaves {n}."
         g = dict(Counter(self.construye(ents, de=a, antes=(lambda: self._quita_stock(n)) if n and self.F[n].get("stock") else None)) + previo)
         if n: self.F[n]["destino"] = a
         else:
