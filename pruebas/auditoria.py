@@ -486,6 +486,28 @@ def con_juego(J, mira):
     l1_ = [q for q in s1_.splitlines() if q.startswith(("Free ore patches known", "Other free resources known"))]
     l2_ = [q for q in s2_.splitlines() if q.startswith(("Free ore patches known", "Other free resources known"))]
     mira("estado: mantiene las vetas y recursos conocidos tras desmontar los radares", len(l1_) == 2 and l2_ == l1_ and not any(f["clase"] == "radar" for f in W.F.values()) and "crude-oil" in l2_[1], (l1_, l2_))
+    # defend no mete torretas en alcance de nidos/gusanos ni avanza hacia el nido al reforzar una defensa
+    f0_ = set(W.F)
+    try:
+        W.L(S + 'local X,Y=%d,%d s.request_to_generate_chunks({X+12,Y+8},2) s.force_generate_chunk_requests() for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end for _,e in pairs(s.find_entities_filtered{area={{X-20,Y-20},{X+46,Y+34}}}) do if e.type~="character" then e.destroy() end end local t={} for i=-20,46 do for j=-20,34 do t[#t+1]={name="grass-1",position={X+i,Y+j}} end end s.set_tiles(t) local c=s.find_entities_filtered{name="steel-chest"}[1] c.insert{name="gun-turret",count=12} c.insert{name="firearm-magazine",count=120} for _,dx in pairs{-2,2} do s.create_entity{name="gun-turret",position={X+dx,Y},force=f}.insert{name="firearm-magazine",count=10} end s.create_entity{name="small-worm-turret",position={X+13,Y+27},force="enemy"} s.create_entity{name="spitter-spawner",position={X+18,Y+25},force="enemy"} rcon.print(1)' % (lx, ly))
+        W.F["F943"] = {**base, "clase": "defence", "item": "firearm-magazine", "por_min": 2, "conectado": ["power"], "caja": [lx - 3, ly - 1, lx + 3, ly + 1], "piezas": [["gun-turret", lx - 2, ly], ["gun-turret", lx + 2, ly]]}
+        W.F["F942"] = {**base, "clase": "factory", "item": "iron-plate", "conectado": ["power"], "caja": [lx + 11, ly + 13, lx + 15, ly + 17]}
+        W.guarda(); rd_a = J.ejecuta({"action": "defend", "factory": "F943", "turrets": 4})
+        nd_a = next((k for k in W.F if k not in f0_ and W.F[k]["clase"] == "defence" and W.F[k].get("destino") == "F943"), None)
+        pa_ = [p[1:3] for p in W.F[nd_a]["piezas"]] if nd_a else []; J.corre(.25)
+        viv_a = int(W.L(S + 'local n=0 for _,p in pairs{%s} do if s.find_entity("gun-turret",p) then n=n+1 end end rcon.print(n)' % ",".join(f"{{{p[0]},{p[1]}}}" for p in pa_))) if pa_ else 0; ca_a = W.caidos()
+        rd_b = J.ejecuta({"action": "defend", "factory": "F942", "turrets": 2}); nb_ = any(W.F[k].get("destino") == "F942" for k in W.F if k not in f0_)
+        W.L(S + 'local X,Y=%d,%d for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end s.create_entity{name="biter-spawner",position={X+40,Y},force="enemy"} rcon.print(1)' % (lx, ly))
+        W.F["F941"] = {**base, "clase": "defence", "item": "firearm-magazine", "por_min": 1, "conectado": ["power"], "caja": [lx - 1, ly - 1, lx + 1, ly + 1], "piezas": [["gun-turret", lx, ly]]}; W.guarda()
+        rd_c = J.ejecuta({"action": "defend", "factory": "F941", "turrets": 2})
+        nd_c = next((k for k in W.F if k not in f0_ and W.F[k]["clase"] == "defence" and W.F[k].get("destino") == "F941"), None)
+        pc_ = [p[1:3] for p in W.F[nd_c]["piezas"]] if nd_c else []
+    finally:
+        for k in list(set(W.F) - f0_):
+            if k in W.F and k not in ("F943", "F942", "F941"): W.desmonta(k)
+        for k in ("F943", "F942", "F941"): W.F.pop(k, None)
+        W.guarda(); W.L(S + 'local X,Y=%d,%d for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end for _,e in pairs(s.find_entities_filtered{area={{X-20,Y-20},{X+46,Y+34}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx, ly)); W.caidos(); J._rotas = set(W.caidos())
+    mira("defend: evita el alcance de nidos y gusanos y no avanza al reforzar una defensa", rd_a.startswith("PLACED") and "WARNING:" not in rd_a and len(pa_) == 4 and all(((p[0] - lx - 13) ** 2 + (p[1] - ly - 27) ** 2) ** .5 >= 29 and ((p[0] - lx - 18) ** 2 + (p[1] - ly - 25) ** 2) ** .5 >= 26 for p in pa_) and viv_a == 4 and nd_a not in ca_a and rd_b.startswith("NOT DONE") and "enemy nest or worm" in rd_b and not nb_ and rd_c.startswith("PLACED") and len(pc_) == 2 and all(((p[0] - lx - 40) ** 2 + (p[1] - ly) ** 2) ** .5 >= 40 for p in pc_), (rd_a, pa_, viv_a, ca_a.get(nd_a), rd_b, nb_, rd_c, pc_))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

@@ -1186,25 +1186,29 @@ class Mundo(Planoteca, Trenes):
         raise NoSePuede(str(ult) if "ult" in locals() else "no free ground for the labs")
 
     def defiende(self, n, k):
-        """Torretas con munición donde han atacado hace poco a una construcción; si no la han atacado, a su lado, hacia el nido más cercano."""
+        """Torretas con munición donde han atacado hace poco a una construcción; si no la han atacado, a su lado, hacia el nido más cercano (nunca dentro de su alcance ni avanzando al reforzar una defensa)."""
         if not 1 <= k <= 12: raise NoSePuede("between 1 and 12 turrets")
-        f = self.F[n]; T = self.mod("materiales")
+        f = self.F[n]; T = self.mod("materiales"); es_def = f["clase"] == "defence"
         if not self.C.d["recetas"].get("gun-turret", {}).get("ok") and T.get("gun-turret", 0) < k: raise NoSePuede(f"gun-turret is not unlocked yet (technology {self.C.tec.get('gun-turret')})")
         mias = {(q[1], q[2]) for q in f["piezas"]}; A = self.mod("caidos").get("ataques") or []; A = [q[:2] for q in A if (q[0], q[1]) in mias][-12:] if isinstance(A, list) else []
         x0, y0, x1, y1 = (int(v) for v in f["caja"])
         if A: a = A[-1]; A = [q for q in A if math.dist(q, a) < 12]; x0, y0, x1, y1 = (int(g(q[i] for q in A)) for g, i in ((min, 0), (min, 1), (max, 0), (max, 1)))
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; M = self.mapa((x0 - 16, y0 - 16, x1 + 16, y1 + 16)); lleno = self._libre(M)(M.lleno)
-        N = self.J('local todo=remote.call("companero_ia","explorado") local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{type={"unit-spawner","turret"},force="enemy"}) do if todo or game.forces.player.is_chunk_charted(game.surfaces.nauvis,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o[#o+1]={e.position.x,e.position.y} end end rcon.print(helpers.table_to_json(o))'); N = sorted(N if isinstance(N, list) else [], key=lambda q: math.dist(q, (cx, cy)))[:1]
-        lejos = lambda x, y: max(x0 - x, x - x1, y0 - y, y - y1); C = [(x, y) for x in range(x0 - 9, x1 + 10) for y in range(y0 - 9, y1 + 10) if 2 <= lejos(x, y) <= 9 and not lleno(x - 2, y - 2, 4, 4)]
-        C.sort(key=lambda q: math.dist(q, N[0]) if N else math.dist(q, (cx, cy))); S = []
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; lim = 12 if es_def else 9; M = self.mapa((x0 - 16, y0 - 16, x1 + 16, y1 + 16)); lleno = self._libre(M)(M.lleno)
+        Q = self.J('local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local o={} for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy"}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then local r=0 if e.type=="turret" then local ok,v=pcall(function() return e.prototype.attack_parameters and e.prototype.attack_parameters.range end) r=ok and v or 25 end o[#o+1]={e.position.x,e.position.y,r} end end rcon.print(helpers.table_to_json(o))')
+        en = [(q[0], q[1], max(26, (q[2] or 0) + 4)) for q in (Q if isinstance(Q, list) else [])]; N = sorted(en, key=lambda q: math.dist(q[:2], (cx, cy)))[:1]
+        cerca = [e for e in en if max(x0 - e[0], e[0] - x1, y0 - e[1], e[1] - y1) < e[2] + lim + 2]
+        lejos = lambda x, y: max(x0 - x, x - x1, y0 - y, y - y1); C0 = [(x, y) for x in range(x0 - lim, x1 + lim + 1) for y in range(y0 - lim, y1 + lim + 1) if 2 <= lejos(x, y) <= lim and not lleno(x - 2, y - 2, 4, 4)]
+        C = [q for q in C0 if all(math.dist(q, e[:2]) >= e[2] for e in cerca)]; peligro = len(C) < len(C0)
+        if es_def and N: d0 = math.dist((cx, cy), N[0][:2]); C = [q for q in C if math.dist(q, N[0][:2]) >= d0]
+        C.sort(key=(lambda q: math.dist(q, (cx, cy))) if es_def or not N else (lambda q: math.dist(q, N[0][:2]) + 1.6 * lejos(q[0], q[1]))); S = []
         for q in C:
             if all(math.dist(q, p) >= 4 for p in S): S.append(q)
             if len(S) == k: break
-        if len(S) < k: raise NoSePuede(f"there is room for only {len(S)} turrets next to {n}")
+        if len(S) < k: raise NoSePuede(f"only {len(S)} safe spots for turrets next to {n}: the rest are within range of an enemy nest or worm (turrets placed there would be destroyed at once)" if peligro else f"there is room for only {len(S)} turrets next to {n}")
         E = [{"name": "gun-turret", "x": x, "y": y, "dir": 0} for x, y in S]; self.paga({"gun-turret": k, "firearm-magazine": 10 * k}); gasto = Counter(self.construye(E)); g, cobra = self.paga({"firearm-magazine": 10 * k}); cobra(); gasto.update(g)
         caja = [min(x for x, _ in S) - 1, min(y for _, y in S) - 1, max(x for x, _ in S) + 1, max(y for _, y in S) + 1]; r = self.mod("mete", objeto="firearm-magazine", cantidad=10 * k, tipos=["ammo-turret"], en=[list(q) for q in S], pagado=True)
         t = self.nueva(clase="defence", item="firearm-magazine", por_min=k, conectado=["power"], destino=n, caja=caja, piezas=self._lista(E))
-        return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("where enemies attacked it or its belts in the last 20 minutes" if A else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + f", with {r['n'] // k} magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
+        return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("on the safe side of where enemies attacked it in the last 20 minutes" if A and es_def and N else "where enemies attacked it or its belts in the last 20 minutes" if A else "reinforcing it on the safe side (away from the nearest known enemy nest)" if N and es_def else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + f", with {r['n'] // k} magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
     def _conocidos(self, chunks):
         """{(cx, cy): cuántos de los 841 bloques (29x29) alrededor de cada bloque ya son conocidos}."""
         L = sorted(set(chunks))
