@@ -30,15 +30,27 @@ Una herramienta cada vez: se añade, se pule jugando y solo entonces se pasa a l
 - [x] Ciencias roja, verde y militar
 - [x] Trenes, radares, reparar y defender con torretas
 - [x] Pozos de petróleo
-- [ ] Tuberías más largas que el límite del juego, con bombas
-- [ ] Trenes de crudo y otros líquidos (idea del usuario), para campos muy lejanos o varios a la vez: vagones cisterna, bombas y depósitos en las paradas
-- [ ] Refinería completa, sin que un líquido lleno pare los demás
-- [ ] Ciencia azul: plástico, azufre, circuitos rojos
-- [ ] Limpiar nidos para poder crecer
-- [ ] Ciencias morada y amarilla: módulos, ácido, batería, marcos de robot
-- [ ] Energía para todo eso: solar o nuclear, uranio
-- [ ] Silo y cohete
-- [ ] Examen final: partida nueva en bosque, por MCP, con el Factorio real
+- [ ] **1. Tuberías más largas que el límite del juego, con bombas** (en curso)
+- [ ] 2. Ciencia azul: jugarla. No hace falta herramienta nueva, solo pulir lo que falle
+- [ ] 3. Limpiar nidos, para poder crecer y llegar a más petróleo
+- [ ] 4. Refinería avanzada que no se atasque: da tres líquidos a la vez y se para si uno se llena. Hace falta para el lubricante (ciencia amarilla) y el combustible del cohete
+- [ ] 5. Trenes de crudo y otros líquidos (idea del usuario), para campos muy lejanos o varios a la vez: vagones cisterna, bombas y depósitos en las paradas
+- [ ] 6. Ciencias morada y amarilla: jugarlas y pulir
+- [ ] 7. Energía para todo eso: medir cuánta y si basta con más vapor
+- [ ] 8. Silo y lanzamiento: colocarlo, llevarle las tres piezas y lanzar
+- [ ] 9. Examen final: partida nueva en bosque, por MCP, con el Factorio real
+
+### Qué pide el juego hasta el cohete (investigado el 2026-12-29)
+
+Sacado de los datos del juego (2.1.28, sin Space Age) y comprobado con nuestras herramientas sobre la partida larga.
+
+- **Ganar es lanzar un cohete.** El juego base no exige carga ni satélite. El cohete lleva 100 partes; cada una, 10 unidades de procesamiento, 10 estructuras de baja densidad y 10 de combustible de cohete.
+- **44 tecnologías.** Ciencias: 5.960 rojas, 5.785 verdes, 3.350 azules, 1.600 moradas y 1.000 amarillas. La militar no hace falta para el cohete, sí para defenderse.
+- **No hacen falta** uranio, energía nuclear, robots volando ni módulos puestos en las máquinas. Solar y acumuladores solo hay que investigarlos.
+- **Lo que ya sabe diseñar el programa**, probado una a una en el simulador: plástico, azufre, ácido, lubricante, petróleo pesado y ligero, circuitos avanzados, baterías, unidades de procesamiento, motores eléctricos, estructuras de robot, estructuras de baja densidad, combustible de cohete, hormigón, raíles, hornos eléctricos, módulos, el propio silo y las ciencias azul, morada y amarilla. Es el diseño de cada fábrica por separado, con todo servido: falta jugarlo.
+- **Lo que no sabe:** usar el silo como fábrica y lanzar; dar salida a los tres líquidos de la refinería avanzada; atacar nidos; llevar líquidos en tren. Además, para el combustible sólido propone petróleo pesado, pero luego diseña con gas: hay que dejar elegir la receta.
+- **Refinería avanzada:** la básica solo da gas y no se atasca, así que basta para la ciencia azul. Para la avanzada, la wiki recomienda craquear el pesado cuando hay más pesado que ligero, y el ligero cuando hay más ligero que gas, con una bomba y una condición para cada uno.
+- **Nidos:** un nido tiene 350 de vida y no dispara; los gusanos sí, y llegan a 25, 30 y 38 casillas (pequeño, mediano y grande). Nuestra torreta llega a 18 y queda dentro de su alcance: hay que poner varias a la vez, con munición perforante, e ir avanzando. Es el método habitual de los jugadores al principio.
 
 Después, para la IA local: modo MK I, que mira, explica y avisa.
 
