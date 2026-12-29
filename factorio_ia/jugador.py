@@ -267,6 +267,7 @@ class Partida:
             if f["clase"] == "train": l.append(f"  Now: {self.W.revisa_tren(n)[0]}.")
             suelta = f["clase"] in ("factory", "mine", "train") and not f.get("destino") and "labs" not in c
             hechos = sum(v["hecho"] for k, v in D[n].items() if k == self._rec_de(f, D[n])); va = f"  It works, but nothing uses its output yet: connect it to something{'' if tubo else ' (or to stock, for a chest)'}, or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
+            if f["clase"] == "factory" and not suelta and n not in mal and (m := D[n].get(self._rec_de(f, D[n]))) and m["n"] and m["llena"] == m["n"]: va = f"  Idle now, because its output is full: it makes more only when {'the labs take' if 'labs' in c else 'something takes'} it" + (f" ({hechos} made so far)" if hechos else "") + "."
             if n in mal: l.append(f"  PROBLEM: {mal[n]}.")
             elif quieta:
                 l.append(va)

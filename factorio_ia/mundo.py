@@ -667,26 +667,38 @@ class Mundo(Planoteca, Trenes):
         """'a' ya tiene ese material pero le falta: lo que le sobra a otra mina o fábrica nuestra, que ya sirve a alguien, sale por un divisor hacia la línea de 'a'."""
         if (z := self.sin_cinta().get(a)): raise NoSePuede(f"{item} is already connected to {a}, but {len(z)} belts of its lines are gone, around ({z[0]['x']:.0f},{z[0]['y']:.0f}), so what comes after them gets nothing. More {item} would not help: use repair first")
         L = self.F[a].get("lineas", {}).get(item) or []; ya = set(self.alimenta(a, item)) | (set(self._duenos(L[-1], item)) if L else set())
-        D = [k for k, f in self.F.items() if f["item"] == item and f["sale"] and k != a and k not in ya and self._ociosa(k)]
+        B = self._bocas(a, item); B = {tuple(c): set(self._duenos(c, item)) for c in B} if len(B) > 1 else {}      # entradas a las que no llega lo de una fábrica que ya sirve a 'a'
+        D = [k for k, f in self.F.items() if f["item"] == item and f["sale"] and k != a and (k not in ya or any(k in q for q in B.values()) and not all(k in q for q in B.values())) and self._ociosa(k)]
+        D.sort(key=lambda k: k not in ya)
         if not D: raise NoSePuede(f"{item} is already connected to {a}, and none of your other constructions has {item} to spare. If it gets too little, {self.otra(item)}, give it power and send this same connect again: it joins the line that {a} already has")
         ult = ""
         for n in D:
             f = self.F[n]; X = {(q[0], q[1]) for k in (f.get("destino"), *f.get("ramas", ())) if k in self.F for q in self.F[k].get("lineas", {}).get(item) or ()} | {(math.floor(p[1]), math.floor(p[2])) for p in f.get("piezas", ()) if p[0] in SALTO}
             T = [t for t in self.tomas(item, f["sale"]["c"]) if (t[0], t[1]) in X and n in self._duenos(t, item)] if X else []
             if not T: ult = f"the belt of {n} has no straight stretch with room beside it for a splitter"; continue
-            try: return self._refuerza(item, a, n, T)
+            try: return self._refuerza(item, a, n, T, [c for c, q in B.items() if n not in q] if n in ya else None)
             except NoSePuede as e:
                 if "not enough materials" in str(e): raise
                 ult = str(e)
         raise NoSePuede(f"{item} is already connected to {a}, and what {', '.join(D)} could spare cannot reach that line ({ult}). Instead, {self.otra(item)}, give it power and send this same connect again")
-    def _refuerza(self, item, a, n, tomas=None):
+    def _bocas(self, a, item):
+        """Las casillas por las que ese material entra en 'a', primero las que menos tienen ahora en su cinta."""
+        E_ = [e for e in self.F[a]["entra"] if item in e["lados"].values()]
+        if len(E_) < 2: return [e["c"] for e in E_]
+        r = self.J('local s=game.surfaces.nauvis local o={} for i,P in ipairs(helpers.json_to_table(%s)) do local n=0 for _,p in pairs(P) do local e=s.find_entities_filtered{position={p[1]+.5,p[2]+.5},radius=.3,force="player",type={"transport-belt","underground-belt","splitter"}}[1] if e then n=n+e.get_item_count("%s") end end o[i]=n/#P end rcon.print(helpers.table_to_json(o))' % (texto_lua([[list(q) for q in e.get("tramo") or [e["c"]]] for e in E_]), item))
+        return [e["c"] for _, e in sorted(zip(l_(r), E_), key=lambda q: q[0])]
+    def _refuerza(self, item, a, n, tomas=None, bocas=None):
         """La salida de otra fábrica nuestra entra de lado en la línea que 'a' ya tiene o en la cinta de otra que solo la alimenta a ella, lo más cerca posible. tomas: las casillas de su cinta de donde sacar un ramal, si ya sirve a otra."""
         L = self.F[a].get("lineas", {}).get(item) or []; R = {(x, y): d for x, y, d in L}; tramos = [*([(None, R)] if R else []), *self._afluentes(a, item, n)]
         if not tramos: raise NoSePuede(f"{item} is already connected to {a}, and the line that brings it cannot be extended")
-        try: return self._entra_de_lado(item, a, n, tramos, tomas)
+        solo = bool(bocas); bocas = bocas or self._bocas(a, item); V = [self._antes([c]) for c in bocas] if solo or len(bocas) > 1 else []
+        try: return self._entra_de_lado(item, a, n, tramos, tomas, V, len(V))
         except NoCabe as e:
             if R and (T := self._tronco(a, item, n, R)):      # un ramal corto no tiene hueco: se entra antes, en la cinta de la que sale
-                try: return self._entra_de_lado(item, a, n, [T], tomas)
+                try: return self._entra_de_lado(item, a, n, [T], tomas, V, len(V))
+                except NoCabe: pass
+            if len(V) > 1:      # no cabe donde llegue a todas las entradas: al menos a una, primero la que menos tiene
+                try: return self._entra_de_lado(item, a, n, tramos, tomas, V, 1)
                 except NoCabe: pass
             raise NoSePuede(f"{item} is already connected to {a}, and {n} cannot join that line: {e}. The belt that it comes from has no room either")
     def _tronco(self, a, item, n, R):
@@ -709,20 +721,21 @@ class Mundo(Planoteca, Trenes):
             d = self.J('''local s=game.surfaces.nauvis local mio={} for _,p in pairs{%s} do for _,e in pairs(s.find_entities_filtered{position=p,radius=.3,force="player",type={"transport-belt","underground-belt"}}) do mio[e.unit_number]=true end end local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,force="player",type={"transport-belt","underground-belt"}}[1] local o={} if b and mio[b.unit_number] then local vis,cola,i={[b.unit_number]=true},{b},1 local function mete(q) if q and mio[q.unit_number] and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end while cola[i] and i<6000 do local e=cola[i] i=i+1 if e.type=="transport-belt" then o[#o+1]={math.floor(e.position.x),math.floor(e.position.y),e.direction} end for _,q in pairs(e.belt_neighbours.outputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="input" then mete(e.underground_belt_neighbour) end if %s then for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end end end rcon.print(helpers.table_to_json(o))''' % (",".join(f"{{{p[1]},{p[2]}}}" for p in P), s["c"][0], s["c"][1], "true" if f["clase"] == "mine" else "false"))
             if isinstance(d, list) and d: r.append((k, {(x, y): z for x, y, z in d}))
         o = self.F[menos]["sale"]["c"]; return sorted(r, key=lambda q: min(abs(x - o[0]) + abs(y - o[1]) for x, y in q[1]))
-    def _entra_de_lado(self, item, a, n, tramos, tomas):
+    def _entra_de_lado(self, item, a, n, tramos, tomas, V=(), minimo=0):
+        """V: por cada entrada de 'a', las casillas cuya carga llega a ella; minimo: a cuántas de esas entradas tiene que llegar."""
         s = self.F[n]["sale"]; o = s["c"]; ult = "its line has no straight stretch with room beside it"; desde = tomas or [o]
         # si la línea se reparte entre varias entradas, mejor unirse antes de la bifurcación: detrás solo le llegaría a una
-        bocas = [e["c"] for e in self.F[a]["entra"] if item in e["lados"].values()]; V = self._antes(bocas) if len(bocas) > 1 else {}; C = []
+        C = []; pocas = lambda c, dm: [q for q in V if (c[0] + PASO[dm][0], c[1] + PASO[dm][1]) in q]
         for via, R in tramos:
             self.usa_sale = None if tomas else tuple(o)
             try: M = self.mapa(self._caja(*R, m=3))
             finally: self.usa_sale = None
             for (x, y), d in R.items():
                 dx, dy = PASO[d]
-                if R.get((x - dx, y - dy)) != d or R.get((x + dx, y + dy)) != d: continue
+                if R.get((x - dx, y - dy)) != d or R.get((x + dx, y + dy)) != d or (k := sum((x, y) in q for q in V)) < minimo: continue
                 for lx, ly in ((dy, -dx), (-dy, dx)):
                     c = (x + lx, y + ly)
-                    if c not in M.fijo and c not in M.lleno: C.append((-V.get((x, y), 0), min(abs(c[0] - q[0]) + abs(c[1] - q[1]) for q in desde), via is not None, c, next(k for k, v in PASO.items() if v == (-lx, -ly)), via))
+                    if c not in M.fijo and c not in M.lleno: C.append(((-k, next((i for i, q in enumerate(V) if (x, y) in q), 0)), min(abs(c[0] - q[0]) + abs(c[1] - q[1]) for q in desde), via is not None, c, next(k for k, v in PASO.items() if v == (-lx, -ly)), via))
         usados, prob = {}, set()
         for _, _, _, c, dm, via in sorted(C):
             u = usados.setdefault(via, [])
@@ -734,12 +747,15 @@ class Mundo(Planoteca, Trenes):
             except NoSePuede as e:
                 if "not enough materials" in str(e): raise NoSePuede(f"{n} can join {f'the belt of {via}, which goes to {a},' if via else f'the line of {a}'} with {len(ents)} pieces, but there are {e}")      # hay camino: lo que falta es material, y otro sitio más lejos costaría más
                 ult = str(e); continue
+            q_ = len(pocas(c, dm)); falta = f" It reaches only {q_} of the {len(V)} inputs where {a} takes {item}, because there was no room to join before they split. If {a} still lacks it once {n} has filled its belt, send this same connect again: it takes what {n} has to spare to the other input." if 0 < q_ < len(V) else ""
+            if tomas and self.F[n].get("destino") == a:
+                self.guarda(); return f"CONNECTED: {n} already fed {a}, but not all of its {item} inputs. A branch of its belt, with {len(ents)} pieces, now reaches the input that got nothing from it." + falta, g
             if tomas:
                 if a not in self.F[n].setdefault("ramas", []): self.F[n]["ramas"].append(a)
                 if via: self.F[n]["via"] = via
-                self.guarda(); return f"CONNECTED: {n} had {item} to spare, and a branch of its belt now joins {f'the belt of {via}, which goes to {a}' if via else f'the line that {a} already had'}, with {len(ents)} pieces: {a} gets both supplies, and {n} still feeds the others.", g
+                self.guarda(); return f"CONNECTED: {n} had {item} to spare, and a branch of its belt now joins {f'the belt of {via}, which goes to {a}' if via else f'the line that {a} already had'}, with {len(ents)} pieces: {a} gets both supplies, and {n} still feeds the others." + falta, g
             self.F[n]["destino"] = a; self.F[n].update({"via": via} if via else {}); self.guarda()
-            return f"CONNECTED: {item} from {n} now joins {f'the belt of {via}, which goes to {a}' if via else f'the line that {a} already had'}, with {len(ents)} pieces: {a} gets both supplies." + self.espera(n), g
+            return f"CONNECTED: {item} from {n} now joins {f'the belt of {via}, which goes to {a}' if via else f'the line that {a} already had'}, with {len(ents)} pieces: {a} gets both supplies." + falta + self.espera(n), g
         raise NoCabe(ult)
     def donde(self, n):
         """El centro de una construcción, dicho siempre igual."""
