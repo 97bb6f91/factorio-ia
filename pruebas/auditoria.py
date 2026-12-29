@@ -1348,6 +1348,33 @@ def con_juego(J, mira):
     finally:
         W.F.clear(); W.F.update(Fb_); W.guarda(); W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_b)
         J.C.refresca(); W.caidos()
+    # REPARA_YA: las torretas repuestas se cargan al ponerlas, antes de seguir con lo demás, y si siguen rompiendo cosas se para y se avisa
+    ex_, ey_ = int(x) - 900, int(y) + 1900; Fe_ = dict(W.F); caja_e = (ex_ - 40, ey_ - 30, ex_ + 40, ey_ + 30); cons_ = W.construye
+    W.L(S + 'for i=-3,3 do for j=-3,3 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() f.chart(s,{{%d,%d},{%d,%d}}) for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) rcon.print(1)' % (ex_, ey_, *caja_e, *caja_e, caja_e[0], caja_e[2], caja_e[1], caja_e[3]))
+    W.L(S + 'local X,Y=%d,%d for i=0,9 do for _,j in pairs{0,5,10} do s.create_entity{name="transport-belt",position={X+i+.5,Y+j+.5},direction=4,force=f} end end for i=0,11 do s.create_entity{name="gun-turret",position={X-20+i*2,Y-10},force=f} end local c=s.create_entity{name="steel-chest",position={X+30.5,Y+25.5},force=f} for n,k in pairs{["gun-turret"]=12,["firearm-magazine"]=300,["transport-belt"]=100} do c.insert{name=n,count=k} end rcon.print(1)' % (ex_, ey_))
+    W.L(S + 'for _,e in pairs(s.find_entities_filtered{force="enemy",area={{%d,%d},{%d,%d}}}) do e.destroy() end rcon.print(1)' % (ex_ - 130, ey_ - 130, ex_ + 130, ey_ + 130))      # sin nidos ni gusanos cerca: aquí se mira otra cosa
+    mata_ = lambda j, tipo="transport-belt": W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="%s",area={{%d,%d},{%d,%d}}}) do e.die("enemy") end rcon.print(1)' % (tipo, ex_ - 30, ey_ + j, ex_ + 25, ey_ + j + 1))
+    tor_ = lambda: W.J(S + 'local n,v=0,0 for _,e in pairs(s.find_entities_filtered{name="gun-turret",force=f,area={{%d,%d},{%d,%d}}}) do n=n+1 if e.get_inventory(defines.inventory.turret_ammo).is_empty() then v=v+1 end end rcon.print(helpers.table_to_json{n,v})' % caja_e)
+    try:
+        W.repara() if W.caidos() else None
+    except Exception: pass
+    try:
+        ga_ = W.nueva(clase="defence", item="firearm-magazine", por_min=12, conectado=["power"], caja=[ex_ - 21, ey_ - 11, ex_ + 3, ey_ - 9], piezas=[["gun-turret", ex_ - 20 + i * 2, ey_ - 10] for i in range(12)])
+        cs_ = [W.nueva(clase="factory", item="iron-gear-wheel", por_min=1, conectado=["power"], caja=[ex_, ey_ + j, ex_ + 9, ey_ + j + 1], piezas=[["transport-belt", ex_ + i + .5, ey_ + j + .5] for i in range(10)]) for j in (0, 5, 10)]; W.guarda()
+        mata_(-11, "gun-turret"); mata_(0); mata_(5); J.corre(.02); visto_ = []
+        def mira_(E, *a, **k):
+            r_ = cons_(E, *a, **k)
+            if any("belt" in e["name"] and abs(e["y"] - ey_) < 12 and abs(e["x"] - ex_) < 12 for e in E):
+                visto_.append(tor_())
+                if len(visto_) == 1: W.mano_seg += 400; mata_(10); J.corre(.02)
+            return r_
+        W.construye = mira_; re_ = J.ejecuta({"action": "repair"}); W.construye = cons_
+        mira("reparar: las doce torretas ya están cargadas antes de reponer lo demás", visto_ and visto_[0] == [12, 0], (visto_, re_[:600]))
+        mira("reparar: si tras 5 minutos a mano siguen rompiendo, se para y dice qué queda", len(visto_) == 1 and "CUT SHORT after 7 minutes" in re_ and cs_[2] in re_.split("CUT SHORT")[1].split("meanwhile")[0] and cs_[1] in re_.split("not started:")[1], re_[:900])
+        re_ = J.ejecuta({"action": "repair"}); mira("reparar: otra vez sigue donde se quedó", "CUT SHORT" not in re_ and not set(cs_) & set(W.caidos()), re_[:600])
+    finally:
+        W.construye = cons_; W.F.clear(); W.F.update(Fe_); W.guarda(); W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_e)
+        W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("gun-turret", "firearm-magazine")}); J.C.refresca(); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

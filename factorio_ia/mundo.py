@@ -2738,29 +2738,10 @@ class Mundo(Planoteca, Trenes):
         en = self._enemigos()
         def usa_horno(L): g, h, _, _ = self.cuentas(self._cuesta(L), fundir=True, forzar=False); return g.get("stone-furnace", 0) + h.get("stone-furnace", 0) - self.sobra.get("stone-furnace", 0) + g.get("steel-furnace", 0) > 0
         orden = {n: usa_horno(L) for n, L in C.items()} if len(C) > 1 and any(self.cuentas(self._cuesta(L))[3] for L in C.values()) else {}      # si algo necesita fundir, lo que gasta hornos va después
-        bien, mal, gasto, faltan, torr, laseres = [], [], Counter(), [], [], []
-        for n, L in sorted(C.items(), key=lambda q: (q[0] is None, orden.get(q[0], False), len(q[1]))):
-            riesgo = [(e, p) for e in L if (p := self._en_peligro(e["x"], e["y"], en, e.get("tipo") in ("ammo-turret", "electric-turret") or "turret" in e["name"]))]
-            if riesgo:
-                L = [e for e in L if not self._en_peligro(e["x"], e["y"], en, e.get("tipo") in ("ammo-turret", "electric-turret") or "turret" in e["name"])]
-                d, r, nom = min(p for _, p in riesgo); qr = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e, _ in riesgo).most_common())})"
-                mal.append(f"{qr}: inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}); rebuilding there would lose it again at once" + (f" (use clear_nests near {n} or dismantle {n})" if n else " (use clear_nests near a nearby construction)"))
-                if not L: continue
-            q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
-            try:
-                gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L]))
-                if (T := [[e["x"], e["y"]] for e in L if e.get("tipo") == "ammo-turret" or e["name"] == "gun-turret"]): torr.append((len(bien), n, T))
-                if n in self.F and self.F[n]["clase"] == "defence" and self.F[n]["item"] == "laser-turret": laseres.append(n)
-                bien.append(q)
-            except NoSePuede as e:
-                mal.append(f"{q}: {e}")
-                if "not enough materials" in str(e): faltan.append(self._cuesta(L))
-        avisos = []
-        if laseres: self.instante()
-        for n in laseres:
-            try: _, g = self.luz(n); gasto.update(g)
-            except NoSePuede as e: mal.append(f"{n}: {e}")
-        if torr:      # las torretas repuestas se cargan con 10 cargadores cada una, como al ponerlas con defend; si no alcanza, se avisa
+        bien, mal, gasto, faltan, torr, laseres, avisos = [], [], Counter(), [], [], [], []
+        es_t = lambda e: e.get("tipo") == "ammo-turret" or e["name"] == "gun-turret"; hay_t = {n: any(map(es_t, L)) for n, L in C.items()}; quiere = 10 * sum(map(es_t, sum(C.values(), [])))
+        def carga():      # las torretas repuestas se cargan con 10 cargadores cada una, como al ponerlas con defend; si no alcanza, se avisa
+            if not torr: return
             normal = "firearm-magazine"; carg = []; stock = self.mod("materiales") or {}
             for i, n, T in torr:
                 v = self.mod("mete", objeto=normal, cantidad=10 * len(T), tipos=["ammo-turret"], en=T, mira=True); k = v["caben"]; m = min(10 * k, v["hueco"])
@@ -2795,6 +2776,37 @@ class Mundo(Planoteca, Trenes):
                 if p < m:
                     es_def = n in self.F and self.F[n]["clase"] == "defence"
                     avisos.append(f"rebuilt turrets of {n or 'the rest of the base'} " + (f"got only {p} of {m} {bala}" if p else f"have 0 magazines (not enough materials for {bala})") + (f": feed {bala} to {n}" if es_def else ""))
+            torr.clear()
+        ini = self.mano_seg; antes = {(q["name"], q["x"], q["y"], q.get("tick")) for L in C.values() for q in L}
+        cola = sorted(C.items(), key=lambda q: (q[0] is None, orden.get(q[0], False), not hay_t[q[0]], len(q[1])))      # las torretas van antes: defienden lo demás mientras se repone
+        for i_, (n, L) in enumerate(cola):
+            if not hay_t[n]: carga()
+            if bien and self.mano_seg - ini > 300 and (rotas := sorted({k or "the rest of the base" for k, Q in self.caidos().items() if any(q.get("enemigo") and (q["name"], q["x"], q["y"], q.get("tick")) not in antes for q in Q)})):      # como wait: no se sigue trabajando a ciegas mientras rompen cosas
+                mal.append(f"REPAIR WAS CUT SHORT after {(self.mano_seg - ini) / 60:.0f} minutes of hand work because enemies have destroyed pieces of {', '.join(rotas)} meanwhile; not started: {', '.join(k or 'the rest of the base' for k, _ in cola[i_:])}. Send repair again to go on"); break
+            riesgo = [(e, p) for e in L if (p := self._en_peligro(e["x"], e["y"], en, e.get("tipo") in ("ammo-turret", "electric-turret") or "turret" in e["name"]))]
+            if riesgo:
+                L = [e for e in L if not self._en_peligro(e["x"], e["y"], en, e.get("tipo") in ("ammo-turret", "electric-turret") or "turret" in e["name"])]
+                d, r, nom = min(p for _, p in riesgo); qr = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e, _ in riesgo).most_common())})"
+                mal.append(f"{qr}: inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}); rebuilding there would lose it again at once" + (f" (use clear_nests near {n} or dismantle {n})" if n else " (use clear_nests near a nearby construction)"))
+                if not L: continue
+            q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
+            try:
+                gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L]))
+                T = [[e["x"], e["y"]] for e in L if es_t(e)]
+                if n in self.F and self.F[n]["clase"] == "defence" and self.F[n]["item"] == "laser-turret": laseres.append(n)
+                bien.append(q)
+                if T:
+                    torr.append((len(bien) - 1, n, T)); M_ = self.mod("materiales") or {}
+                    if M_.get("firearm-magazine", 0) >= quiere or M_.get("piercing-rounds-magazine", 0) >= 10 * len(T): carga()      # hay de sobra: en el mismo instante en que se ponen. Si no, se reparte al final entre todas
+                    quiere -= 10 * len(T)
+            except NoSePuede as e:
+                mal.append(f"{q}: {e}")
+                if "not enough materials" in str(e): faltan.append(self._cuesta(L))
+        if laseres: self.instante()
+        for n in laseres:
+            try: _, g = self.luz(n); gasto.update(g)
+            except NoSePuede as e: mal.append(f"{n}: {e}")
+        carga()
         tot = self.a_mano(sum(faltan, Counter()), "all of them together") if len(faltan) > 1 else ""
         if not bien: raise NoSePuede("; ".join(mal) + tot)
         self._cablea_refineria()
