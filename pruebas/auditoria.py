@@ -1156,6 +1156,21 @@ def con_juego(J, mira):
     try: luz_a, gasto_a = Wa_.luz(na_)
     except NoSePuede as e: luz_a, gasto_a = str(e), {}
     mira("laboratorios: cinco ciencias desbloqueadas tienen carriles propios y power confirma la luz existente", ra_.startswith("PLACED") and len(La_) == 2 and all(len(cintas) >= 3 for cintas in La_.values()) and len(fa_["reserva"]) >= 6 and luz_a.startswith("CONNECTED") and not gasto_a and len(Ea_) == pa_, (ra_, La_, fa_["reserva"], luz_a))
+    # RED PARTIDA: dos mitades con generadores, y la de la fábrica sin dar corriente (paneles de noche)
+    rx_, ry_ = int(x) - 200, int(y) + 1500; Fr_ = dict(W.F); caja_r = (rx_ - 40, ry_ - 40, rx_ + 80, ry_ + 40)
+    W.L(S + 'for i=-2,3 do for j=-2,2 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() f.chart(s,{{%d,%d},{%d,%d}}) for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) end rcon.print(1)' % (rx_, ry_, *caja_r, *caja_r, caja_r[0], caja_r[2], caja_r[1], caja_r[3]))
+    hora_ = W.L(S + 'rcon.print(s.daytime)')
+    try:
+        W.L(S + 'local X,Y=%d,%d s.daytime=0.5 s.freeze_daytime=true local m=s.create_entity{name="assembling-machine-2",position={X+1.5,Y+1.5},force=f,recipe="iron-gear-wheel"} m.insert{name="iron-plate",count=50} s.create_entity{name="medium-electric-pole",position={X+3.5,Y+.5},force=f} s.create_entity{name="solar-panel",position={X+6.5,Y+1.5},force=f} s.create_entity{name="medium-electric-pole",position={X+8.5,Y+.5},force=f} s.create_entity{name="solar-panel",position={X+10.5,Y+1.5},force=f} s.create_entity{name="medium-electric-pole",position={X+40.5,Y+.5},force=f} s.create_entity{name="solar-panel",position={X+43.5,Y+1.5},force=f} local e=s.create_entity{name="electric-energy-interface",position={X+40,Y+4},force=f} e.electric_buffer_size=1e9 e.power_production=1e7 e.energy=1e9 local c=s.create_entity{name="steel-chest",position={X-10.5,Y+.5},force=f} c.insert{name="medium-electric-pole",count=30} rcon.print(1)' % (rx_, ry_))
+        nr_ = W.nueva(clase="factory", item="iron-gear-wheel", por_min=60, conectado=["power"], caja=[rx_, ry_, rx_ + 4, ry_ + 3], piezas=[["assembling-machine-2", rx_ + 1.5, ry_ + 1.5], ["medium-electric-pole", rx_ + 3.5, ry_ + .5]]); W.guarda(); J.corre(.1)
+        s0_ = W.sin_luz(nr_); rp_ = J.ejecuta({"action": "power", "factory": nr_}); J.corre(.1); s1_ = W.sin_luz(nr_)
+        mira("red partida: power une las dos mitades y la corriente llega", len(s0_) == 1 and not s1_ and rp_.startswith("CONNECTED") and "joined again" in rp_, (s0_, rp_, s1_))
+        rp_ = J.ejecuta({"action": "power", "factory": nr_}); mira("red partida: después no repite el arreglo", "already on the base network" in rp_ and "joined again" not in rp_, rp_)
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="electric-energy-interface",area={{%d,%d},{%d,%d}}}) do e.destroy() end rcon.print(1)' % caja_r); J.corre(.1)
+        rp_ = J.ejecuta({"action": "power", "factory": nr_}); mira("red partida: si nada da corriente, no dice que todo está bien", "no electricity arrives" in rp_ and "has everything it needs" not in rp_, rp_)
+    finally:
+        W.F.clear(); W.F.update(Fr_); W.guarda(); W.L(S + 's.freeze_daytime=false s.daytime=%s for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % (hora_, *caja_r))
+        W.mod("cobra", q={"medium-electric-pole": W.mod("materiales").get("medium-electric-pole", 0)}); J.C.refresca(); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

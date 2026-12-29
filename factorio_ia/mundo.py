@@ -1194,8 +1194,12 @@ class Mundo(Planoteca, Trenes):
             caja2 = (min(caja[0], *(math.floor(q[0]) - 20 for q in lejos_p)), min(caja[1], *(math.floor(q[1]) - 20 for q in lejos_p)), max(caja[2], *(math.ceil(q[0]) + 20 for q in lejos_p)), max(caja[3], *(math.ceil(q[1]) + 20 for q in lejos_p)))
             if caja2 != caja: caja = caja2; P = polos(caja)
         if sin_b: mias |= {p[2] for p in P if p[2] != red and any(abs(p[0] - q[0]) < p[4] + 1 and abs(p[1] - q[1]) < p[4] + 1 for q in sin_b)}
+        parte = ""
         if "power" in f["conectado"] and not mias and not solas and not sin_b:
-            return f"CONNECTED: {n} is already on the base network." + self.espera(n), {}
+            sin_l = f["clase"] != "power" and bool(self.sin_luz(n))
+            if sin_l and (otras := [r for r in fuera if r != red]):      # la base se partió: su red tiene generadores, pero ahora no dan (paneles de noche, calderas sin carbón)
+                mias = {max(otras, key=lambda r: fuera[r])}; parte = f" The base electric network was split in two, and the part of {n} gave no electricity: both parts are joined again."
+            else: return f"CONNECTED: {n} is already on the base network." + (" WARNING: no electricity arrives, because the generators of its network give nothing now; the status says why." if sin_l else self.espera(n)), {}
         unidos = [p for p in P if p[2] == red]
         if m > 260 or caja[2] - caja[0] > 260 or caja[3] - caja[1] > 260:
             anclas = [*lejos_p, *(min((p for p in P if p[2] == r), key=lambda p: min(math.dist(p[:2], a[:2]) for a in unidos))[:2] for r in mias)] or [((x0 + x1) / 2, (y0 + y1) / 2)]
@@ -1230,7 +1234,7 @@ class Mundo(Planoteca, Trenes):
         if f["clase"] == "train":      # su otra estación está lejos: que la corriente llegue también allí
             self.instante()
             if (z := self.sin_luz(n)): lejos = f" WARNING: {len(z)} of its {'pumps or arms' if f.get('tanques') else 'arms'}, around ({z[0][0]:.0f},{z[0][1]:.0f}), still get no electricity: a pole along its track is missing or cut, see repair."
-        return f"CONNECTED: {n} is on the base electric network with {len(ents)} new poles." + lejos + self.espera(n), g
+        return f"CONNECTED: {n} is on the base electric network with {len(ents)} new poles." + parte + lejos + self.espera(n), g
 
     # --- sitio libre
     def centro(self):
