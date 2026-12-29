@@ -225,7 +225,7 @@ class Redes:
         pr, muro_r, tr = self._cruces(V, enlace, muros, bajo); puertas, muro, tapan = self._cruces(V, [k for k in viasK if k not in set(enlace)], muros, bajo); puertas = [e for e in puertas if e not in pr]; muro = [w for w in muro if w not in muro_r]; tapan |= tr; ents_r += pr; ents = ents_r + ents_l + puertas + pa["ents"] + pb["ents"] + postes
         largo = round(sum(math.dist(p, q) for p, q in zip(ruta, ruta[1:]))); stock = 40 * VAGONES * int(self.L(f'rcon.print(prototypes.item["{item}"].stack_size)')); brazos = mueve; viaje = 2 * (largo / 35 + 15) / 60
         tope = min(CINTAS.get(cinta, 2700), brazos); uno = stock / (viaje + 2 * stock / max(1, brazos)); nt = 1 if uno >= min(total, tope) else 2; p = min(total, tope, uno * nt)
-        self.paga(self._cuesta(ents) + Counter({"locomotive": 2 * nt, "cargo-wagon": VAGONES * nt, cinta: math.ceil(1.1 * (abs(o[0] - pa["puerta"][0]) + abs(o[1] - pa["puerta"][1])))}))
+        self.paga(self._cuesta(ents) + Counter({"locomotive": 2 * nt, "cargo-wagon": VAGONES * nt, fuel: 40, cinta: math.ceil(1.1 * (abs(o[0] - pa["puerta"][0]) + abs(o[1] - pa["puerta"][1])))}))
         nuevas = {id(e) for e in puertas + pr}; r = self.mod("cabe_todo", ents=[e for e in ents if "signal" not in e["name"] and id(e) not in nuevas and not (e["name"] == "straight-rail" and {(e["x"] + i, e["y"] + j) for i in (-1, 0) for j in (-1, 0)} & tapan)])
         if r["mal"]: raise NoSePuede("the game refuses some pieces of the track around " + ", ".join(f"({x:.0f},{y:.0f})" for x, y in r["mal"][:3]))
         return self._pon_red(des, item, pa, pb, ents_r, ents_l + puertas + pa["ents"] + pb["ents"] + postes, cables, muro, muro_r, hub, O, ra, rb, nt, p, largo, cinta, fuel, viasK, [(e["x"], e["y"]) for e in V if e["name"] == "straight-rail" and (e["x"], e["y"]) in centros], E)
@@ -277,7 +277,7 @@ class Redes:
         try:
             self._cablea(cables)
             for l in self._minas(des, item, pa): gasto.update(self.construye(l)); todas = todas + l; ents_l = ents_l + l
-            gasto.update(self._cadenas(cortes, todas)); g, cobra = self.paga({"locomotive": 2 * nt, "cargo-wagon": VAGONES * nt}); gasto.update(g); cobra()      # el tren, lo último: si algo falla antes, no se ha cobrado
+            gasto.update(self._cadenas(cortes, todas)); g, cobra = self.paga({"locomotive": 2 * nt, "cargo-wagon": VAGONES * nt}, tope=False); gasto.update(g); cobra()      # el tren, lo último: si algo falla antes, no se ha cobrado
         except NoSePuede as e: quita(str(e))
         base = max([int(k[1:]) for k in self.F] + [int(self.C.d.get("ultima", 0))]) + 1; nh = f"F{base}" if hub else None; n = f"F{base + bool(hub)}"; coches = lambda q: [["cargo-wagon" if 0 < i <= VAGONES else "locomotive", *t] for i, t in enumerate(q["tren"])]
         une = ra[0][0] if not hub else O[0]["enlace"][0] if O[0].get("enlace") else None

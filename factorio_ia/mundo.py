@@ -9,6 +9,7 @@ from .unir import Plano, NoSeUne, PASO, SALTO, N, E, S, O
 l_ = lambda x: x if isinstance(x, list) else []
 
 POSTES = (("medium-electric-pole", 9, 3.5), ("small-electric-pole", 7.5, 2.5))      # nombre, largo del cable, zona que cubre
+TOPE_MANO = 900      # segundos máximos de trabajo a mano en una sola acción (15 min): evita bloqueos largos y timeouts
 class NoCabe(Exception): pass      # no hay sitio en esa cinta, pero puede haberlo en otra
 class NoSePuede(Exception): pass
 
@@ -169,13 +170,18 @@ class Mundo(Planoteca, Trenes):
         self.sobra = {i: math.floor(n + 1e-9) for i, n in sobra.items() if n > 1 - 1e-9}
         return {i: math.ceil(n - 1e-9) for i, n in gasto.items() if n > 1e-9}, dict(hecho), seg, {i: math.ceil(n - 1e-9) for i, n in falta.items()}
     sobra, debe = {}, {}      # debe: lo que no se pudo cobrar al colocar algo; se cobra antes de lo siguiente
-    def paga(self, cuenta):
+    def paga(self, cuenta, tope=True):
         if self.debe: self.debe = self.mod("cobra", q=self.debe).get("falta") or {}
         if self.debe: raise NoSePuede("something already placed is not fully paid: first get " + ", ".join(f"{n} {i}" for i, n in self.debe.items()))
         g, hecho, seg, falta = self.cuentas(cuenta)
         if falta:                                  # con mineral en la bolsa y un horno, las placas también se hacen a mano
             g, hecho, seg, f2 = self.cuentas(cuenta, fundir=True, forzar=False)
             if f2: raise NoSePuede("not enough materials: missing " + ", ".join(f"{n:g} {i}" + self._bloqueado(i) for i, n in falta.items()) + " (not in the chests and it cannot be made by hand from what there is)" + self.a_mano(cuenta) + self._esperar(falta))
+        if tope and self.segundos + seg > TOPE_MANO:
+            T = self.mod("materiales"); hornos = min(8, sum((T if isinstance(T, dict) else {}).get(h, 0) for h in ("stone-furnace", "steel-furnace")))
+            funde = [i for i in hecho if "smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"]]
+            if falta: raise NoSePuede("not enough ready materials: missing " + ", ".join(f"{n:g} {i}" for i, n in falta.items()) + f"; making everything missing by hand would take {(self.segundos + seg) / 60:.0f} minutes (limit is {TOPE_MANO // 60} minutes per action" + (f", including smelting {', '.join(f'{hecho[i]:g} {i}' for i in funde)} in {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde else "") + ")" + self._esperar(falta))
+            raise NoSePuede(f"making the missing pieces by hand would take {(self.segundos + seg) / 60:.0f} minutes (limit is {TOPE_MANO // 60} minutes per action; it would craft {', '.join(f'{n:g} {i}' for i, n in Counter(hecho).most_common(5))})" + self._esperar(hecho))
         sobra = self.sobra
         def cobra(): r = self.mod("cobra", q=g, cuenta=hecho, sale=sobra); self.debe = r.get("falta") or {}; self.nuevas += r["nuevas"] or []; self.segundos += seg
         return g, cobra
@@ -186,13 +192,14 @@ class Mundo(Planoteca, Trenes):
     def a_mano(self, cuenta, para="this"):
         """La lista entera de lo que hay que recoger para hacerlo todo a mano, o "" si hay algo que no se recoge."""
         if (b := [i for i in self.cuentas(cuenta, fundir=True, forzar=False)[3] if self._bloqueado(i)]): return f". {', '.join(b)} cannot be made until that research is done, whatever you gather"
-        T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; _, h_, _, f_ = self.cuentas(cuenta, fundir=True, forzar=False, todo=True)
+        T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; _, h_, s_, f_ = self.cuentas(cuenta, fundir=True, forzar=False, todo=True)
         funde = list(dict.fromkeys(i for i in (*h_, *f_) if "smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"])); horno = not funde or any(T.get(h) for h in ("stone-furnace", "steel-furnace"))      # sin nada que fundir no hace falta horno
-        if not horno: f_ = self.cuentas({**cuenta, "stone-furnace": cuenta.get("stone-furnace", 0) + 1}, fundir=True, forzar=False, todo=True)[3]      # hace falta uno más, para fundir
+        if not horno: _, _, s_, f_ = self.cuentas({**cuenta, "stone-furnace": cuenta.get("stone-furnace", 0) + 1}, fundir=True, forzar=False, todo=True)      # hace falta uno más, para fundir
         falta = {i: n for i, n in f_.items() if n > 0}
         if any(i != "wood" and (i not in self.C.d["crudos"] or i in self.C.d["fluidos"]) for i in falta) or not falta and horno: return ""
-        qu = ", ".join(funde); pl = len(funde) != 1
-        return (f". Everything still to gather by hand for {para}: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ("" if not funde else f"; {qu} {'are' if pl else 'is'} then smelted on the spot, no need to craft {'them' if pl else 'it'}" if horno else f"; there is no furnace left to smelt {qu}: craft 1 stone-furnace, and then try this again")
+        qu = ", ".join(funde); pl = len(funde) != 1; hornos = min(8, sum(T.get(h, 0) for h in ("stone-furnace", "steel-furnace"))) if horno else 1
+        tarde = f"; however, making it by hand would take {s_ / 60:.0f} minutes (over the {TOPE_MANO // 60}-minute limit per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" if s_ > TOPE_MANO else ""
+        return (f". Everything still to gather by hand for {para}: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ((f"; there is no furnace left to smelt {qu}: craft 1 stone-furnace, and then try this again" + tarde) if not horno else tarde if tarde else "" if not funde else f"; {qu} {'are' if pl else 'is'} then smelted on the spot, no need to craft {'them' if pl else 'it'}")
     segundos = 0.0      # trabajo a mano pendiente de cobrar en tiempo de juego
 
     def construye(self, ents, quita=(), de=None):
@@ -1210,7 +1217,7 @@ class Mundo(Planoteca, Trenes):
             if all(math.dist(q, p) >= 4 for p in S): S.append(q)
             if len(S) == k: break
         if len(S) < k: raise NoSePuede(f"only {len(S)} safe spots for turrets next to {n}: the rest are within range of an enemy nest or worm (turrets placed there would be destroyed at once)" if peligro else f"there is room for only {len(S)} turrets next to {n}")
-        E = [{"name": "gun-turret", "x": x, "y": y, "dir": 0} for x, y in S]; self.paga({"gun-turret": k, "firearm-magazine": 10 * k}); gasto = Counter(self.construye(E)); g, cobra = self.paga({"firearm-magazine": 10 * k}); cobra(); gasto.update(g)
+        E = [{"name": "gun-turret", "x": x, "y": y, "dir": 0} for x, y in S]; self.paga({"gun-turret": k, "firearm-magazine": 10 * k}); gasto = Counter(self.construye(E)); g, cobra = self.paga({"firearm-magazine": 10 * k}, tope=False); cobra(); gasto.update(g)
         caja = [min(x for x, _ in S) - 1, min(y for _, y in S) - 1, max(x for x, _ in S) + 1, max(y for _, y in S) + 1]; r = self.mod("mete", objeto="firearm-magazine", cantidad=10 * k, tipos=["ammo-turret"], en=[list(q) for q in S], pagado=True)
         t = self.nueva(clase="defence", item="firearm-magazine", por_min=k, conectado=["power"], destino=n, caja=caja, piezas=self._lista(E))
         return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("on the safe side of where enemies attacked it in the last 20 minutes" if A and es_def and N else "where enemies attacked it or its belts in the last 20 minutes" if A else "reinforcing it on the safe side (away from the nearest known enemy nest)" if N and es_def else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + f", with {r['n'] // k} magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
@@ -1294,13 +1301,13 @@ class Mundo(Planoteca, Trenes):
         if not P: return r
         V = self.J('local s=game.surfaces.nauvis local o={} for i,p in pairs(helpers.json_to_table([=[%s]=])) do if s.count_entities_filtered{position=p,radius=.6,type={"transport-belt","underground-belt","splitter"},limit=1}==0 then o[#o+1]=i end end rcon.print(helpers.table_to_json(o))' % json.dumps([q[1:3] for _, q in P]))
         if not isinstance(V, list) or not V: return r
-        m = self.mod("caidos"); ya = set()
+        m = self.mod("caidos"); ya = set(); bajo = {k: {(w[1], w[2]) for w in f.get("muro", ())} for k, f in self.F.items() if f.get("muro")}
         for k in ("l", "inutiles"):
             for q in (m.get(k) if isinstance(m.get(k), list) else ()):
                 ya.add((q["x"], q["y"]))
                 if q.get("tipo") == "splitter" or q["name"].endswith("splitter"): dx, dy = (0, .5) if q.get("dir", 0) % 8 == 4 else (.5, 0); ya |= {(q["x"] - dx, q["y"] - dy), (q["x"] + dx, q["y"] + dy)}
         for n, q in (P[i - 1] for i in V):
-            if (q[1], q[2]) in ya: continue
+            if (q[1], q[2]) in ya or any(k != n and (q[1], q[2]) in z for k, z in bajo.items()): continue
             R = {(x, y): d for L in self.F[n].get("lineas", {}).values() for x, y, d in L}; x, y = math.floor(q[1]), math.floor(q[2]); e = {"name": q[0], "x": q[1], "y": q[2]}
             if q[0].endswith("transport-belt"):
                 if (x, y) in R: e["dir"] = R[x, y]
@@ -1338,7 +1345,7 @@ class Mundo(Planoteca, Trenes):
                     a, b = 0, meta - 1
                     while a < b:
                         m = (a + b + 1) // 2
-                        if self.cuentas({bala: m}, fundir=True, forzar=False)[3]: b = m - 1
+                        if (q := self.cuentas({bala: m}, fundir=True, forzar=False))[3] or self.segundos + q[2] > TOPE_MANO: b = m - 1
                         else: a = m
                     if a: g, cobra = self.paga({bala: a}); lo = a
                 if lo: cobra(); gasto.update(g)

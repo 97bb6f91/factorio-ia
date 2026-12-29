@@ -556,6 +556,37 @@ def con_juego(J, mira):
         W.F.pop("F936", None); W.guarda()
         W.L(S + 'local X,Y=%d,%d for _,e in pairs(s.find_entities_filtered{area={{X-34,Y-6},{X+4,Y+8}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (tx_, ty_))
     mira("tren: el aviso de combustible cuenta locomotoras y cofres juntos y no reaparece al absorberlo", not tr1_[1] and "235/300 in the locomotives" in tr1_[0] and "F936" not in fl1_ and "low on fuel" in tr2_[1] and "60/300 in the locomotives" in tr2_[1] and "feed coal to F936" in tr2_[1] and rft_.startswith("FED 100 coal") and rt3_["reserva"] == 0 and rt3_["fuel"] == 160 and not tr3_[1] and "low on fuel" in tr4_[1] and "feed coal to F936" in tr4_[1] and not tr5_[1] and "4/6 in the locomotives" in tr5_[0], (tr1_, fl1_.get("F936"), tr2_, rft_, rt3_, tr3_, tr4_, tr5_))
+    # trabajo a mano acotado (paga/craft/a_mano), tren comprueba combustible con el resto de materiales y sin_cinta ignora cintas soterradas por un tren
+    cl_ = ("coal", "wood", "solid-fuel", "rocket-fuel", "stone", "steel-plate", "iron-plate", "stone-furnace", "steel-furnace", "rail", "locomotive", "cargo-wagon", "steel-chest")
+    bak_ = {i: n for i in cl_ if (n := hay().get(i, 0))}; red0_ = W.redes_
+    try:
+        if bak_: W.mod("cobra", q=bak_)
+        W.mod("cobra", q={}, sale={"stone-furnace": 1, "iron-plate": 2000, "coal": 200})
+        tk0_ = int(W.L("rcon.print(game.tick)"))
+        rc_t = J.ejecuta({"action": "craft", "item": "steel-plate", "count": 100})
+        tk1_ = int(W.L("rcon.print(game.tick)"))
+        try: W.paga({"steel-chest": 15}); rp_t = ""
+        except NoSePuede as e: rp_t = str(e)
+        am_t = W.a_mano({"steel-chest": 15, "rail": 200})
+        W.mod("cobra", q={}, sale={"stone-furnace": 7})
+        try: W.paga({"steel-chest": 15}); ok8_ = True
+        except NoSePuede: ok8_ = False
+        W.mod("cobra", q={i: n for i in cl_ if (n := hay().get(i, 0))})
+        W.redes_ = False; W.F["F935"] = {**base, "clase": "mine", "item": "iron-ore", "por_min": 180, "conectado": ["power"], "sale": {"c": [cx_ - 200, cy_ + 200], "tipo": "transport-belt"}, "caja": [cx_ - 220, cy_ + 197, cx_ - 200, cy_ + 207]}
+        rt_f = J.ejecuta({"action": "train", "from": "F935", "near": "base"})
+        W.L(S + 'local X,Y=%d,%d for _,e in pairs(s.find_entities_filtered{area={{X-2,Y-2},{X+6,Y+2}}}) do if e.type~="character" then e.destroy() end end s.create_entity{name="underground-belt",position={X+.5,Y+.5},direction=4,type="input",force=f} s.create_entity{name="underground-belt",position={X+3.5,Y+.5},direction=4,type="output",force=f} rcon.print(1)' % (lx, ly))
+        W.F["F934"] = {**base, "clase": "mine", "item": "iron-ore", "conectado": ["power"], "caja": caj(-1, -1, 5, 1), "piezas": [["transport-belt", lx + i + .5, ly + .5] for i in range(4)]}
+        W.F["F933"] = {**base, "clase": "train", "item": "iron-ore", "conectado": ["power"], "caja": caj(-1, -1, 5, 1), "piezas": [["underground-belt", lx + .5, ly + .5], ["underground-belt", lx + 3.5, ly + .5]], "muro": [["transport-belt", lx + i + .5, ly + .5, 4] for i in range(4)]}
+        sc1_ = W.sin_cinta()
+        W.L(S + 'local e=s.find_entity("underground-belt",{%s,%s}) if e then e.destroy() end rcon.print(1)' % (lx + .5, ly + .5))
+        sc2_ = W.sin_cinta()
+    finally:
+        W.redes_ = red0_
+        for k in ("F933", "F934", "F935"): W.F.pop(k, None)
+        W.guarda(); W.L(S + 'local X,Y=%d,%d for _,e in pairs(s.find_entities_filtered{area={{X-2,Y-2},{X+6,Y+2}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx, ly))
+        if (q_ := {i: n for i in cl_ if (n := hay().get(i, 0))}): W.mod("cobra", q=q_)
+        if bak_: W.mod("cobra", q={}, sale=bak_)
+    mira("mano y tren: acota trabajo a mano, pide carbón con lo demás y sin_cinta ignora cruces de tren", rc_t.startswith("NOT DONE") and "limit" in rc_t and tk1_ == tk0_ and "ready materials" in rp_t and "1 furnace" in rp_t and "limit" in am_t and ok8_ and rt_f.startswith("NOT DONE") and "not enough materials" in rt_f and "coal" in rt_f and "steel-plate" in rt_f and "F934" not in sc1_ and "F933" not in sc1_ and "F934" not in sc2_ and "F933" in sc2_, (rc_t, tk0_, tk1_, rp_t, am_t, ok8_, rt_f, sc1_, sc2_))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

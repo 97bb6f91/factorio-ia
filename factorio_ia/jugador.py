@@ -4,7 +4,7 @@ from collections import Counter
 from . import config
 from .consulta import Consulta
 from .herramientas import Herramientas
-from .mundo import Mundo, NoSePuede
+from .mundo import Mundo, NoSePuede, TOPE_MANO
 from .sandbox import CINTAS, MAQUINAS, compilar
 from .terreno import Terreno
 
@@ -426,8 +426,12 @@ class Partida:
     def _fabrica(self, it, n):
         g, hecho, seg, falta = self.W.cuentas({it: n}, fundir=True)
         if falta or not hecho: raise NoSePuede(f"cannot make {n} {it} by hand: " + ("missing " + ", ".join(f"{b} {a}" for a, b in falta.items()) if falta and it not in falta else "it is not made by hand, or it is not unlocked, or it needs a stone-furnace in stock"))
+        T = self.W.mod("materiales"); hornos = max(1, min(8, sum((T if isinstance(T, dict) else {}).get(h, 0) for h in ("stone-furnace", "steel-furnace")))); funde = any("smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"] for i in hecho)
+        if self.W.segundos + seg > TOPE_MANO:
+            caben = int(n * max(0, TOPE_MANO - self.W.segundos) / seg) if seg > 0 else 0
+            raise NoSePuede(f"crafting {n} {it} by hand would take {(self.W.segundos + seg) / 60:.0f} minutes (limit is {TOPE_MANO // 60} minutes per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" + (f": craft at most {caben} at once" if caben else ""))
         # lo que se fabrica de más se queda en la bolsa
-        sobra = getattr(self.W, "sobra", {}); T = W.mod("materiales") if (W := self.W) else {}; hornos = max(1, min(8, sum(T.get(h, 0) for h in ("stone-furnace", "steel-furnace")))); fund = f" Smelted in {hornos} furnace{'s' * (hornos != 1)} at once, all you have in stock (8 at most): with more it takes less." if any("smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"] for i in hecho) else ""
+        sobra = getattr(self.W, "sobra", {}); fund = f" Smelted in {hornos} furnace{'s' * (hornos != 1)} at once, all you have in stock (8 at most): with more it takes less." if funde else ""
         sale = {**sobra, it: hecho.get(it, n)}; r = self.W.mod("fabrica", gasta=g, sale=sale, cuenta=hecho)
         if r.get("llena"): raise NoSePuede(f"there is no room for {sale[it]:g} {it} in your bag; nothing was spent")
         self.W.segundos += seg; self.W.nuevas += l_(r["nuevas"])

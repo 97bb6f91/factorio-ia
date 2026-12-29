@@ -40,8 +40,7 @@ class Trenes(Redes):
             if q["item"] != item: raise NoSePuede(f"{de} makes {item} and {d} makes {q['item']}: a train line carries a single material. Build one line for each")
         if any([self._cabo_sale(self.F[d]) for d in des]): self.guarda()
         if (b := [i for i in ("rail", "locomotive", "cargo-wagon", "train-stop") if not hay(i)]): raise NoSePuede("trains cannot be made yet:" + "".join(f" {i}{self._bloqueado(i)}" for i in b))
-        fuel = next((i for i in ("coal", "solid-fuel", "rocket-fuel", "wood") if T.get(i, 0) >= 40), None)
-        if not fuel: raise NoSePuede("the locomotives need fuel: have at least 40 coal in stock")
+        fuel = next((i for i in ("coal", "solid-fuel", "rocket-fuel", "wood") if T.get(i, 0) >= 40), "coal")
         o = tuple(f["sale"]["c"]); q = self.F[cerca]["caja"] if cerca else None; m = ((q[0] + q[2]) // 2, (q[1] + q[3]) // 2) if q else tuple(self.centro()); recto = abs(o[0] - m[0]) + abs(o[1] - m[1])
         if recto < 150: raise NoSePuede(f"the output of {de} is only {recto} tiles from there: a belt with connect is simpler and cheaper. Trains are for more than 150 tiles")
         if len(des) > 1 and (l := sum(abs(a - b) for a, b in zip(self.F[des[1]]["sale"]["c"], o))) > 150: raise NoSePuede(f"the outputs of {de} and {des[1]} are {l} tiles apart: one station cannot take both. Build one line for each")
@@ -110,7 +109,7 @@ class Trenes(Redes):
                 if lineas is None: ult = "no room for the power poles along the track"; quedan.pop(b); continue
                 puertas, muro, tapan = self._cruces(V, casillas, muros, bajo)
                 ents = V + puertas + pa["ents"] + pb["ents"] + lineas; largo = 2 * len(C) + 18 * sum(t[0] == "c" for t in C)
-                self.paga(Counter(self._cuesta(ents)) + Counter({"locomotive": 2, "cargo-wagon": VAGONES, cinta: math.ceil(1.1 * (abs(o[0] - pa["puerta"][0]) + abs(o[1] - pa["puerta"][1])))}))      # la cuenta entera antes de tocar nada
+                self.paga(Counter(self._cuesta(ents)) + Counter({"locomotive": 2, "cargo-wagon": VAGONES, fuel: 40, cinta: math.ceil(1.1 * (abs(o[0] - pa["puerta"][0]) + abs(o[1] - pa["puerta"][1])))}))      # la cuenta entera antes de tocar nada
                 r = self.mod("cabe_todo", ents=[e for e in ents if e not in puertas and not (e["name"] == "straight-rail" and {(e["x"] + i, e["y"] + j) for i in (-1, 0) for j in (-1, 0)} & tapan)])
                 if r["mal"]: llenas |= {(math.floor(i) + u, math.floor(j) + v) for i, j in r["mal"] for u in (-1, 0) for v in (-1, 0)}; ult = "the game refuses some pieces of the track"; continue
                 t, g = self._pon_tren(des, total, item, pa, pb, ents, cables, casillas, largo, cinta, mueve, fuel, E, muro); return t + red, g
@@ -128,7 +127,7 @@ class Trenes(Redes):
         try:
             self._cablea(cables)
             for l in self._minas(des, item, pa): gasto.update(self.construye(l)); todas += l
-            c = {"locomotive": 2, "cargo-wagon": VAGONES}; g, cobra = self.paga(c); gasto.update(g); cobra()
+            c = {"locomotive": 2, "cargo-wagon": VAGONES}; g, cobra = self.paga(c, tope=False); gasto.update(g); cobra()
         except NoSePuede as e: quita(str(e))
         n = f"F{max([int(k[1:]) for k in self.F] + [int(self.C.d.get('ultima', 0))]) + 1}"
         r = self.mod("tren", item=item, fuel=fuel, carga={"xy": pa["parada"], "nombre": f"{n} {item} load"}, descarga={"xy": pb["parada"], "nombre": f"{n} {item} unload"}, coches=[["cargo-wagon" if 0 < i <= VAGONES else "locomotive", *t] for i, t in enumerate(pa["tren"])], carbon=pa["carbon"], cofres=pa["cofres"] + pb["cofres"], limpia=[list(k) for k in casillas], railes=sum(e["name"] in RAILES for e in ents))
