@@ -31,14 +31,16 @@ One tool at a time: it is added, polished by playing, and only then comes the ne
 - [x] Trains, radars, repairing and defending with turrets
 - [x] Oil wells
 - [x] 1. Pipes longer than the game's limit, with pumps and power. Also when joining a second field to a network that already works
-- [x] 2. Blue science: reached on 2026-12-29 in the long game, without new tools. It still has to reach all the labs
+- [x] 2. Blue science: reached on 2026-12-29 in the long game, without new tools. It did not reach all the labs: see the next one
+- [x] Labs for up to eight sciences: one block has a lane for each one, and the base connects them all by itself. The rocket needs six, and the old blocks had room for four
 - [x] Distant mines and wells: the tools were hiding whatever was more than 450 tiles away
 - [x] Solar plant, with accumulators if there are any (brought forward: the coal patch of the base was running out)
 - [x] 3. Clearing nests: waves of turrets that advance and are picked up again (`clear_nests`), to be able to grow and reach more oil
 - [x] Crafting before placing (user's idea): what is missing from the stock is made by hand first, at a player's speed, and only then placed
 - [x] Steam plants with the water brought by pipe, when the nearest shore is full
-- [x] 4. Advanced refinery (`refinery`): it gives three fluids at once and would stop if one filled up, so it cracks what is left over. Needed for lubricant (yellow science) and rocket fuel. The AI still has to play with it
-- [ ] 5. Trains for crude oil and other fluids (user's idea), for very distant fields or several at once: tank wagons, pumps and tanks at the stations
+- [x] 4. Advanced refinery (`refinery`): it gives three fluids at once and would stop if one filled up, so it cracks what is left over. Needed for lubricant (yellow science) and rocket fuel. The AI has built it and doubled its blue science
+- [x] 5. Trains for crude oil and other fluids (user's idea), for very distant fields or several at once: tank wagons, pumps and tanks at the stations. The AI still has to play with them
+- [x] Repair also puts back destroyed trains
 - [ ] 6. Purple and yellow science: play them and polish
 - [ ] 7. Power for all of that: measure how much, and whether more steam is enough
 - [ ] 8. Silo and launch: place it, bring it the three parts and launch
@@ -52,7 +54,7 @@ Taken from the game data (2.1.28, without Space Age) and checked with our tools 
 - **44 technologies.** Science packs: 5,960 red, 5,785 green, 3,350 blue, 1,600 purple and 1,000 yellow. Military science is not needed for the rocket, but it is for defence.
 - **Not needed:** uranium, nuclear power, flying robots, or modules inside machines. Solar and accumulators only have to be researched.
 - **What the program can already design**, tested one by one in the simulator: plastic, sulfur, acid, lubricant, heavy and light oil, advanced circuits, batteries, processing units, electric engines, robot frames, low density structures, rocket fuel, concrete, rails, electric furnaces, modules, the silo itself, and blue, purple and yellow science. That is the design of each factory on its own, with everything supplied: it still has to be played.
-- **What it cannot do:** use the silo as a factory and launch; carry fluids by train. Also, for solid fuel it proposes heavy oil but then designs with gas: the recipe has to be selectable.
+- **What it cannot do:** use the silo as a factory and launch it. Solid fuel is made from light oil, or from the oil that the AI says it has.
 - **Advanced refinery:** the basic one only gives gas and does not get stuck, so it is enough for blue science. For the advanced one, the layout measured in the game is a tank for each fluid and a pump before each group of crackers, which opens when its fluid goes over 10,000. It never stops while gas is being used.
 - **Fluid trains** (measured in the game): a wagon carries 50,000, and a single pump, 2 tiles from the centre of the track, fills it in about 17 seconds. Two tanks per wagon are needed at each station.
 - **Nests:** a nest has 350 health and does not shoot; worms do, and reach 25, 30 and 38 tiles (small, medium and big). Our turret reaches 18 and is within their range: several have to be placed at once, with piercing ammunition, and moved forward. It is what players usually do early on.
@@ -135,4 +137,4 @@ Warning for MCP users: programs such as Claude Code or Codex have tools of their
 4. Tests are not lowered so that something passes. Games are always played on copies.
 
 ## State (2026-12-29)
-The long test game is at stage 73, almost 20 game hours in: blue science, plastic, advanced circuits, trains, distant mines and 10 MW of solar power. At the last check, 28 of its 29 labs were working. The advanced refinery is ready, and next it has to play with it.
+The long test game is at stage 83, almost 22 game hours in: blue science, plastic, advanced circuits, trains, distant mines, solar power and an advanced refinery. Most of its 41 labs lacked some science; the new lab block is ready, and next it has to play with it.

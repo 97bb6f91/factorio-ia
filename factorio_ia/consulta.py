@@ -64,7 +64,7 @@ def _nombres(mods, idioma):
 class Consulta:
     def __init__(self, puerto, todo=False):
         """todo=True investiga todas las tecnologías (solo en el servidor de pruebas)."""
-        self.puerto = puerto; r = self.r = Rcon(puerto); r.lua("rcon.print(1)")
+        self.puerto = puerto; self.elegida = {}; r = self.r = Rcon(puerto); r.lua("rcon.print(1)")
         if todo: r.lua("game.forces.player.research_all_technologies() rcon.print(1)")
         t = r.lua(LUA.replace("\n", " "))
         if not t.startswith("{"): raise RuntimeError(t[:600])
@@ -132,9 +132,18 @@ class Consulta:
         """Recetas que hacen algo, de la más normal a la más rara: primero lo desbloqueado y lo del propio juego; las de otros mods, al final."""
         R = self.d["recetas"]; propio = lambda n: {"base": 0, "space-age": 1, "quality": 1, "recycler": 1, "elevated-rails": 1}.get(R[n].get("de"), 2)
         c = [n for n, r in R.items() if i in r["p"] and (n == i or "barrel" not in n and "recycling" not in n and i not in r["e"])]
-        return sorted(c, key=lambda n: (n != i, not R[n]["ok"], propio(n), n != "basic-oil-processing", len(R[n]["e"]), n))
+        return sorted(c, key=lambda n: (n != i, not R[n]["ok"], propio(n), n != "basic-oil-processing", n != "solid-fuel-from-light-oil", len(R[n]["e"]), n))      # con petróleo ligero el combustible sólido gasta la mitad
 
-    def receta(self, i): return next(iter(self.recetas(i)), None)
+    def receta(self, i): return self.elegida.get(i) or next(iter(self.recetas(i)), None)
+
+    def _elige(self, i, hay):
+        """Entre varias recetas de un objeto, la que se hace con lo que ya hay; si ninguna, la normal."""
+        self.elegida.pop(i, None); c = self.recetas(i); R = self.d["recetas"]
+        if len(c) < 2 or c[0] == i: return self.receta(i)
+        r = next((n for n in c if R[n]["ok"] and (e := set(R[n]["e"]) - {"water"}) and e <= hay), c[0])
+        if r != c[0]: self.elegida[i] = r
+        if revision.ALIAS.get(i) != r: revision.ALIAS[i] = r; revision._rec.pop(i, None)
+        return r
 
     def maquina(self, rec):
         """La más rápida de las que ya se pueden fabricar y el colocador sabe usar; a igual velocidad, la que gasta menos."""
@@ -156,7 +165,7 @@ class Consulta:
             elif i in self.items: hay.add(i)
         orden, base, sin_maq = [], set(), set()
         def baja(i, pila=()):
-            r = None if i in hay or i in self.d["crudos"] else self.receta(i)
+            r = None if i in hay or i in self.d["crudos"] else self._elige(i, hay)
             if r and not self.maquina(r)[0]: sin_maq.add(i); r = None
             if not r or i in pila: base.add(i); return
             for g in self.d["recetas"][r]["e"]: baja(g, pila + (i,))
@@ -175,7 +184,7 @@ class Consulta:
             if quema: carbon += n * M["w"] * 60 / 4e6
             otros = {g: crafts * k for g, k in R["p"].items() if g != i}
             for g, k in otros.items(): sobra[g] = sobra.get(g, 0) + k
-            l.append(f"- {i}: {q:.4g}/min = {math.ceil(n - 1e-6)} x {m}{'' if M['ok'] else ' [machine LOCKED]'} (one makes {por:.4g}/min)" + ("" if r == i else f", recipe {r}" + (f" (or {', '.join(otras)})" if (otras := self.recetas(i)[1:3]) else "")) + "; inputs: " + (" + ".join(f"{crafts*k:.4g}/min {g}" for g, k in R["e"].items()) or "nothing")
+            l.append(f"- {i}: {q:.4g}/min = {math.ceil(n - 1e-6)} x {m}{'' if M['ok'] else ' [machine LOCKED]'} (one makes {por:.4g}/min)" + ("" if r == i else f", recipe {r}" + (f" (or {', '.join(otras)}; put its input in \"available\" to use it)" if (otras := [n for n in self.recetas(i) if n != r][:2]) else "")) + "; inputs: " + (" + ".join(f"{crafts*k:.4g}/min {g}" for g, k in R["e"].items()) or "nothing")
                      + (" + coal as fuel" if quema else f" + fuel ({', '.join(M['comb'] or {})})" if M["carbon"] else "") + ("; also makes " + ", ".join(f"{k:.4g}/min {g}" for g, k in otros.items()) if otros else "") + ("" if R["ok"] else " [recipe LOCKED]"))
         if cadena is not None: cadena.update(orden=orden, pide=pide, base=sorted(base | ({"coal"} if carbon else set())), entra={i: list(self.d["recetas"][self.receta(i)]["e"]) for i in orden})
         falta, vis = [], set()

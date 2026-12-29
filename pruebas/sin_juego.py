@@ -217,6 +217,11 @@ def pasa(mira):
     try: W.lleva("verde", [((0, 0), 4)]); mira("traer: no coge de una cinta mezclada", False)
     except NoSePuede as e: mira("traer: no coge de una cinta mezclada", "also carry militar" in str(e) and "factory of yours" in str(e), e)
     # si el carril está tapado no se le dice que espere
+    from factorio_ia import revision
+    from factorio_ia.consulta import Consulta
+    K_ = Consulta.__new__(Consulta); K_.elegida = {}; sf_ = lambda g: {"p": {"solid-fuel": 1}, "e": {g: 10}, "ok": True, "de": "base"}; K_.d = {"recetas": {f"solid-fuel-from-{g}": sf_(g) for g in ("heavy-oil", "light-oil", "petroleum-gas")}}
+    antes_ = dict(revision.ALIAS); r_ = [K_._elige("solid-fuel", h) for h in (set(), {"heavy-oil"}, {"petroleum-gas", "coal"}, set())]; al_ = revision.ALIAS.get("solid-fuel"); revision.ALIAS.clear(); revision.ALIAS.update(antes_)
+    mira("combustible sólido: la receta sale de lo que hay, y si no, del ligero", r_ == [f"solid-fuel-from-{g}" for g in ("light-oil", "heavy-oil", "petroleum-gas", "light-oil")] and al_ == r_[0] == K_.receta("solid-fuel"), (r_, al_))
     W.F = {"F2": {"caja": [0, 0, 9, 9]}}; W.J = lambda s: {"n": 0, "t": 3, "c": 30}; W._tapon = lambda i, b: "12 militar"; mira("ciencia: si está tapada, lo dice", "BLOCKED by 12 militar" in W._llegan("verde", "F2") and "arriving" not in W._llegan("verde", "F2"))
     # lo que el modelo sospecha se guarda aunque no lo mande, con las jugadas que lo provocaron y sin gastarle nada
     from factorio_ia import herramientas as he_

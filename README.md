@@ -33,15 +33,15 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 The goal is for the AI to complete Nauvis: start from nothing and launch a rocket. **It has not done it yet.** The roadmap is in [PROYECTO.md](PROYECTO.md).
 
-In the long test game, started from nothing and without gameplay mods, Gemini plays through MCP. As of 29 December 2026 it is about 19.5 game hours in:
+In the long test game, started from nothing and without gameplay mods, Gemini plays through MCP. As of 29 December 2026 it is about 22 game hours in:
 
 - It has reached blue science, though it makes little of it and not all its labs get it.
-- It has a refinery, plastic, advanced circuits, trains, distant mines and solar plants.
+- It has an advanced refinery, plastic, advanced circuits, trains, distant mines and solar plants.
 - An attack destroyed 884 of its pieces and it rebuilt them by itself.
 
 **This is not one uninterrupted game, nor an exam.** It goes in parts: when the AI finds a bug in the tools it reports it, the bug is fixed and the game goes on. The game is also paused while the AI thinks.
 
-**Still missing for the rocket:** trains for fluids, purple and yellow science, more power, and the silo with its launch.
+**Still missing for the rocket:** purple and yellow science, more power, and the silo with its launch.
 
 ## What you need
 
@@ -144,7 +144,7 @@ In round 6 the tools had no internal errors; they did refuse some actions, expla
 ### Other limits
 
 - **Nauvis ground only.** It does not build on other planets or on space platforms.
-- **Trains.** Each line carries a single solid material. Lines share a network of double tracks, one for each direction, joined by four-way junctions (34×34) and with signals: there is at most one train in each section, and trains enter a junction one at a time. A track can cross another at ground level, always straight and with a chain signal before it, so a line does not split the base in two. Before starting, and every time the AI looks at the status, the program checks the network in the game; if a signal is missing or there is an extra track or train, it stops all the trains. If there is no room or material for the network, the line is separate, with one train on its own track.
+- **Trains.** Each line carries a single material, solid or fluid (one fluid source per line). Lines share a network of double tracks, one for each direction, joined by four-way junctions (34×34) and with signals: there is at most one train in each section, and trains enter a junction one at a time. A track can cross another at ground level, always straight and with a chain signal before it, so a line does not split the base in two. Before starting, and every time the AI looks at the status, the program checks the network in the game; if a signal is missing or there is an extra track or train, it stops all the trains. If there is no room or material for the network, the line is separate, with one train on its own track.
 - **What trains do not do.** They do not use elevated rails. In a very full place another line may not fit, and then it says so. Each line loads at one mine or factory, or at two that make the same thing and are close together: each one fills a wagon. The inserters and belts of the stations depend on what has been researched and is in stock; with the best ones, a line can fill a blue belt (2,700 per minute), and it never unloads onto more than one belt. The coal in the chests that refill the locomotives is topped up by hand; without coal for the trip, a train stays at its station. And, as in the normal game, a train can run over anyone crossing the track.
 - **Mines.** They make good use of the ore patch: compact rows, horizontal or vertical (with underground belts, if researched), and single drills in the gaps. New belts go around the ore if they can.
 - **One row at a time.** A mine takes one row of the patch. To get more out of it, another mine has to be ordered.

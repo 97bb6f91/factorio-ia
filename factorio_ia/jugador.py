@@ -63,7 +63,11 @@ class Partida:
         """Lo que puede sacar ahora una mina: cuentan los taladros o bombas que siguen en pie y con mineral debajo."""
         puestos = sum("mining-drill" in p[0] or p[0] == "pumpjack" or (bool(f["sale"]) and f["sale"]["tipo"] == "pipe" and p[0] != "pump" and not any(z in p[0] for z in ("pipe", "pole", "belt", "splitter", "rail", "chest", "wall", "gate"))) for p in f["piezas"]); vivos = sum(m["n"] - d_(m["otros"]).get("no_minable_resources", 0) for m in D.values())
         return round(f["por_min"] * min(1, vivos / puestos)) if puestos else f["por_min"]
-    def _rec_de(self, f): return "advanced-oil-processing" if f.get("refineria") else (self.C.receta(f["item"]) or f["item"])
+    def _rec_de(self, f, D=()):
+        """La receta con la que esa fábrica hace lo suyo: si hay varias posibles, la que de verdad está puesta en sus máquinas."""
+        if f.get("refineria"): return "advanced-oil-processing"
+        r = self.C.receta(f["item"]) or f["item"]
+        return r if not len(D) or r in D or f["item"] in D else next((k for k in getattr(self.C, "recetas", lambda i: ())(f["item"]) if k in D), r)
     @staticmethod
     def _cr_espera(k, v, cerradas):
         flu = {"heavy-oil-cracking": "heavy-oil", "light-oil-cracking": "light-oil"}.get(k)
@@ -94,7 +98,7 @@ class Partida:
                 r[n] = f"{len(zb)} pump{'s' * (len(zb) != 1)} of its pipeline, around ({zb[0][0]:.0f},{zb[0][1]:.0f}), {'have' if len(zb) != 1 else 'has'} no electricity: " + (f"use power on {n} again, it puts the missing poles" if solas[n] else f"use power on {n} again, or check the poles along the line")
             elif n in largos: r[n] = largos[n]
             elif f["clase"] == "factory":
-                m = D.get(self._rec_de(f)) or D.get(f["item"])
+                m = D.get(self._rec_de(f, D)) or D.get(f["item"])
                 if not m or not m["hecho"]: r[n] = f"it has made no {f['item']} yet"
                 elif m and not m["w"] and not m["llena"]: r[n] = f"it is stopped now: {', '.join(d_(m['otros'])) or 'not working'}" + (f" (missing {', '.join(d_(m['falta']))})" if d_(m["falta"]) else "")
                 elif f.get("refineria") and not m["w"] and m["llena"]:
@@ -248,7 +252,7 @@ class Partida:
             if f["clase"] == "radar": l[-1] += self.W.explora(n)
             if f["clase"] == "train": l.append(f"  Now: {self.W.revisa_tren(n)[0]}.")
             suelta = f["clase"] in ("factory", "mine", "train") and not f.get("destino") and "labs" not in c
-            hechos = sum(v["hecho"] for k, v in D[n].items() if k == self._rec_de(f)); va = f"  It works, but nothing uses its output yet: connect it to something{'' if tubo else ' (or to stock, for a chest)'}, or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
+            hechos = sum(v["hecho"] for k, v in D[n].items() if k == self._rec_de(f, D[n])); va = f"  It works, but nothing uses its output yet: connect it to something{'' if tubo else ' (or to stock, for a chest)'}, or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
             if n in mal: l.append(f"  PROBLEM: {mal[n]}.")
             elif quieta:
                 l.append(va)
@@ -430,7 +434,7 @@ class Partida:
         if m: self.corre(m)
         D = self.dentro(); mal = self.fallos(D)
         if any("stopped now" in t for t in mal.values()):          # parada un momento o parada del todo: se mira si en 3 minutos hace algo más
-            hecho = lambda D, n: (D[n].get(self._rec_de(self.W.F[n])) or D[n].get(self.W.F[n]["item"]) or {}).get("hecho", 0)
+            hecho = lambda D, n: (D[n].get(self._rec_de(self.W.F[n], D[n])) or D[n].get(self.W.F[n]["item"]) or {}).get("hecho", 0)
             self.corre(3); m += 3; D2 = self.dentro(); mal = {n: t for n, t in self.fallos(D2).items() if not ("stopped now" in t and hecho(D2, n) > hecho(D, n))}
         return mal, m
     def ejecuta(self, a):
