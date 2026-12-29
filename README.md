@@ -4,7 +4,42 @@ Un modelo de IA juega contigo a Factorio como segundo jugador. Mira la base, dec
 
 **La IA decide qué hacer. El programa hace las cuentas y coloca las piezas.** No usa planos hechos. Cada fábrica se diseña en el momento, se prueba en un simulador y solo después se paga con tus materiales y se pone en el mapa.
 
-> Versión 0.1. **Nunca toca tu partida:** siempre trabaja sobre una copia.
+> Versión 0.1, en desarrollo. **Nunca toca tu partida:** siempre trabaja sobre una copia.
+
+> **El 100 % del código de este proyecto lo ha escrito una IA.** El autor pone la idea, decide y prueba, pero no ha escrito el código. Los detalles están en [Hecho con IA](#hecho-con-ia).
+
+## Hecho con IA
+
+- **Quién ha escrito el código:** sobre todo Claude (Anthropic). Desde finales de diciembre de 2026, buena parte de los arreglos y herramientas los programa Gemini (Google) por encargo de Claude, que los revisa. Los cambios de Gemini lo dicen en su commit.
+- **También son de IA** las pruebas, la documentación y este README. Un asistente de ChatGPT revisa el código y ha encontrado fallos reales.
+- **Qué hace la persona:** la idea, las decisiones de diseño, las reglas y las pruebas de uso.
+- **Qué implica:** ninguna persona ha revisado el código línea a línea. Lo que lo respalda son las pruebas automáticas, que se pasan dentro de Factorio antes de subir cada cambio. Reducen los fallos, pero no los descartan.
+- **La excepción:** la calculadora opcional de `mods/factorio-calc-ingame` es una adaptación, hecha con IA, del trabajo de otras personas. Están en [Créditos y licencias](#créditos-y-licencias).
+
+## Qué sabe hacer
+
+- **Fábricas:** calcula lo que hace falta, diseña la fábrica, la prueba en el simulador y la conecta.
+- **Minas y pozos:** hierro, cobre, carbón, piedra y petróleo, hasta unas 1.000 casillas de la base si la zona está explorada.
+- **Transporte:** cintas, tuberías (las largas, con sus bombas) y una red de trenes compartida. `connect` también reparte lo que le sobra a una mina, una fábrica o un tren.
+- **Electricidad:** centrales de vapor y solares. Las solares llevan acumuladores para la noche si los hay.
+- **Investigación:** laboratorios y cola de tecnologías, con una previsión de lo que va a faltar.
+- **Exploración:** radares, y la lista de vetas libres que se conocen.
+- **Defensa y ataque:** torretas donde han atacado, reparaciones, y limpieza de nidos con tandas de torretas que avanzan y se recogen (`clear_nests`).
+- **Tus planos:** los coloca y conecta sus entradas y salidas.
+
+## Por dónde va
+
+El objetivo es que la IA complete Nauvis: empezar de cero y lanzar un cohete. **Todavía no lo ha hecho.** La hoja de ruta está en [PROYECTO.md](PROYECTO.md).
+
+En la partida larga de prueba, empezada de cero y sin mods de juego, juega Gemini por MCP. A 29 de diciembre de 2026 lleva unas 19,5 horas de juego:
+
+- Ha llegado a la ciencia azul, aunque hace poca y no llega a todos sus laboratorios.
+- Tiene refinería, plástico, circuitos avanzados, trenes, minas lejanas y centrales solares.
+- Un ataque le rompió 884 piezas y las rehízo ella sola.
+
+**No es una partida seguida ni un examen.** Va por partes: cuando la IA encuentra un fallo de las herramientas, avisa, se arregla y continúa. Además, el juego se para mientras piensa.
+
+**Lo que falta para el cohete:** una refinería avanzada que no se atasque, trenes de líquidos, las ciencias morada y amarilla, más electricidad, y el silo con su lanzamiento.
 
 ## Qué necesitas
 
@@ -79,7 +114,7 @@ Copia lo que sale en la configuración de tu programa.
 
 ### Todavía no mejora una base de forma fiable
 
-Es una versión 0.1. Las herramientas funcionan, pero **no se ha cumplido el objetivo de mejorar la base en al menos 2 de cada 3 partidas**.
+Estas rondas son con modelos locales y con versiones anteriores de las herramientas. **No se ha cumplido el objetivo de mejorar la base en al menos 2 de cada 3 partidas**.
 
 La prueba: Qwen 27B juega 40 turnos sobre una base ya avanzada, con 10 laboratorios. Después se mide cuánto investiga en 20 minutos de juego y se compara con el mejor tramo de 20 minutos de la misma base sin tocar. Cuenta como mejora un 5 % más, o que llegue una ciencia que antes no llegaba. Entre ronda y ronda se corrigieron las herramientas y el prompt.
 
@@ -114,11 +149,13 @@ En la ronda 6 no hubo errores internos de las herramientas; sí rechazaron algun
 - **Mods.** `inspect` enseña la ficha de cualquier objeto o máquina de la partida: recetas, casillas, energía, módulos y bocas de fluidos. `build` solo sabe colocar máquinas del juego normal; las de mods se ponen con planos tuyos.
 - **Tus planos.** Déjalos en el estante «Planos de la partida» o como texto (`.txt`) en la carpeta `planos`. La IA ve qué hacen y qué piden, los paga, los coloca y conecta sus entradas y salidas. No usa tus planos personales, ni planos con vías, ni con piezas de calidad superior; los módulos no los pone. Si una cinta lleva dos materiales mezclados, esa entrada la tienes que unir tú.
 - **Defensa básica.** Lo que destruyen los enemigos queda como fantasma, menos los mineros sin mineral debajo. El estado lo dice, la espera se corta si hay un ataque nuevo, `repair` lo vuelve a poner y `defend` coloca torretas con munición donde han atacado. La munición se repone a mano. No levanta muros ni usa robots, y evita construir a menos de 40 casillas de un nido.
+- **Limpiar nidos.** Solo los que ya se han explorado, a 150 casillas o menos de una construcción suya. Se pierden torretas, sobre todo contra gusanos grandes. No usa tanques ni artillería.
+- **Refinería.** La básica funciona. La avanzada da tres líquidos y se para si uno se llena; la herramienta avisa, pero aún no lo resuelve. Tampoco sabe usar el silo de cohetes.
 - **Solo conecta desde cintas con un único material.** Si en tu base todo va mezclado, en cofres o en trenes, no lo verá.
 - **Una cinta por entrada.** No equilibra carriles ni amplía fábricas ya puestas: construye otra.
 - **No usa módulos, balizas ni calidad.**
 - **La mina coge una fila de la veta.** Para sacar más hay que pedir otra.
-- **Al trabajar a mano no camina.** Recoge y fabrica sin desplazarse, aunque sí gasta el tiempo y los materiales.
+- **Al trabajar a mano no camina.** Construye, recoge y fabrica sin desplazarse. Fabricar gasta los materiales y el mismo tiempo que un jugador, pero hoy ese tiempo se cuenta después de colocar la pieza; se está cambiando para que sea antes.
 - **Con mods que cambian mucho las recetas** puede no saber diseñar algunas fábricas. Lo dice y no gasta nada.
 - **macOS y Linux:** el código los contempla, pero no se han probado.
 
@@ -142,6 +179,6 @@ El juego está en pausa mientras la IA piensa.
 ## Créditos y licencias
 
 - La calculadora de `mods/factorio-calc-ingame` es una obra derivada de [factorio-calculator](https://github.com/anthfgreco/factorio-calculator), de anthfgreco, que parte de la de [Kirk McDonald](https://github.com/KirkMcDonald/kirkmcdonald.github.io). Licencia Apache 2.0: ver `LICENSE`, `NOTICE` y `CAMBIOS.md` en esa carpeta.
-- El resto del código está escrito para este proyecto, con ayuda de Claude. Todavía no tiene licencia de uso público.
+- El resto del código está escrito para este proyecto, entero con IA (ver [Hecho con IA](#hecho-con-ia)). Todavía no tiene licencia de uso público.
 - Los consejos de juego del prompt se inspiran en las guías y el análisis de errores del [Factorio Learning Environment](https://github.com/JackHopkins/factorio-learning-environment) (licencia MIT). Están escritos de nuevo: no se ha copiado código ni texto.
 - Factorio es de Wube Software. Este proyecto no tiene relación con ellos y no incluye archivos del juego.
