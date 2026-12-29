@@ -1187,7 +1187,7 @@ class Mundo(Planoteca, Trenes):
         x0, y0, x1, y1 = (int(v) for v in f["caja"])
         if A: a = A[-1]; A = [q for q in A if math.dist(q, a) < 12]; x0, y0, x1, y1 = (int(g(q[i] for q in A)) for g, i in ((min, 0), (min, 1), (max, 0), (max, 1)))
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; M = self.mapa((x0 - 16, y0 - 16, x1 + 16, y1 + 16)); lleno = self._libre(M)(M.lleno)
-        N = self.J('local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{type="unit-spawner",force="enemy"}) do if game.forces.player.is_chunk_charted(game.surfaces.nauvis,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o[#o+1]={e.position.x,e.position.y} end end rcon.print(helpers.table_to_json(o))'); N = sorted(N if isinstance(N, list) else [], key=lambda q: math.dist(q, (cx, cy)))[:1]
+        N = self.J('local todo=remote.call("companero_ia","explorado") local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{type={"unit-spawner","turret"},force="enemy"}) do if todo or game.forces.player.is_chunk_charted(game.surfaces.nauvis,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o[#o+1]={e.position.x,e.position.y} end end rcon.print(helpers.table_to_json(o))'); N = sorted(N if isinstance(N, list) else [], key=lambda q: math.dist(q, (cx, cy)))[:1]
         lejos = lambda x, y: max(x0 - x, x - x1, y0 - y, y - y1); C = [(x, y) for x in range(x0 - 9, x1 + 10) for y in range(y0 - 9, y1 + 10) if 2 <= lejos(x, y) <= 9 and not lleno(x - 2, y - 2, 4, 4)]
         C.sort(key=lambda q: math.dist(q, N[0]) if N else math.dist(q, (cx, cy))); S = []
         for q in C:
