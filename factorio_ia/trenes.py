@@ -38,6 +38,7 @@ class Trenes(Redes):
             if not q["sale"] or q["clase"] not in ("mine", "factory"): raise NoSePuede(f"{d} has no output belt: a train line starts at a mine or a factory of yours")
             if q.get("destino") or "labs" in q["conectado"]: raise NoSePuede(f"the output of {d} already goes to {q.get('destino') or 'the labs'}; a train line needs a mine or factory whose output is still free")
             if q["item"] != item: raise NoSePuede(f"{de} makes {item} and {d} makes {q['item']}: a train line carries a single material. Build one line for each")
+        if any([self._cabo_sale(self.F[d]) for d in des]): self.guarda()
         if (b := [i for i in ("rail", "locomotive", "cargo-wagon", "train-stop") if not hay(i)]): raise NoSePuede("trains cannot be made yet:" + "".join(f" {i}{self._bloqueado(i)}" for i in b))
         fuel = next((i for i in ("coal", "solid-fuel", "rocket-fuel", "wood") if T.get(i, 0) >= 40), None)
         if not fuel: raise NoSePuede("the locomotives need fuel: have at least 40 coal in stock")
