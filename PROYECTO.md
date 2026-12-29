@@ -1,0 +1,47 @@
+# Proyecto: hacia dónde va y por dónde va
+
+## Objetivo
+Que una IA, como segundo jugador, pueda **completar Nauvis entero**:
+
+- en un mapa de bosque, sin mods de juego y con los enemigos normales;
+- jugando por MCP en una partida abierta con el Factorio de verdad del jugador;
+- decidiendo ella. El programa hace las cuentas y coloca las piezas, sin darle pistas de cómo jugar.
+
+«Completar» se entiende aquí como llegar, desde cero, a lanzar un cohete.
+
+## Versiones
+| Versión | Qué significa |
+|---|---|
+| 0.1 | La de ahora, privada |
+| 0.x | Nauvis se completa en las pruebas: se puede publicar |
+| +0.1 | Por cada uno de los otros planetas |
+| 1.0 | Todos los planetas |
+
+No se publica nada ni se hace público el repositorio sin el permiso expreso del dueño en ese momento.
+
+## Hoja de ruta de Nauvis
+Una herramienta cada vez: se añade, se pule jugando y solo entonces se pasa a la siguiente. Van en el orden en que bloquean la partida.
+
+- [x] Carbón, hierro, cobre, piedra y acero; cintas, electricidad de vapor, laboratorios
+- [x] Ciencias roja, verde y militar
+- [x] Trenes, radares, reparar y defender con torretas
+- [ ] **Pozos de petróleo** (en curso)
+- [ ] Tuberías más largas que el límite del juego, con bombas
+- [ ] Refinería completa, sin que un líquido lleno pare los demás
+- [ ] Ciencia azul: plástico, azufre, circuitos rojos
+- [ ] Limpiar nidos para poder crecer
+- [ ] Ciencias morada y amarilla: módulos, ácido, batería, marcos de robot
+- [ ] Energía para todo eso: solar o nuclear, uranio
+- [ ] Silo y cohete
+- [ ] Examen final: partida nueva en bosque, por MCP, con el Factorio real
+
+Aparcado: el ordenador que enciende a la IA, limitar lo que ve y alcanza, vías elevadas, robots, muros y otras torretas, colocar edificios sueltos, varias IA a la vez.
+
+## Cómo se trabaja
+1. Un modelo juega solo para probar las herramientas y avisa cuando una falla o falta.
+2. Otro modelo programa el arreglo o la herramienta. Las pruebas de aceptación de lo nuevo se escriben antes y no las escribe él.
+3. Cada cambio pasa todas las pruebas y se revisa antes de subirlo.
+4. Las pruebas no se rebajan para que algo pase. Siempre se juega sobre copias.
+
+## Estado (2026-12-29)
+La partida larga de prueba va por la etapa 62, unas 17 horas de juego: 22 laboratorios y tres ciencias. Está parada porque no queda nada que investigar sin petróleo. En cuanto funcionen los pozos, sigue desde ahí.
