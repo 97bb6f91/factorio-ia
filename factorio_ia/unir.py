@@ -85,9 +85,10 @@ class Plano:
                     if g + q < coste.get(z, 1e9):
                         coste[z] = g + q; de[z] = (c, bajo); k += 1; heapq.heappush(cola, (g + q + h(z), g + q, k, z))
         if fin is None: raise NoSeUne(nom)
+        trazo = []
         z = fin
         while z in de:
-            c, bajo = de[z]
+            c, bajo = de[z]; trazo.append((c, z, bajo))
             if z != fin: self.pon({"name": "pipe", "x": z[0] + .5, "y": z[1] + .5, "dir": N, "id": nom}); self.tubos[z] = red
             if bajo:
                 a, b, d = bajo
@@ -95,6 +96,7 @@ class Plano:
                 self.tubos[a] = self.tubos[b] = red
                 (ax, ay), (bx, by) = sorted((a, b)); self.tubo_bajo.update((d % 8, (x, y)) for x in range(ax, bx + 1) for y in range(ay, by + 1))
             z = c
+        trazo.reverse(); self.trazo = trazo
 
 def _monta(F, objetivo, hueco, orden):
     """F: [{sale, diseno}] de lo básico al producto final. Devuelve (entidades, resumen). Lanza NoSeUne si algún tramo no encuentra camino."""

@@ -30,8 +30,8 @@ Una herramienta cada vez: se añade, se pule jugando y solo entonces se pasa a l
 - [x] Ciencias roja, verde y militar
 - [x] Trenes, radares, reparar y defender con torretas
 - [x] Pozos de petróleo
-- [ ] **1. Tuberías más largas que el límite del juego, con bombas** (en curso)
-- [ ] 2. Ciencia azul: jugarla. No hace falta herramienta nueva, solo pulir lo que falle
+- [x] 1. Tuberías más largas que el límite del juego, con bombas y luz. También al unir un segundo campo a una red que ya funciona
+- [ ] **2. Ciencia azul** (en curso): jugarla. No hace falta herramienta nueva, solo pulir lo que falle
 - [ ] 3. Limpiar nidos, para poder crecer y llegar a más petróleo
 - [ ] 4. Refinería avanzada que no se atasque: da tres líquidos a la vez y se para si uno se llena. Hace falta para el lubricante (ciencia amarilla) y el combustible del cohete
 - [ ] 5. Trenes de crudo y otros líquidos (idea del usuario), para campos muy lejanos o varios a la vez: vagones cisterna, bombas y depósitos en las paradas

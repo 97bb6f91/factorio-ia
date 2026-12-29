@@ -52,7 +52,7 @@ class Partida:
     @staticmethod
     def ritmo_mina(f, D):
         """Lo que puede sacar ahora una mina: cuentan los taladros o bombas que siguen en pie y con mineral debajo."""
-        puestos = sum("mining-drill" in p[0] or p[0] == "pumpjack" or (bool(f["sale"]) and f["sale"]["tipo"] == "pipe" and not any(z in p[0] for z in ("pipe", "pole", "belt", "splitter", "rail", "chest", "wall", "gate"))) for p in f["piezas"]); vivos = sum(m["n"] - d_(m["otros"]).get("no_minable_resources", 0) for m in D.values())
+        puestos = sum("mining-drill" in p[0] or p[0] == "pumpjack" or (bool(f["sale"]) and f["sale"]["tipo"] == "pipe" and p[0] != "pump" and not any(z in p[0] for z in ("pipe", "pole", "belt", "splitter", "rail", "chest", "wall", "gate"))) for p in f["piezas"]); vivos = sum(m["n"] - d_(m["otros"]).get("no_minable_resources", 0) for m in D.values())
         return round(f["por_min"] * min(1, vivos / puestos)) if puestos else f["por_min"]
     def fallos(self, dentro=None):
         """Construcciones nuestras que no funcionan, y por qué."""
@@ -70,6 +70,8 @@ class Partida:
             if f["clase"] in ("factory", "mine", "power", "labs") and not D: r[n] = "it has no machines left" + (", and there is no ore left under them: dismantle it and place a mine elsewhere" if n in (getattr(self.W, "agotados", None) or {}) else f", and repair does not know them: dismantle it, which returns its {'pipes' if f['sale'] and f['sale']['tipo'] == 'pipe' else 'belts'} and poles, and build it again if you need it"); continue
             if "power" not in f["conectado"]: r[n] = "it has no power"
             elif fal and not (f["clase"] == "power" and any(m["w"] for m in D.values())): r[n] = "not connected: " + ", ".join(fal)
+            elif any(p[0] == "pump" for p in f.get("piezas", ())) and (zb := self.W.sin_luz(n, {"pump"})):
+                r[n] = f"{len(zb)} pump{'s' * (len(zb) != 1)} of its pipeline, around ({zb[0][0]:.0f},{zb[0][1]:.0f}), {'have' if len(zb) != 1 else 'has'} no electricity: " + (f"use power on {n} again, it puts the missing poles" if solas[n] else f"use power on {n} again, or check the poles along the line")
             elif f["clase"] == "factory":
                 m = D.get(self.C.receta(f["item"]) or f["item"]) or D.get(f["item"])
                 if not m or not m["hecho"]: r[n] = f"it has made no {f['item']} yet"
@@ -191,7 +193,7 @@ class Partida:
             return u
         for n, f in self.W.F.items():
             c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; sitio = self.W.donde(n); u = usan(n); via = f.get("via"); pozo = f["clase"] == "mine" and f["sale"] and f["sale"]["tipo"] == "pipe"; tubo = bool(f["sale"] and f["sale"]["tipo"] == "pipe")
-            np_ = sum(not any(z in p[0] for z in ("pipe", "pole", "belt", "splitter", "rail", "chest", "wall", "gate")) for p in f["piezas"]) if pozo else 0
+            np_ = sum(p[0] != "pump" and not any(z in p[0] for z in ("pipe", "pole", "belt", "splitter", "rail", "chest", "wall", "gate")) for p in f["piezas"]) if pozo else 0
             t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": (f"{np_ or 1} pumpjack{'s' * (np_ != 1)} on {f['item']} wells, up to {self.ritmo_mina(f, D[n]):.0f}/min" if pozo else f"mine of {f['item']}, up to {self.ritmo_mina(f, D[n]):.0f}/min") + (f" ({f['por_min']:g}/min when it was placed)" if self.ritmo_mina(f, D[n]) < f['por_min'] * .99 else ""), "radar": "radar", "blueprint": f"the player's blueprint \"{f.get('plano')}\"", "power": f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets that protect {f.get('destino')}"}[f["clase"]]
             filas[n] = len(l); cortos[n] = corto = f"{n} {f['item'] if f['clase'] in ('factory', 'mine', 'train') else f['clase']}{' ' + ('wells' if pozo else f['clase']) if f['clase'] in ('mine', 'train') else ''}" + (f" {self.ritmo_mina(f, D[n]) if f['clase'] == 'mine' else f['por_min']:.4g}/min" if f["sale"] else "") + (" to " + ", ".join([f["destino"], *f.get("ramas", ())]) if f.get("destino") and f["clase"] != "defence" else " to the labs" if "labs" in c else "") + (f" via {via}" if via else "") + (f" ({'pipe' if tubo else 'belt'} used by {', '.join(u)})" if u else "")
             l.append(f"- {n}: {t}, {sitio}." + (" Power: NOT connected." if 'power' not in c else " Power: joined to the network, but no electricity arrives." if any(d_(m['otros']).get('no_power') for m in D[n].values()) and not any(m['w'] for m in D[n].values()) else "") + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if fal else f" Takes {', '.join(ent)}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
