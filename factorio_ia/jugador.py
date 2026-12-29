@@ -51,8 +51,8 @@ class Partida:
         return {n: d_(self.W.J(DENTRO % (*f["caja"], ",".join(f"{{{x},{y}}}" for x, y in ajenas(n, f["caja"]))))) for n, f in self.W.F.items()}
     @staticmethod
     def ritmo_mina(f, D):
-        """Lo que puede sacar ahora una mina: cuentan los taladros que siguen en pie y con mineral debajo."""
-        puestos = sum("mining-drill" in p[0] for p in f["piezas"]); vivos = sum(m["n"] - d_(m["otros"]).get("no_minable_resources", 0) for m in D.values())
+        """Lo que puede sacar ahora una mina: cuentan los taladros o bombas que siguen en pie y con mineral debajo."""
+        puestos = sum("mining-drill" in p[0] or p[0] == "pumpjack" or (bool(f["sale"]) and f["sale"]["tipo"] == "pipe" and not any(z in p[0] for z in ("pipe", "pole", "belt", "splitter", "rail", "chest", "wall", "gate"))) for p in f["piezas"]); vivos = sum(m["n"] - d_(m["otros"]).get("no_minable_resources", 0) for m in D.values())
         return round(f["por_min"] * min(1, vivos / puestos)) if puestos else f["por_min"]
     def fallos(self, dentro=None):
         """Construcciones nuestras que no funcionan, y por qué."""
@@ -67,7 +67,7 @@ class Partida:
                 if n in pel_c: d, ra, nom = pel_c[n]; r[n] = f"enemies destroyed {piez} of it, inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {ra:.0f}' if ra else ''}): repair will not rebuild them in its fire, and no tool can clear enemy nests or worms (dismantle {n} or let the player clear the nest)"
                 else: r[n] = f"{'enemies' if any(e.get('enemigo') for e in rotas[n]) else 'something, not enemies,'} destroyed {piez} of it: repair puts them back"
                 continue
-            if f["clase"] in ("factory", "mine", "power", "labs") and not D: r[n] = "it has no machines left" + (", and there is no ore left under them: dismantle it and place a mine elsewhere" if n in (getattr(self.W, "agotados", None) or {}) else ", and repair does not know them: dismantle it, which returns its belts and poles, and build it again if you need it"); continue
+            if f["clase"] in ("factory", "mine", "power", "labs") and not D: r[n] = "it has no machines left" + (", and there is no ore left under them: dismantle it and place a mine elsewhere" if n in (getattr(self.W, "agotados", None) or {}) else f", and repair does not know them: dismantle it, which returns its {'pipes' if f['sale'] and f['sale']['tipo'] == 'pipe' else 'belts'} and poles, and build it again if you need it"); continue
             if "power" not in f["conectado"]: r[n] = "it has no power"
             elif fal and not (f["clase"] == "power" and any(m["w"] for m in D.values())): r[n] = "not connected: " + ", ".join(fal)
             elif f["clase"] == "factory":
@@ -190,11 +190,12 @@ class Partida:
             while mas := [k for k, q in self.W.F.items() if q.get("via") in (n, *u) and k not in u]: u += mas
             return u
         for n, f in self.W.F.items():
-            c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; sitio = self.W.donde(n); u = usan(n); via = f.get("via")
-            t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": f"mine of {f['item']}, up to {self.ritmo_mina(f, D[n]):.0f}/min" + (f" ({f['por_min']:g}/min when it was placed)" if self.ritmo_mina(f, D[n]) < f['por_min'] * .99 else ""), "radar": "radar", "blueprint": f"the player's blueprint \"{f.get('plano')}\"", "power": f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets that protect {f.get('destino')}"}[f["clase"]]
-            filas[n] = len(l); cortos[n] = corto = f"{n} {f['item'] if f['clase'] in ('factory', 'mine', 'train') else f['clase']}{' ' + f['clase'] if f['clase'] in ('mine', 'train') else ''}" + (f" {self.ritmo_mina(f, D[n]) if f['clase'] == 'mine' else f['por_min']:.4g}/min" if f["sale"] else "") + (" to " + ", ".join([f["destino"], *f.get("ramas", ())]) if f.get("destino") and f["clase"] != "defence" else " to the labs" if "labs" in c else "") + (f" via {via}" if via else "") + (f" (belt used by {', '.join(u)})" if u else "")
+            c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; sitio = self.W.donde(n); u = usan(n); via = f.get("via"); pozo = f["clase"] == "mine" and f["sale"] and f["sale"]["tipo"] == "pipe"; tubo = bool(f["sale"] and f["sale"]["tipo"] == "pipe")
+            np_ = sum(not any(z in p[0] for z in ("pipe", "pole", "belt", "splitter", "rail", "chest", "wall", "gate")) for p in f["piezas"]) if pozo else 0
+            t = {"factory": f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": (f"{np_ or 1} pumpjack{'s' * (np_ != 1)} on {f['item']} wells, up to {self.ritmo_mina(f, D[n]):.0f}/min" if pozo else f"mine of {f['item']}, up to {self.ritmo_mina(f, D[n]):.0f}/min") + (f" ({f['por_min']:g}/min when it was placed)" if self.ritmo_mina(f, D[n]) < f['por_min'] * .99 else ""), "radar": "radar", "blueprint": f"the player's blueprint \"{f.get('plano')}\"", "power": f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets that protect {f.get('destino')}"}[f["clase"]]
+            filas[n] = len(l); cortos[n] = corto = f"{n} {f['item'] if f['clase'] in ('factory', 'mine', 'train') else f['clase']}{' ' + ('wells' if pozo else f['clase']) if f['clase'] in ('mine', 'train') else ''}" + (f" {self.ritmo_mina(f, D[n]) if f['clase'] == 'mine' else f['por_min']:.4g}/min" if f["sale"] else "") + (" to " + ", ".join([f["destino"], *f.get("ramas", ())]) if f.get("destino") and f["clase"] != "defence" else " to the labs" if "labs" in c else "") + (f" via {via}" if via else "") + (f" ({'pipe' if tubo else 'belt'} used by {', '.join(u)})" if u else "")
             l.append(f"- {n}: {t}, {sitio}." + (" Power: NOT connected." if 'power' not in c else " Power: joined to the network, but no electricity arrives." if any(d_(m['otros']).get('no_power') for m in D[n].values()) and not any(m['w'] for m in D[n].values()) else "") + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if fal else f" Takes {', '.join(ent)}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
-                     + ("" if f["clase"] in ("power", "labs", "radar", "blueprint") else (" Output: goes to the labs" if "labs" in c else f" Output: goes to {f['destino']}{', and branches of its belt also feed ' + ', '.join(f['ramas']) if f.get('ramas') else ''}{f' (via {via})' if via else ''}" if f.get("destino") else " Output: not connected") + (f"; {', '.join(u)} also {'use' if len(u) > 1 else 'uses'} its belt" if u else "") + "."))
+                     + ("" if f["clase"] in ("power", "labs", "radar", "blueprint") else (" Output: goes to the labs" if "labs" in c else f" Output: goes to {f['destino']}{', and branches of its ' + ('pipe' if tubo else 'belt') + ' also feed ' + ', '.join(f['ramas']) if f.get('ramas') else ''}{f' (via {via})' if via else ''}" if f.get("destino") else " Output: not connected") + (f"; {', '.join(u)} also {'use' if len(u) > 1 else 'uses'} its {'pipe' if tubo else 'belt'}" if u else "") + "."))
             quieta = n in mal or any(d_(v["otros"]) for v in D[n].values())
             nueva = f["clase"] == "factory" and not f.get("destino") and "labs" not in f["conectado"]      # sin salida conectada: que se vea si ya produce
             if D[n] and (quieta or nueva): l.append("  Inside: " + "; ".join(f"{k} {v['w']}/{v['n']} working" + (f", {v['llena']} idle, enough made" if v["llena"] else "") + (", " + ", ".join(f"{b} {a}" for a, b in d_(v["otros"]).items()) if d_(v["otros"]) else "") + (" (missing: " + ", ".join(d_(v["falta"])) + ")" if d_(v["falta"]) else "") + (f", {v['hecho']} made so far" if v["hecho"] else "") for k, v in D[n].items() if d_(v["otros"]) or n in mal or nueva) + ".")
@@ -203,7 +204,7 @@ class Partida:
             if f["clase"] == "radar": l[-1] += self.W.explora(n)
             if f["clase"] == "train": l.append(f"  Now: {self.W.revisa_tren(n)[0]}.")
             suelta = f["clase"] in ("factory", "mine", "train") and not f.get("destino") and "labs" not in c
-            hechos = sum(v["hecho"] for k, v in D[n].items() if k == (self.C.receta(f["item"]) or f["item"])); va = "  It works, but nothing uses its output yet: connect it to something (or to stock, for a chest), or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
+            hechos = sum(v["hecho"] for k, v in D[n].items() if k == (self.C.receta(f["item"]) or f["item"])); va = f"  It works, but nothing uses its output yet: connect it to something{'' if tubo else ' (or to stock, for a chest)'}, or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
             if n in mal: l.append(f"  PROBLEM: {mal[n]}.")
             elif quieta:
                 l.append(va)
@@ -214,7 +215,7 @@ class Partida:
         fin = [*filas.values(), len(l)][1:]; self.detalle = {n: "\n".join(l[a:b]) for (n, a), b in zip(filas.items(), fin)}
         vetas, otras = self.W.vetas_libres(True)
         if vetas: l.append("Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas) + ". mine uses the nearest one with room.")
-        if otras: l.append("Other free resources known within 450 tiles (mine only places electric drills on dry ores; no tool places pumpjacks or fluid mining, so the player has to set these up): " + "; ".join(otras) + ".")
+        if otras: l.append("Other free resources known within 450 tiles (mine places pumpjacks on fluid wells; no tool sets up fluid-mined ores, so the player has to set those up): " + "; ".join(otras) + ".")
         largo = lambda: sum(map(len, l)) + len(l) > TOPE_ESTADO      # una base grande se pliega por partes, sin ocultar ningún problema: algunos programas no dejan leer a la IA un texto más largo
         ver = ' inspect with the name of one, for example "F1", shows all about it.'
         def cambia(pref, txt):
@@ -252,7 +253,7 @@ class Partida:
         if largo() and medias: cambia("These work, but not with all their machines:", "These work, but not with all their machines: " + "; ".join(cortos[n] for n in medias) + "." + ("" if breves else ver))
         if largo() and breves: cambia("These others work, with everything connected and nothing stopped:", "These others work, with everything connected and nothing stopped: " + "; ".join(f"{n} {self.W.F[n]['item'] if self.W.F[n]['clase'] in ('factory', 'mine', 'train') else self.W.F[n]['clase']}" for n in breves) + "." + ver)
         if largo() and len(vetas) > 6: cambia("Free ore patches known", "Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas[:6]) + f"; and {len(vetas) - 6} more. mine uses the nearest one with room.")
-        if largo() and len(otras) > 4: cambia("Other free resources known", "Other free resources known within 450 tiles (mine only places electric drills on dry ores; no tool places pumpjacks or fluid mining, so the player has to set these up): " + "; ".join(otras[:4]) + f"; and {len(otras) - 4} more.")
+        if largo() and len(otras) > 4: cambia("Other free resources known", "Other free resources known within 450 tiles (mine places pumpjacks on fluid wells; no tool sets up fluid-mined ores, so the player has to set those up): " + "; ".join(otras[:4]) + f"; and {len(otras) - 4} more.")
         if largo() and len(l_(d["flujo"])) > 15: cambia("Production ", f"Production (made / used per minute, last 10 min), top 15 of {len(l_(d['flujo']))}: " + "; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:15]))
         if largo() and len(M) > 15: cambia("Stock", f"Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts), the 15 largest of {len(M)} kinds: " + ", ".join(f"{a} {b}" for a, b in M[:15]))
         if largo() and d_(d["tec"]):
@@ -352,7 +353,7 @@ class Partida:
         if k == "gather":
             it = self.item(a["item"]); n = min(500, a["count"])
             if it != "wood" and (it not in self.C.d["crudos"] or it in self.C.d["fluidos"] or it in (self.C.d.get("con_fluido") or {})):
-                raise NoSePuede(f"{it} cannot be gathered by hand" + ("; connect brings water automatically from the shore" if it == "water" else "; no tool places pumpjacks, the player has to set them up" if it in self.C.d["crudos"] and it in self.C.d["fluidos"] else f"; it needs {self.C.d['con_fluido'][it]} piped into drills (no tool sets up fluid mining)" if it in (self.C.d.get("con_fluido") or {}) else "; use craft"))
+                raise NoSePuede(f"{it} cannot be gathered by hand" + ("; connect brings water automatically from the shore" if it == "water" else "; use mine to place pumpjacks on wells" if it in self.C.d["crudos"] and it in self.C.d["fluidos"] else f"; it needs {self.C.d['con_fluido'][it]} piped into drills (no tool sets up fluid mining)" if it in (self.C.d.get("con_fluido") or {}) else "; use craft"))
             x, y = W.centro(); r = W.mod("recoge", objeto=it, cantidad=n, x=x, y=y); W.segundos += r["segundos"]
             if not r["n"]: raise NoSePuede(f"there is no room for {it} in your bag: put things to use first" if r.get("llena") else f"no {it} seen near the base")
             return f"GATHERED {r['n']} {it} by hand at {r['sitio']['x']},{r['sitio']['y']}. {W.mod('materiales').get(it, 0)} in stock now."
@@ -422,10 +423,10 @@ class Partida:
             if (x := [p for p in P if p in hay and p != i and p in self.C.d["fluidos"]]) and i == P[-1]: t += f"\nThe plan above makes {', '.join(x)}, which connect can already bring from the base. If the base makes enough of it, add it to \"available\" and ask again: the plan gets shorter."
             if i in P[:-1]: t += f"\nNOTE: this is factory {P.index(i) + 1} of {len(P)} of the plan in progress for {P[-1]}. build designs it as a part of that plan, and nothing is placed until all {len(P)} are designed. To give the plan up and build {i} on its own, send dismantle with factory \"plan\" first."
             con_f = self.C.d.get("con_fluido") or {}
-            crudas_fl = sorted(i for i in faltan if i in self.C.d["crudos"] and (i in self.C.d["fluidos"] and i != "water" or i in con_f))
-            crudas = sorted(i for i in faltan if i in self.C.d["crudos"] and i not in self.C.d["fluidos"] and i not in con_f); faltan = faltan - set(crudas) - set(crudas_fl)
+            crudas_fl = sorted(i for i in faltan if i in self.C.d["crudos"] and i in con_f)
+            crudas = sorted(i for i in faltan if i in self.C.d["crudos"] and i != "water" and i not in con_f); faltan = faltan - set(crudas) - set(crudas_fl)
             if crudas: t += f"\nNothing brings {', '.join(crudas)} yet: it comes out of the ground, so place a mine of it first (mine) and connect it to the factory."
-            if crudas_fl: t += f"\nNo pipe or belt in the base brings {', '.join(crudas_fl)} yet, and no tool places pumpjacks or fluid mining: the player has to set it up first, and then connect can bring it."
+            if crudas_fl: t += f"\nNo belt in the base brings {', '.join(crudas_fl)} yet, and no tool sets up fluid mining: the player has to set it up first, and then connect can bring it."
             if faltan: t += f"\nNo belt or pipe with room to take from carries only {', '.join(sorted(faltan))}, so connect cannot bring it: leave it out of \"available\" and the factory will make it inside."
         if k == "build" and r and r["ok"] and self.H.hecho:
             self.H.hecho = False; t = t.split(' Now send "answer"')[0].replace("ORDER COMPLETE. The factory is built and works: it can deliver", "DESIGN READY: in the simulator it delivers") + " " + self.coloca()

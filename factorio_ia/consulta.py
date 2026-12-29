@@ -165,7 +165,7 @@ class Consulta:
         avisos = [x for x in dict.fromkeys(avisos) if x]
         if not orden:
             req = (self.d.get("con_fluido") or {}).get(item)
-            como = "has a recipe but no machine makes it: it is crafted by hand." if item in sin_maq else "is pumped from water shores automatically by connect (with an offshore pump) when a factory needs it." if item == "water" else "is a raw fluid pumped from wells with pumpjacks (no tool places pumpjacks: the player has to set them up and pipe it into the base, then connect can bring it)." if item in self.d["fluidos"] else f"is mined with drills supplied with {req} (no tool sets up fluid mining: the player has to set it up)." if req else "is a raw resource: mine places electric drills on it, or gather mines it by hand."
+            como = "has a recipe but no machine makes it: it is crafted by hand." if item in sin_maq else "is pumped from water shores automatically by connect (with an offshore pump) when a factory needs it." if item == "water" else "is a raw fluid pumped from wells with pumpjacks: mine places pumpjacks on free wells joined by pipes, then give them power and connect brings it." if item in self.d["fluidos"] else f"is mined with drills supplied with {req} (no tool sets up fluid mining: the player has to set it up)." if req else "is a raw resource: mine places electric drills on it, or gather mines it by hand."
             return " ".join(avisos + [f"{item} ({self.nom.get(item, item)}) " + como])
         for i in reversed(orden):
             r = self.receta(i); R = self.d["recetas"][r]; m, M = self.maquina(r); q = pide[i]; crafts = q / R["p"][i] / (1 + M["extra"])
