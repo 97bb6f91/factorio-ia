@@ -7,7 +7,11 @@ Que una IA, como segundo jugador, pueda **completar Nauvis entero**:
 - jugando por MCP en una partida abierta con el Factorio de verdad del jugador;
 - decidiendo ella. El programa hace las cuentas y coloca las piezas, sin darle pistas de cómo jugar.
 
-«Completar» se entiende aquí como llegar, desde cero, a lanzar un cohete.
+«Completar» es llegar, desde cero, a lanzar un cohete (confirmado por el usuario).
+
+**Examen final:** cuando estén todas las herramientas del planeta y pulidos los fallos y las explicaciones, se empieza una partida de cero en el ordenador del usuario, con su juego y una IA en la nube jugando.
+
+**La IA local** no tiene que cumplir esa meta por ahora. Su papel es el del ordenador MK I: analizar el estado de la partida y avisar de los problemas, sin construir.
 
 ## Versiones
 | Versión | Qué significa |
@@ -34,6 +38,8 @@ Una herramienta cada vez: se añade, se pule jugando y solo entonces se pasa a l
 - [ ] Energía para todo eso: solar o nuclear, uranio
 - [ ] Silo y cohete
 - [ ] Examen final: partida nueva en bosque, por MCP, con el Factorio real
+
+Después, para la IA local: modo MK I, que mira, explica y avisa.
 
 Aparcado: el ordenador que enciende a la IA, limitar lo que ve y alcanza, vías elevadas, robots, muros y otras torretas, colocar edificios sueltos, varias IA a la vez.
 
