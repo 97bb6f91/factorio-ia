@@ -41,6 +41,8 @@ Una herramienta cada vez: se añade, se pule jugando y solo entonces se pasa a l
 
 Después, para la IA local: modo MK I, que mira, explica y avisa.
 
+Experimento posterior: si la IA de la nube completa Nauvis, repetir la misma partida con la IA local, con las herramientas y explicaciones ya pulidas, para ver hasta dónde llega. Su problema es que piensa despacio y no reacciona a tiempo, así que se mide de dos formas: con el juego en pausa mientras piensa (si sabe jugar) y sin pausa (si llega a tiempo).
+
 Aparcado: el ordenador que enciende a la IA, limitar lo que ve y alcanza, vías elevadas, robots, muros y otras torretas, colocar edificios sueltos, varias IA a la vez.
 
 ## Cómo se trabaja
