@@ -981,7 +981,8 @@ class Mundo(Planoteca, Trenes):
             while pila: x, y = pila.pop(); c = {(x + i, y + j) for i in range(-8, 9) for j in range(-8, 9)} & faltan; faltan -= c; pila += c; veta += c
             vetas.append(veta)
         t = "; ".join(f"around ({sum(x for x, _ in v) // len(v)},{sum(y for _, y in v) // len(v)}) {sum(N[q] for q in v) / 1000:.0f}k left, {100 * sum(N[q] for q in v if q in ya) // sum(N[q] for q in v)}% of it already within reach of drills that stand there" for v in sorted(vetas, key=len, reverse=True)[:4])
-        return f" Known {item} patches: {t}." + (f" No other {item} patch is known: more would have to come from land that has not been explored yet, and a radar uncovers it." if len(vetas) == 1 else "")
+        mas = "" if len(vetas) != 1 else (f" No other {item} patch is known: more would have to come from land that has not been explored yet, and a radar uncovers it." if next(iter(self._conocidos([tuple(c // 32 for c in self.centro())]).values()), 0) < 841 else f" No other {item} patch is known within 450 tiles of the base (all land within that radius is already explored).")
+        return f" Known {item} patches: {t}." + mas
 
     def mina(self, item, por_min):
         """Taladros eléctricos a los dos lados de una cinta, sobre la veta más cercana con sitio."""
@@ -1198,31 +1199,57 @@ class Mundo(Planoteca, Trenes):
         caja = [min(x for x, _ in S) - 1, min(y for _, y in S) - 1, max(x for x, _ in S) + 1, max(y for _, y in S) + 1]; r = self.mod("mete", objeto="firearm-magazine", cantidad=10 * k, tipos=["ammo-turret"], en=[list(q) for q in S], pagado=True)
         t = self.nueva(clase="defence", item="firearm-magazine", por_min=k, conectado=["power"], destino=n, caja=caja, piezas=self._lista(E))
         return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("where enemies attacked it or its belts in the last 20 minutes" if A else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + f", with {r['n'] // k} magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
+    def _conocidos(self, chunks):
+        """{(cx, cy): cuántos de los 841 bloques (29x29) alrededor de cada bloque ya son conocidos}."""
+        L = sorted(set(chunks))
+        if not L: return {}
+        r = self.J('local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local m,o={},{} local function ok(a,b) local k=a*100000+b local z=m[k] if z==nil then local c={a,b} z=f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) or false m[k]=z end return z end for _,q in pairs(helpers.json_to_table([=[%s]=])) do local a,b,v=q[1],q[2],0 for i=-14,14 do for j=-14,14 do if ok(a+i,b+j) then v=v+1 end end end o[#o+1]=v end rcon.print(helpers.table_to_json(o))' % json.dumps([list(c) for c in L]))
+        return dict(zip(L, r)) if isinstance(r, list) else {}
     def radar(self, hacia):
         """Un radar con luz en el borde de la base que mira hacia ese lado."""
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}
         if not self.C.d["recetas"].get("radar", {}).get("ok") and not T.get("radar"): raise NoSePuede("radar is not unlocked yet:" + self._bloqueado("radar"))
-        if hacia not in ("north", "south", "east", "west", "base"): raise NoSePuede("toward is north, south, east, west or base")
+        dirs = {"north": (0, -1), "south": (0, 1), "east": (1, 0), "west": (-1, 0), "base": (0, 0)}
+        if hacia not in dirs: raise NoSePuede("toward is north, south, east, west or base")
         cx, cy = self.centro(); P = self.postes((cx - 400, cy - 400, cx + 400, cy + 400)); luz = Counter({p[2]: p[5] for p in P if p[5]})
         if not luz: raise NoSePuede("a radar needs electricity and there is no network with generators; build a power_plant first")
-        red = luz.most_common(1)[0][0]; dx, dy = {"north": (0, -1), "south": (0, 1), "east": (1, 0), "west": (-1, 0), "base": (0, 0)}[hacia]
+        red = luz.most_common(1)[0][0]
         N = self.J('local todo=remote.call("companero_ia","explorado") local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{type={"unit-spawner","turret"},force="enemy"}) do if todo or game.forces.player.is_chunk_charted(game.surfaces.nauvis,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o[#o+1]={e.position.x,e.position.y} end end rcon.print(helpers.table_to_json(o))'); N = N if isinstance(N, list) else []
-        vistos = []
-        for p in sorted((p for p in P if p[2] == red), key=lambda p: (-(p[0] * dx + p[1] * dy), math.dist(p[:2], (cx, cy)))):
-            if any(math.dist(p[:2], q) < 12 for q in vistos) or any(math.dist(p[:2], q) < 60 for q in N): continue
-            vistos.append(p[:2]); x0, y0 = math.floor(p[0]), math.floor(p[1]); M = self.mapa((x0 - 14, y0 - 14, x0 + 14, y0 + 14)); C = [(x, y) for x in range(x0 - 10, x0 + 11) for y in range(y0 - 10, y0 + 11) if not any((x + i, y + j) in M.lleno or (x + i, y + j) in M.mineral for i in range(-2, 3) for j in range(-2, 3))]
+        seg = [p for p in P if p[2] == red and all(math.dist(p[:2], q) >= 60 for q in N)]
+        if not seg: raise NoSePuede("no free spot for a radar near the poles of that side of the base" + (" that is far enough from the enemy nests" if N else ""))
+        def en_lado(h):
+            dx, dy = dirs[h]
+            if h == "base": d0 = min(math.dist(p[:2], (cx, cy)) for p in seg); return sorted((p for p in seg if math.dist(p[:2], (cx, cy)) <= d0 + 120), key=lambda p: math.dist(p[:2], (cx, cy)))
+            b = max(p[0] * dx + p[1] * dy for p in seg); return sorted((p for p in seg if b - (p[0] * dx + p[1] * dy) <= 120 or (p[0] - cx) * dx + (p[1] - cy) * dy >= 0), key=lambda p: (-(p[0] * dx + p[1] * dy), math.dist(p[:2], (cx, cy))))
+        ch = lambda p: {(a, b) for a in {(math.floor(p[0]) - 10) // 32, (math.floor(p[0]) + 10) // 32} for b in {(math.floor(p[1]) - 10) // 32, (math.floor(p[1]) + 10) // 32}}
+        lado = en_lado(hacia); K = self._conocidos({c for p in seg for c in ch(p)}); tope = 841 - 15
+        vistos, mejor_v, sin_sitio = [], 841, False
+        for p in lado:
+            if any(math.dist(p[:2], q) < 12 for q in vistos): continue
+            if (mv := min(K[c] for c in ch(p))) > tope: mejor_v = min(mejor_v, mv); continue
+            vistos.append(p[:2]); x0, y0 = math.floor(p[0]), math.floor(p[1]); M = self.mapa((x0 - 14, y0 - 14, x0 + 14, y0 + 14))
+            C0 = [(x, y) for x in range(x0 - 10, x0 + 11) for y in range(y0 - 10, y0 + 11) if not any((x + i, y + j) in M.lleno or (x + i, y + j) in M.mineral for i in range(-2, 3) for j in range(-2, 3))]
+            C = [(x, y) for x, y in C0 if K[x // 32, y // 32] <= tope]
             if C: break
+            if C0: mejor_v = min(mejor_v, *(K[x // 32, y // 32] for x, y in C0))
+            else: sin_sitio = True
             if len(vistos) == 30: raise NoSePuede("no free spot for a radar near the poles of that side of the base")
-        else: raise NoSePuede("no free spot for a radar near the poles of that side of the base" + (" that is far enough from the enemy nests" if N else ""))
-        x, y = min(C, key=lambda c: math.dist(c, p[:2])); E_ = [{"name": "radar", "x": x + .5, "y": y + .5, "dir": 0}]; g = Counter(self.construye(E_)); n = self.nueva(clase="radar", item="radar", por_min=0, conectado=[], caja=self._caja_de(E_), piezas=self._lista(E_)); self.instante()
+        else:
+            if sin_sitio: raise NoSePuede("no free spot for a radar near the poles of that side of the base" + (" that is far enough from the enemy nests" if N else ""))
+            otros = [h for h in ("north", "south", "east", "west") if h != hacia and any(min(K[c] for c in ch(p)) <= tope for p in en_lado(h))]
+            donde = "around the base" if hacia == "base" else f"on the {hacia} side of the base"
+            fin = f"; unexplored land remains within reach on the {', '.join(otros)} side{'s' if len(otros) > 1 else ''}" if otros else "; the rest of the base is also explored within reach of its poles"
+            raise NoSePuede(f"{'all land' if mejor_v >= 841 else 'almost all land'} within reach of the poles {donde} is already explored ({mejor_v} of 841 pieces of land known{'' if mejor_v >= 841 else f', only {841 - mejor_v} left'}), so a radar there would uncover {'nothing new' if mejor_v >= 841 else 'almost nothing'}{fin}")
+        x, y = min(C, key=lambda c: math.dist(c, p[:2])); v = K[x // 32, y // 32]; E_ = [{"name": "radar", "x": x + .5, "y": y + .5, "dir": 0}]; g = Counter(self.construye(E_)); n = self.nueva(clase="radar", item="radar", por_min=0, conectado=[], caja=self._caja_de(E_), piezas=self._lista(E_)); self.instante()
         try: g.update(self.luz(n)[1]); t = " It has power."
         except NoSePuede as e: t = f" But it has no power yet: {e}. Use power on {n}."
-        return f"PLACED: {n} is a radar {self.donde(n)}.{t} It uncovers one piece of land of 32x32 tiles about every half minute; wait and look at the status.", dict(g)
+        return f"PLACED: {n} is a radar {self.donde(n)}.{t} {v} of the 841 pieces of land (32x32 tiles) within its reach are already known; {'once powered, ' if 'no power' in t else ''}it uncovers the other {841 - v} at about one every half minute; wait and look at the status.", dict(g)
     def explora(self, n):
         """Cómo va un radar: lo que ha descubierto y lo que le queda a su alcance."""
         x, y = self.F[n]["piezas"][0][1:3]
         r = self.J('local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local e=s.find_entity("radar",{%s,%s}) local a,b=math.floor(%s/32),math.floor(%s/32) local v=0 for i=-14,14 do for j=-14,14 do local c={a+i,b+j} if f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) then v=v+1 end end end rcon.print(helpers.table_to_json{v=v,w=e and e.status==defines.entity_status.working or false,p=e and e.energy>0 or false,e=e~=nil})' % (x, y, x, y))
-        return f" It {'is exploring' if r['w'] or r['p'] else 'is NOT exploring, for lack of electricity' if r['e'] else 'is NOT exploring, because the radar itself is gone'}: {r['v']} of the 841 pieces of land (32x32 tiles) within its reach are known."
+        est = "is NOT exploring, because the radar itself is gone" if not r["e"] else ("has no electricity" if r["v"] >= 841 else "is NOT exploring, for lack of electricity") if not (r["w"] or r["p"]) else "has finished exploring (nothing new left within its reach)" if r["v"] >= 841 else "is exploring"
+        return f" It {est}: {r['v']} of the 841 pieces of land (32x32 tiles) within its reach are known."
     def vetas_libres(self, separa=False):
         """Vetas conocidas sin taladros, cerca de la base: textos (o (minables, otras) si separa=True)."""
         cx, cy = self.centro()
