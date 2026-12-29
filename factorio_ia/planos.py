@@ -14,6 +14,7 @@ _F = {-1: (-1, 0), -2: (-1, 0), -3: (-1, 0), -4: (-1, 1), -5: (0, 1), -6: (0, 2)
 CASILLAS = {1: [(x, y) for y, (a, b) in _F.items() for x in range(a, b + 1)]}; CASILLAS[-1] = [(-x - 1, y) for x, y in CASILLAS[1]]
 RAILES = {"straight-rail": 1, "curved-rail-a": 3, "curved-rail-b": 3}      # raíles que cuesta cada pieza
 VAGONES, LARGO = 2, 15      # vagones del tren y tramos rectos de una estación
+CISTERNA, BOMBEO = 50000, 50000 * 60 / 17      # capacidad por vagón y caudal por bomba por minuto
 BRAZOS = 12      # los que llenan o vacían un tren a la vez
 VUELTAS = {"inserter": 51, "fast-inserter": 149, "bulk-inserter": 149}      # viajes por minuto de cada brazo, medidos en el juego con este mismo plano; cada viaje lleva lo que permita la mejora investigada (los normales no pasan de 1575 al coger de una cinta)
 CINTAS = {"transport-belt": 900, "fast-transport-belt": 1800, "express-transport-belt": 2700}
@@ -27,6 +28,11 @@ def gira(x, y, d):
 def casilla(x, y, d): a, b = gira(x + .5, y + .5, d); return math.floor(a), math.floor(b)
 GIROS = {(d, l): ([(n, *gira(x, y, d), (k + d) % 16) for n, x, y, k in CURVA[l][0]], [casilla(x, y, d) for x, y in CASILLAS[l]], gira(*CURVA[l][1], d), (d + 4 * l) % 16) for d in PASOS for l in (1, -1)}
 
+def boca_cisterna(x, y, sale): return (x - 31, y + 3) if sale == 4 else (x + 30, y - 4)
+def sitio_cisterna(M, x, y, s):
+    X, Y, w, h = caja_estacion(x, y, s)
+    return not any((i, j) in M.tubos or (i, j) in M.puertos for i in range(X - 1, X + w + 1) for j in range(Y - 1, Y + h + 1))
+
 def estacion(x, y, sale, carga, cinta, brazo, poste, zona, cofre, dos="", divisor=""):
     """Plano de una estación. (x,y): por donde sale la vía, hacia el este (4) o el oeste (12). La cinta va siempre hacia el este. Devuelve piezas, cofres, puestos del tren, puerta de la cinta y caja.
     dos: tipo de una segunda cinta de carga; entonces cada una llena un vagón. divisor: al descargar, mezcla los dos carriles, para que no se quede un vagón lleno si después solo se gasta un carril."""
@@ -34,7 +40,7 @@ def estacion(x, y, sale, carga, cinta, brazo, poste, zona, cofre, dos="", diviso
     P = [{"name": "straight-rail", "x": g(-1 - 2 * i, 0)[0], "y": y, "dir": 4} for i in range(LARGO)]; px, py = g(-29, -2); P.append({"name": "train-stop", "x": px, "y": py, "dir": lejos})
     postes = [-22.5, -15.5, -8.5]; C = []; lado = 8 if (sale == 4) == carga else 0      # el brazo mira a donde coge: a la cinta al cargar, al tren al descargar
     for i in (*postes, -1.5): a, b = g(i, 2.5); P.append({"name": poste, "x": a, "y": b, "dir": 0})
-    for i in [*range(-22, -16), *range(-15, -9)]:
+    for i in [*range(-22, -16), *range(-15, -9)] if cinta != "pipe" else ():
         i += .5
         if min(abs(i - p) for p in postes) >= zona + .5: continue
         for b in (1.5, 3.5): u, v = g(i, b); P.append({"name": brazo, "x": u, "y": v, "dir": lado})
@@ -42,6 +48,17 @@ def estacion(x, y, sale, carga, cinta, brazo, poste, zona, cofre, dos="", diviso
     F = []      # en la de carga, un cofre de combustible para cada locomotora: si una se quedara parada en la vía, pararía a todas
     for i in (-24.5, -6.5) if carga else ():
         a, b = g(i, 1.5); P.append({"name": brazo, "x": a, "y": b, "dir": 8 if sale == 4 else 0}); u, v = g(i, 2.5); P.append({"name": cofre, "x": u, "y": v, "dir": 0}); F.append([u, v])
+    t = [(*g(-26, 0), lejos), *((*g(-26 + 7 * (k + 1), 0), lejos) for k in range(VAGONES)), (*g(-5, 0), sale)]
+    r = {"ents": P, "cofres": C, "carbon": F, "tren": t, "caja": caja_estacion(x, y, sale), "parada": [px, py], "poste": g(-1.5, 2.5), "sale": (x, y, sale)}
+    if cinta == "pipe":
+        # Cada bomba toca la boca norte de su tanque; el tubo une la boca este del primero con la oeste del segundo.
+        T = []; d = 0 if (sale == 4) == carga else 8
+        for i in (-20.5, -13.5):
+            a, b = g(i, 2); P.append({"name": "pump", "x": a, "y": b, "dir": d})
+            a, b = g(i + 1, 4.5); P.append({"name": "storage-tank", "x": a, "y": b, "dir": 0}); T.append([a, b])
+        for i, j in [(i + .5, 3.5) for i in range(-31, -21)] + [(i + .5, 5.5) for i in range(-18, -14)] + [(-14.5, 4.5), (-14.5, 3.5)]:
+            a, b = g(i, j); P.append({"name": "pipe", "x": a, "y": b, "dir": 0})
+        return {**r, "puerta": boca_cisterna(x, y, sale), "puerta2": None, "tanques": T}
     B = sorted(g(i + .5, 4.5) for i in range(-26, -6)); puerta = (math.floor(B[0][0]), math.floor(B[0][1])) if carga else (math.floor(B[-1][0]), math.floor(B[-1][1]))
     v = 1 if sale == 4 else -1; fila = B[0][1]; puerta2 = None
     if carga and dos:      # la segunda va por la fila de fuera y entra entre los dos vagones; la primera acaba justo antes
@@ -56,8 +73,7 @@ def estacion(x, y, sale, carga, cinta, brazo, poste, zona, cofre, dos="", diviso
         a, b = B[-1]; P.append({"name": divisor, "x": a + 1, "y": b + v / 2, "dir": 4}); al, de_ = (0, 8) if v > 0 else (8, 0)
         Q += [(a + 2, b, al), (a + 2, b - v, 4), (a + 2, b + v, 4), (a + 3, b - v, de_), (a + 3, b + v, al), (a + 3, b, 4)]; puerta = (puerta[0] + 3, puerta[1])
     P += [{"name": cinta, "x": a, "y": b, "dir": k} for a, b, k in Q]
-    t = [(*g(-26, 0), lejos), *((*g(-26 + 7 * (k + 1), 0), lejos) for k in range(VAGONES)), (*g(-5, 0), sale)]
-    return {"ents": P, "cofres": C, "carbon": F, "tren": t, "puerta": puerta, "puerta2": puerta2, "caja": caja_estacion(x, y, sale), "parada": [px, py], "poste": g(-1.5, 2.5), "sale": (x, y, sale)}
+    return {**r, "puerta": puerta, "puerta2": puerta2}
 def puestos(zona):
     """Cuántos brazos de una estación alcanza la luz de sus postes."""
     return sum(min(abs(i + .5 - p) for p in (-22.5, -15.5, -8.5)) < zona + .5 for i in [*range(-22, -16), *range(-15, -9)])

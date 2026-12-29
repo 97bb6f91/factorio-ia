@@ -263,7 +263,7 @@ end)
 local function caidos(s, f, d)
   local l, hay = {}, {}; local pasa = { ["straight-rail"] = 1, ["entity-ghost"] = 1, ["tile-ghost"] = 1, character = 1, ["construction-robot"] = 1, ["logistic-robot"] = 1, ["item-request-proxy"] = 1 }
   for _, q in pairs(storage.caidos or {}) do
-    local libre = q.tipo ~= "locomotive" and q.tipo ~= "cargo-wagon"
+    local libre = q.tipo ~= "locomotive" and q.tipo ~= "cargo-wagon" and q.tipo ~= "fluid-wagon"
     if libre and not sirve(s, q) then libre = false; sin_fantasma(s, f, q.name, q.x, q.y); inutil(q) end      -- se agotó después
     if libre then
       local p = prototypes.entity[q.name]; local rail = q.tipo and q.tipo:find("rail")

@@ -483,7 +483,7 @@ class Partida:
         if k == "craft": return self._fabrica(self.item(a["item"]), min(2000, a["count"]))
         if k == "feed":
             it = self.item(a["item"]); todos = a["to"].lower().startswith("lab"); nom = None if todos else self.fab(a["to"]); f = None if todos else W.F[nom]; labs = todos or f["clase"] == "labs"
-            if not labs and f["clase"] == "train" and it not in ("coal", "solid-fuel", "rocket-fuel", "nuclear-fuel", "wood"): raise NoSePuede("the locomotives take fuel by hand, for example coal; the wagons are filled by the arms of the station")
+            if not labs and f["clase"] == "train" and it not in ("coal", "solid-fuel", "rocket-fuel", "nuclear-fuel", "wood"): raise NoSePuede("the locomotives take fuel by hand, for example coal; the wagons are filled by the " + ("pumps of the station" if f.get("tanques") else "arms of the station"))
             if f and self._es_solar(f): raise NoSePuede(f"{nom} is a solar power plant and takes no fuel")
             if labs and not it.endswith("science-pack"): raise NoSePuede("labs only take science packs")
             if f and (f["clase"] == "defence") != it.endswith("-magazine"): raise NoSePuede("turrets take magazines, and nothing else does")

@@ -119,11 +119,13 @@ function M.poner(s, f, d, materiales, cobra, bolsa)
   local viaje = { type = "fuel_item_count_all", compare_type = "and", condition = { comparator = ">=", first_signal = { type = "item", name = d.fuel }, constant = (d.fuel == "coal" or d.fuel == "wood") and 10 or 2 } }      -- sin combustible para el viaje no se sale
   if d.red then a.trains_limit = 2; b.trains_limit = 2 end
   for _, c in pairs(d.cofres) do local e = s.find_entities_filtered{ position = c, radius = .3, type = "container" }[1]; if e then e.get_inventory(defines.inventory.chest).set_bar(5) end end      -- pocos huecos: el material llega antes y no se queda guardado
+  local algo = { type = d.fluido and "fluid_count" or "item_count", compare_type = "and", condition = { comparator = ">", first_signal = { type = d.fluido and "fluid" or "item", name = d.item }, constant = 0 } }
   for i, t in ipairs(trenes) do t.schedule = { current = i, records = {
-    { station = a.backer_name, wait_conditions = { { type = "full", compare_type = "or" }, viaje, { type = "time", compare_type = "or", ticks = 3600 }, { type = "item_count", compare_type = "and", condition = { comparator = ">", first_signal = { type = "item", name = d.item }, constant = 0 } }, viaje } },
+    { station = a.backer_name, wait_conditions = { { type = "full", compare_type = "or" }, viaje, { type = "time", compare_type = "or", ticks = 3600 }, algo, viaje } },
     { station = b.backer_name, wait_conditions = { { type = "empty", compare_type = "or" } } } } }
   t.manual_mode = false end
   local ids = {}; for _, t in pairs(trenes) do ids[t.id] = t end; vigila(vistas, ids)
+  if d.fluido then return { ok = true, fuel = puesto } end
   local hueco = 0; for _, w in pairs(trenes[1].cargo_wagons) do hueco = #w.get_inventory(defines.inventory.cargo_wagon) end
   return { ok = true, fuel = puesto, pila = prototypes.item[d.item].stack_size, huecos = hueco }
 end
@@ -209,16 +211,20 @@ function M.revisa(s, f, d)
     if c == 0 and b <= 0 then seca = true end
   end end end
   local lleva, otros, espera = 0, 0, 0
-  for _, t in pairs(suyos) do for _, r in pairs(t.get_contents()) do if not d.item or r.name == d.item then lleva = lleva + r.count else otros = otros + r.count end end end
-  if d.cofres then for _, p in pairs(d.cofres) do for _, c in pairs(s.find_entities_filtered{ type = "container", force = f, position = p, radius = .3 }) do espera = espera + c.get_item_count(d.item) end end
+  if d.tanques then
+    for _, t in pairs(suyos) do for _, w in pairs(t.fluid_wagons) do local r = w.get_fluid(1); if r then if r.name == d.item then lleva = lleva + r.amount else otros = otros + r.amount end end end end
+    for _, p in pairs(d.tanques) do local c = s.find_entity("storage-tank", p); if c then espera = espera + c.get_fluid_count(d.item) end end
+    lleva, otros, espera = math.floor(lleva), math.floor(otros), math.floor(espera)
+  elseif d.cofres then for _, p in pairs(d.cofres) do for _, c in pairs(s.find_entities_filtered{ type = "container", force = f, position = p, radius = .3 }) do espera = espera + c.get_item_count(d.item) end end
   else
     local p = t.schedule and t.schedule.records[2] and game.train_manager.get_train_stops{ station_name = t.schedule.records[2].station }[1]
     if p then for _, c in pairs(s.find_entities_filtered{ type = "container", force = f, position = p.position, radius = 30 }) do if c.get_inventory(defines.inventory.chest).get_bar() == 5 then espera = espera + c.get_item_count() end end end
   end
+  if not d.tanques then for _, t in pairs(suyos) do for _, r in pairs(t.get_contents()) do if not d.item or r.name == d.item then lleva = lleva + r.count else otros = otros + r.count end end end end
   local cofres = M.carbon(s, d.parada, d.carbon); local reserva, er, res_min = 0, 0, nil
   for _, e in pairs(cofres) do local c = e.get_item_count(); reserva = reserva + c; er = er + energia(e.get_inventory(defines.inventory.chest)); res_min = res_min and math.min(res_min, c) or c end
   if #cofres < 2 then res_min = 0 end
-  local ip = d.item and prototypes.item[d.item]
+  local ip = not d.tanques and d.item and prototypes.item[d.item]
   return { estado = e, trenes = n, ajenas = ajenas, lleva = lleva, otros = otros, fuel = fuel, cap = cap, poco = poco, seca = seca, bajo = ef + er < 160e6 * locos, min = min_c, reserva = reserva, res_min = res_min or 0, roto = roto, descargado = espera, pila = ip and ip.stack_size or 50 }
 end
 function M.locomotoras(s, xy) local a, l = parada(s, xy), {}; for _, t in pairs(a and a.get_train_stop_trains() or {}) do for _, c in pairs(t.carriages) do if c.type == "locomotive" then l[#l + 1] = c end end end return l end

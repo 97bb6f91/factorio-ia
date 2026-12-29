@@ -737,6 +737,8 @@ class Mundo(Planoteca, Trenes):
             if (s := (f.get("salidas") or {}).get(item)) and s.get("tipo") == "pipe":
                 mias[tuple(s["c"])] = k
             elif f.get("item") == item and f.get("sale") and f["sale"]["tipo"] == "pipe":
+                if f["clase"] == "train":      # solo el andén de descarga da fluido; los tubos de carga pertenecen a otra red
+                    mias[tuple(f["sale"]["c"])] = k; continue
                 for p in f.get("piezas", ()):
                     if p[0] == "pipe": mias[math.floor(p[1]), math.floor(p[2])] = k
                     elif p[0] == "pipe-to-ground": bajos.add((math.floor(p[1]), math.floor(p[2])))
@@ -853,7 +855,7 @@ class Mundo(Planoteca, Trenes):
             if not (z := self.tubos_largos()): break
             n = next(iter(z)); x = next(q for q in self.F[n]["fluidos"] if f"the {q['fluido']} pipe" in z[n]); flu = x["fluido"]; tope = int(self.L("rcon.print(prototypes.utility_constants.default_pipeline_extent)") or 320)
             d = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local e0=s.find_entities_filtered{force=f,type="pipe",position={%d+.5,%d+.5},radius=.4}[1] local red={["pipe"]=1,["pipe-to-ground"]=1,["storage-tank"]=1} local vis,cola,o={[e0.unit_number]=true},{e0},{} local i=1 while cola[i] do local e=cola[i] i=i+1 local ve,da,pide={},0,0 for _,c in pairs(e.get_fluid_box_pipe_connections(1) or {}) do local t=c.target if t then if red[t.type] then ve[#ve+1]=t.unit_number if not vis[t.unit_number] then vis[t.unit_number]=true cola[#cola+1]=t end else local k=(t.get_fluid_box_pipe_connections(c.target_fluidbox_index) or {})[c.target_pipe_connection_index] if k and k.flow_direction=="output" then da=1 else pide=1 end end end end local b=e.bounding_box o[#o+1]={e.unit_number,e.type,math.floor(e.position.x),math.floor(e.position.y),ve,da,pide,math.floor(b.left_top.x+.05),math.floor(b.left_top.y+.05),math.ceil(b.right_bottom.x-.05),math.ceil(b.right_bottom.y-.05)} end rcon.print(helpers.table_to_json(o))''' % tuple(x["c"]))
-            pozos = {tuple(f["sale"]["c"]) for f in self.F.values() if f["clase"] == "mine" and f.get("item") == flu and f.get("sale")}; bocas = {tuple(q["c"]) for f in self.F.values() for q in f.get("fluidos") or () if q["fluido"] == flu}
+            pozos = {tuple(f["sale"]["c"]) for f in self.F.values() if f["clase"] in ("mine", "train") and f.get("item") == flu and f.get("sale")}; bocas = {tuple(q["c"]) for f in self.F.values() for q in f.get("fluidos") or () if q["fluido"] == flu}
             for q in d: q[5] = q[5] or (q[2], q[3]) in pozos; q[6] = q[6] or (q[2], q[3]) in bocas
             N = {q[0]: q for q in d}; ve = {k: list(q[4]) if isinstance(q[4], list) else [] for k, q in N.items()}; c_ = lambda k: (N[k][2], N[k][3])
             def lado(a, b):      # lo que queda del lado de 'a' al cortar entre a y b; None si no se separan
@@ -912,7 +914,7 @@ class Mundo(Planoteca, Trenes):
         dest = {tuple(x["c"]) for x in flu}; tope = int(self.L("rcon.print(prototypes.utility_constants.default_pipeline_extent)") or 320); ult = "no free path for a pipe"
         arriba, toda = self._red_arriba(item, a, dest)
         for k, cerca in [(k, v) for k in L for v in ((True, False) if arriba else (False,))]:      # primero, el tubo más cercano de la red; si no, hasta la entrada
-            f = self.F[k]; s_it = (f.get("salidas") or {}).get(item)
+            f = self.F[k]; s_it = (f.get("salidas") or {}).get(item) or (f["sale"] if f["clase"] == "train" else None)
             ori = {tuple(s_it["c"])} if s_it else {(math.floor(p[1]), math.floor(p[2])) for p in f["piezas"] if p[0] == "pipe"} or {tuple(f["sale"]["c"])}
             bajos = set() if s_it else {(math.floor(p[1]), math.floor(p[2])) for p in f["piezas"] if p[0] == "pipe-to-ground"}
             meta = arriba - ori if cerca else dest
@@ -1190,16 +1192,16 @@ class Mundo(Planoteca, Trenes):
         self.guarda(); lejos = ""
         if f["clase"] == "train":      # su otra estación está lejos: que la corriente llegue también allí
             self.instante()
-            if (z := self.sin_luz(n)): lejos = f" WARNING: {len(z)} of its arms, around ({z[0][0]:.0f},{z[0][1]:.0f}), still get no electricity: a pole along its track is missing or cut, see repair."
+            if (z := self.sin_luz(n)): lejos = f" WARNING: {len(z)} of its {'pumps or arms' if f.get('tanques') else 'arms'}, around ({z[0][0]:.0f},{z[0][1]:.0f}), still get no electricity: a pole along its track is missing or cut, see repair."
         return f"CONNECTED: {n} is on the base electric network with {len(ents)} new poles." + lejos + self.espera(n), g
 
     # --- sitio libre
     def centro(self):
         """El centro de la base: la media de sus máquinas, o el punto de salida si no hay nada."""
         return self.J('''local s,f=game.surfaces.nauvis,game.forces.player local x,y,n=0,0,0 for _,e in pairs(s.find_entities_filtered{force=f,type={"assembling-machine","furnace","lab","boiler"}}) do x=x+e.position.x y=y+e.position.y n=n+1 end if n==0 then local p=f.get_spawn_position(s) x,y,n=p.x,p.y,1 end rcon.print(helpers.table_to_json{math.floor(x/n),math.floor(y/n)})''')
-    def sitios(self, w, h, cerca=(), izq=22):
-        """Esquinas donde cabe un bloque de w x h con sitio alrededor, de la mejor a la peor. 'cerca': puntos de los que se va a alimentar."""
-        cx, cy = self.centro(); hue = {}; aw, ah = w + izq + 4, h + 8; ps = [(cx, cy), *cerca]
+    def sitios(self, w, h, cerca=(), izq=22, centro=None):
+        """Esquinas para un bloque de w x h alrededor de 'centro' o de la base. 'cerca': puntos de los que se va a alimentar."""
+        cx, cy = self.centro() if centro is None else centro; hue = {}; aw, ah = w + izq + 4, h + 8; ps = [(cx, cy), *cerca]
         for x in {round((cx + i * 120) / 60) * 60 for i in range(-3, 4)}:
             for y in {round((cy + i * 120) / 60) * 60 for i in range(-3, 4)}:
                 if abs(x - cx) + abs(y - cy) > 520: continue

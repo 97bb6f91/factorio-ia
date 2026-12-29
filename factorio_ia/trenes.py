@@ -14,8 +14,27 @@ class Trenes(Redes):
         return next((q for q in B if tengo(q[0]) >= 2 * puestos), B[0]) if B else max(L, key=lambda q: q[1])
     def _orden(self, des, s): return sorted(des, key=lambda d: self.F[d]["sale"]["c"][1], reverse=s != 4)      # la que está más hacia fuera va a la fila de fuera: así sus cintas no se cruzan
     def _minas(self, des, item, pa):
-        """Las cintas de las minas a sus entradas de la estación, pensadas a la vez y sin construir nada. Se prueban los dos repartos si las cintas son iguales."""
-        from .mundo import E, NoSePuede
+        """Las entradas de la estación, pensadas a la vez y sin construir nada."""
+        from .mundo import E, NoSePuede, NoSeUne, PASO
+        from .unir import SALTO_TUBO
+        if pa.get("tanques"):
+            a, b = tuple(self.F[des[0]]["sale"]["c"]), pa["puerta"]; caja = self._caja(a, b, m=35); M = self.mapa(caja)
+            nombre = f"the {item} pipe from {des[0]} to the loading station"
+            if a not in M.tubos or M.tubos[a] not in (item, "?"): raise NoSePuede(f"{des[0]} has no usable {item} pipe at its outlet")
+            r = self.J('''local s=game.surfaces.nauvis local tipos={"pipe","pipe-to-ground","infinity-pipe"}
+             local function seg(x,y) local e=s.find_entities_filtered{position={x+.5,y+.5},radius=.4,type=tipos}[1] return e and e.get_fluid_segment_id(1) end
+             local a,b=seg(%d,%d),seg(%d,%d) local o={m={},u={}} local fl=math.floor for _,e in pairs(s.find_entities_filtered{type=tipos,area={{%d,%d},{%d,%d}}}) do local g=e.get_fluid_segment_id(1) local x,y=fl(e.position.x),fl(e.position.y)
+              if g and (g==a or g==b) then o.m[#o.m+1]={x,y} elseif e.type=="pipe-to-ground" then o.u[#o.u+1]={x,y,e.direction} end end rcon.print(helpers.table_to_json(o))''' % (*a, *b, *caja))
+            propios = {a, b} | {tuple(q) for q in r["m"] or []}
+            M.lleno |= M.puertos - set(M.tubos); M.tubos = {q: item if q in propios and v in (item, "?") else "?" for q, v in M.tubos.items()}
+            for x, y, d in r["u"] or []:
+                dx, dy = PASO[(d + 8) % 16]; M.tubo_bajo.update((d % 8, (x + dx * i, y + dy * i)) for i in range(1, SALTO_TUBO + 1))
+            lleno, tubos = set(M.lleno), dict(M.tubos)
+            try: M.tubo(item, {a}, {b}, item)
+            except NoSeUne: raise NoSePuede(f"no free path for {nombre}")
+            tope = int(self.L("rcon.print(prototypes.utility_constants.default_pipeline_extent)") or 320)
+            ents, _ = self._corta_tubo(M, M.trazo, item, lleno, tubos, self._caja_red(a), self._caja_red(b), tope)
+            return [ents]
         va = lambda d, p, extra=(): self.lleva(item, [(p, E)], (tuple(self.F[d]["sale"]["c"]), self.F[d]["sale"].get("d", E)), self.F[d]["sale"]["tipo"], extra=extra)[0]
         if len(des) == 1: return [va(des[0], pa["puerta"])]
         a, b = self._orden(des, pa["sale"][2]); p, q = pa["puerta"], pa["puerta2"]; mal = None; igual = self.F[a]["sale"]["tipo"] == self.F[b]["sale"]["tipo"]
@@ -27,39 +46,50 @@ class Trenes(Redes):
             except NoSePuede as err: mal = mal or err
         raise mal
     def tren(self, de, cerca=None):
-        """Línea nueva: carga donde acaba la cinta de 'de', descarga cerca de 'cerca' (o del centro de la base) y deja una cinta con el material, como la de una fábrica."""
+        """Línea nueva: lleva la salida de 'de' cerca de 'cerca' o del centro de la base."""
         from .mundo import E, NoSePuede
         des = [de] if isinstance(de, str) else list(dict.fromkeys(de)); de = des[0]
-        if (z := [d for d in des if self.F[d]["sale"] and self.F[d]["sale"]["tipo"] not in CINTAS]): raise NoSePuede(f"{z[0]} gives {self.F[z[0]]['item']} through a pipe, and these wagons only carry solids from a belt: use connect")
+        fluido = any((self.F[d]["sale"] or {}).get("tipo") == "pipe" for d in des); vagon = "fluid-wagon" if fluido else "cargo-wagon"
+        if fluido and len(des) > 1: raise NoSePuede("a fluid train needs exactly one source: it cannot take two pipe outputs or mix a pipe and a belt")
         if len(des) > 2: raise NoSePuede("one line takes the output of one or two constructions, a wagon for each: build another line for the rest; it joins the same network")
         f = self.F[de]; item = f["item"]; R = self.C.d["recetas"]; T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; hay = lambda i, n=1: R.get(i, {}).get("ok") or T.get(i, 0) >= n
         for d in des:
             q = self.F[d]
-            if not q["sale"] or q["clase"] not in ("mine", "factory"): raise NoSePuede(f"{d} has no output belt: a train line starts at a mine or a factory of yours")
+            if not q["sale"] or q["sale"]["tipo"] not in (*CINTAS, "pipe") or q["clase"] not in ("mine", "factory"): raise NoSePuede(f"{d} has no output {'pipe' if fluido else 'belt'}: a train line starts at a mine or a factory of yours")
             if q.get("destino") or "labs" in q["conectado"]: raise NoSePuede(f"the output of {d} already goes to {q.get('destino') or 'the labs'}; a train line needs a mine or factory whose output is still free")
             if q["item"] != item: raise NoSePuede(f"{de} makes {item} and {d} makes {q['item']}: a train line carries a single material. Build one line for each")
         if any([self._cabo_sale(self.F[d]) for d in des]): self.guarda()
-        if (b := [i for i in ("rail", "locomotive", "cargo-wagon", "train-stop") if not hay(i)]): raise NoSePuede("trains cannot be made yet:" + "".join(f" {i}{self._bloqueado(i)}" for i in b))
+        base = ("rail", "locomotive", vagon, "train-stop"); abierto = lambda i: R.get(i, {}).get("ok")
+        if (b := [i for i in (*base, "pump", "storage-tank", "pipe", "pipe-to-ground", "inserter", "small-electric-pole", "iron-chest", *(("rail-signal", "rail-chain-signal") if self.redes_ else ())) if not abierto(i)] if fluido else [i for i in base if not hay(i)]): raise NoSePuede("trains cannot be made yet:" + "".join(f" {i}{self._bloqueado(i)}" for i in b))
         fuel = next((i for i in ("coal", "solid-fuel", "rocket-fuel", "wood") if T.get(i, 0) >= 40), "coal")
         o = tuple(f["sale"]["c"]); q = self.F[cerca]["caja"] if cerca else None; m = ((q[0] + q[2]) // 2, (q[1] + q[3]) // 2) if q else tuple(self.centro()); recto = abs(o[0] - m[0]) + abs(o[1] - m[1])
-        if recto < 150: raise NoSePuede(f"the output of {de} is only {recto} tiles from there: a belt with connect is simpler and cheaper. Trains are for more than 150 tiles")
+        if recto < 150: raise NoSePuede(f"the output of {de} is only {recto} tiles from there: a {'pipe' if fluido else 'belt'} with connect is simpler and cheaper. Trains are for more than 150 tiles")
         if len(des) > 1 and (l := sum(abs(a - b) for a, b in zip(self.F[des[1]]["sale"]["c"], o))) > 150: raise NoSePuede(f"the outputs of {de} and {des[1]} are {l} tiles apart: one station cannot take both. Build one line for each")
-        total = sum(min(self.F[d]["por_min"], CINTAS.get(self.F[d]["sale"]["tipo"], 2700)) for d in des); tipos = [self.F[d]["sale"]["tipo"] for d in des]
-        # la cinta de descarga lleva lo de todas las minas, si ya hay una que llegue
-        sal = max(tipos, key=CINTAS.get); sal = sal if CINTAS[sal] >= total else next((c for c in CINTAS if CINTAS[c] >= total and hay(c, 80)), max([c for c in CINTAS if c == sal or hay(c, 80)], key=CINTAS.get)); div = {"transport-belt": "splitter"}.get(sal, sal.replace("transport-belt", "splitter")); div = div if T.get(div, 0) or hay(div) and not any(q > 0 for q in self.cuentas({div: 1}, fundir=True, forzar=False, todo=True)[3].values()) else ""
-        self._aviso_carril = "" if div else " There was no splitter for its unload belt, so if only one lane of that belt is used, one wagon stays full: use both lanes."
-        nom, _, zona = self.poste(); brazo, mueve = self._brazo(hay, max(CINTAS[sal], sum(CINTAS[c] for c in tipos)), lambda i: T.get(i, 0), puestos(zona)); cofre = "steel-chest" if hay("steel-chest", 24) else "iron-chest"; cinta = sal; tipo_ = lambda c, i: self.F[self._orden(des, c[2])[i]]["sale"]["tipo"]; plano = lambda c, carga: estacion(*c, carga, tipo_(c, 0) if carga else sal, brazo, nom, zona, cofre, tipo_(c, 1) if carga and len(des) > 1 else "", div)
-        # sitio para las dos estaciones: la de carga, cuanto más cerca de la cinta, mejor
+        nom, _, zona = self.poste(); cofre = "steel-chest" if hay("steel-chest", 24) else "iron-chest"; self._aviso_carril = ""
+        if fluido:
+            total, cinta, mueve = f["por_min"], "pipe", VAGONES * BOMBEO; brazo = "fast-inserter" if abierto("fast-inserter") and T.get("fast-inserter", 0) >= 2 else "inserter"
+            if not abierto(nom): nom, zona = "small-electric-pole", 2.5
+            if not abierto(cofre): cofre = "iron-chest"
+            plano = lambda c, carga: estacion(*c, carga, cinta, brazo, nom, zona, cofre)
+        else:
+            total = sum(min(self.F[d]["por_min"], CINTAS[self.F[d]["sale"]["tipo"]]) for d in des); tipos = [self.F[d]["sale"]["tipo"] for d in des]
+            # la cinta de descarga lleva lo de todas las minas, si ya hay una que llegue
+            cinta = max(tipos, key=CINTAS.get); cinta = cinta if CINTAS[cinta] >= total else next((c for c in CINTAS if CINTAS[c] >= total and hay(c, 80)), max([c for c in CINTAS if c == cinta or hay(c, 80)], key=CINTAS.get)); div = {"transport-belt": "splitter"}.get(cinta, cinta.replace("transport-belt", "splitter")); div = div if T.get(div, 0) or hay(div) and not any(q > 0 for q in self.cuentas({div: 1}, fundir=True, forzar=False, todo=True)[3].values()) else ""
+            if not div: self._aviso_carril = " There was no splitter for its unload belt, so if only one lane of that belt is used, one wagon stays full: use both lanes."
+            brazo, mueve = self._brazo(hay, max(CINTAS[cinta], sum(CINTAS[c] for c in tipos)), lambda i: T.get(i, 0), puestos(zona)); tipo_ = lambda c, i: self.F[self._orden(des, c[2])[i]]["sale"]["tipo"]; plano = lambda c, carga: estacion(*c, carga, tipo_(c, 0) if carga else cinta, brazo, nom, zona, cofre, tipo_(c, 1) if carga and len(des) > 1 else "", div)
+        # sitio para las dos estaciones: la de carga, cuanto más cerca de la salida, mejor
         salidas = [self.F[d]["sale"]["c"] for d in des]; M = self.mapa((o[0] - 90, o[1] - 70, o[0] + 90, o[1] + 70)); lleno = self._libre(M)(M.lleno); A = []
+        if fluido and M.tubos.get(o) not in (item, "?"): raise NoSePuede(f"{de} has no usable {item} pipe at its outlet")
         for x in range(o[0] - 58 & ~1, o[0] + 60, 2):
             for y in range((o[1] - 50) | 1, o[1] + 50, 2):
                 for s in (4, 12):
                     X, Y, w, h = caja_estacion(x, y, s)
-                    if lleno(X, Y, w, h): continue
-                    p = (x - 26, y + 4) if s == 4 else (x + 6, y - 5)
+                    if lleno(X, Y, w, h) or fluido and not sitio_cisterna(M, x, y, s): continue
+                    p = boca_cisterna(x, y, s) if fluido else (x - 26, y + 4) if s == 4 else (x + 6, y - 5)
                     if len(des) > 1 and max(q[0] for q in salidas) > p[0] - 8: continue      # dos cintas necesitan sitio para llegar por la izquierda
-                    A.append((bool(lleno(*caja_anden(x, y, s))), max(abs(p[0] - q[0]) + abs(p[1] - q[1]) for q in salidas) + (0 if p[0] > o[0] else 30) + abs(x - m[0]) * .3 + abs(y - m[1]) * .3, (x, y, s)))
-        B = [((c[0] + 33) & ~1, (c[1] + 4) | 1, 4) for c in self.sitios(34, 12, [m], izq=0)[:40]]; B += [(x - 30, y, 12) for x, y, _ in B]; B.sort(key=lambda c: abs(c[0] - m[0]) + abs(c[1] - m[1]) + .5 * (abs(c[0] - o[0]) + abs(c[1] - o[1])))
+                    A.append((bool(lleno(*caja_anden(x, y, s))), max(abs(p[0] - q[0]) + abs(p[1] - q[1]) for q in salidas) + (0 if fluido or p[0] > o[0] else 30) + abs(x - m[0]) * .3 + abs(y - m[1]) * .3, (x, y, s)))
+        sitios = self.sitios(34, 12, izq=0, centro=m) if fluido else self.sitios(34, 12, [m], izq=0)
+        B = [((c[0] + 33) & ~1, (c[1] + 4) | 1, 4) for c in sitios[:40]]; B += [(x - 30, y, 12) for x, y, _ in B]; B.sort(key=lambda c: abs(c[0] - m[0]) + abs(c[1] - m[1]) + .5 * (abs(c[0] - o[0]) + abs(c[1] - o[1])))
         # si el sitio libre queda tan lejos como la propia mina, el tren no ahorra nada
         cerca_ = [abs(c[0] - m[0]) + abs(c[1] - m[1]) for c in B]; B0 = [c for c, l in zip(B, cerca_) if recto - l >= 90]
         b4, b12 = [c for c in B0 if c[2] == 4][:12], [c for c in B0 if c[2] == 12][:12]; B = [c for q in zip(b4, b12) for c in q] + b4[len(b12):] + b12[len(b4):]
@@ -87,7 +117,7 @@ class Trenes(Redes):
         muros, lineas_, bajo = self._pasos_de((x0, y0, x1, y1)); cruza = {**dict.fromkeys(muros), **lineas_}
         def hueco(c, borde=1): X, Y, w, h = caja_estacion(*c); return {(X + i, Y + j) for i in range(-borde, w + borde) for j in range(-borde, h + borde)}
         boca = lambda c: {(c[0] + (i if c[2] == 4 else -1 - i), c[1] + j) for i in (0, 1) for j in (-1, 0)}
-        metas = {b: 1.5 * (abs(b[0] - m[0]) + abs(b[1] - m[1])) for b in B if not hueco(b, 0) & llenas and not any(malo(k) for k in hueco(b, 0))}      # cuanto más cerca del destino, mejor
+        metas = {b: 1.5 * (abs(b[0] - m[0]) + abs(b[1] - m[1])) for b in B if not hueco(b, 0) & llenas and not any(malo(k) for k in hueco(b, 0)) and (not fluido or sitio_cisterna(M, *b))}      # cuanto más cerca del destino, mejor
         mejor = None
         for a in L:
             Ka = hueco(a) - boca(a); quedan = dict(metas)
@@ -109,7 +139,7 @@ class Trenes(Redes):
                 if lineas is None: ult = "no room for the power poles along the track"; quedan.pop(b); continue
                 puertas, muro, tapan = self._cruces(V, casillas, muros, bajo)
                 ents = V + puertas + pa["ents"] + pb["ents"] + lineas; largo = 2 * len(C) + 18 * sum(t[0] == "c" for t in C)
-                self.paga(Counter(self._cuesta(ents)) + Counter({"locomotive": 2, "cargo-wagon": VAGONES, fuel: 40, cinta: math.ceil(1.1 * (abs(o[0] - pa["puerta"][0]) + abs(o[1] - pa["puerta"][1])))}))      # la cuenta entera antes de tocar nada
+                self.paga(Counter(self._cuesta(ents)) + Counter({"locomotive": 2, vagon: VAGONES, fuel: 40, **({cinta: math.ceil(1.1 * (abs(o[0] - pa["puerta"][0]) + abs(o[1] - pa["puerta"][1])))} if not fluido else {})}))      # la cuenta antes de tocar nada
                 r = self.mod("cabe_todo", ents=[e for e in ents if e not in puertas and not (e["name"] == "straight-rail" and {(e["x"] + i, e["y"] + j) for i in (-1, 0) for j in (-1, 0)} & tapan)])
                 if r["mal"]: llenas |= {(math.floor(i) + u, math.floor(j) + v) for i, j in r["mal"] for u in (-1, 0) for v in (-1, 0)}; ult = "the game refuses some pieces of the track"; continue
                 t, g = self._pon_tren(des, total, item, pa, pb, ents, cables, casillas, largo, cinta, mueve, fuel, E, muro); return t + red, g
@@ -119,7 +149,7 @@ class Trenes(Redes):
 
     def _pon_tren(self, des, total, item, pa, pb, ents, cables, casillas, largo, cinta, mueve, fuel, E, muro=()):
         from .mundo import NoSePuede
-        todas = list(ents); abierto = []
+        fluido = cinta == "pipe"; vagon = "fluid-wagon" if fluido else "cargo-wagon"; todas = list(ents); abierto = []
         try: gasto = Counter(self.construye(ents, antes=lambda: (self.mod("desmonta", piezas=[w[:3] for w in muro]), abierto.append(1))) if muro else self.construye(ents))
         except NoSePuede:
             if abierto: self._muro(muro)
@@ -128,20 +158,20 @@ class Trenes(Redes):
         try:
             self._cablea(cables)
             for l in self._minas(des, item, pa): gasto.update(self.construye(l)); todas += l
-            c = {"locomotive": 2, "cargo-wagon": VAGONES}; g, cobra = self.paga(c, tope=False); gasto.update(g); cobra()
+            c = {"locomotive": 2, vagon: VAGONES}; g, cobra = self.paga(c, tope=False); gasto.update(g); cobra()
         except NoSePuede as e: quita(str(e))
         n = f"F{max([int(k[1:]) for k in self.F] + [int(self.C.d.get('ultima', 0))]) + 1}"
-        r = self.mod("tren", item=item, fuel=fuel, carga={"xy": pa["parada"], "nombre": f"{n} {item} load"}, descarga={"xy": pb["parada"], "nombre": f"{n} {item} unload"}, coches=[["cargo-wagon" if 0 < i <= VAGONES else "locomotive", *t] for i, t in enumerate(pa["tren"])], carbon=pa["carbon"], cofres=pa["cofres"] + pb["cofres"], limpia=[list(k) for k in casillas], railes=sum(e["name"] in RAILES for e in ents))
+        r = self.mod("tren", item=item, fluido=fluido, fuel=fuel, carga={"xy": pa["parada"], "nombre": f"{n} {item} load"}, descarga={"xy": pb["parada"], "nombre": f"{n} {item} unload"}, coches=[[vagon if 0 < i <= VAGONES else "locomotive", *t] for i, t in enumerate(pa["tren"])], carbon=pa["carbon"], cofres=pa["cofres"] + pb["cofres"], limpia=[list(k) for k in casillas], railes=sum(e["name"] in RAILES for e in ents))
         if not r["ok"]:
             self.mod("cobra", q={}); quita(f"the safety check of the track failed: {r['mal']}")
-        gasto[fuel] += r["fuel"]; stock = r["pila"] * r["huecos"] * VAGONES; brazos = mueve
+        gasto[fuel] += r["fuel"]; stock = VAGONES * (CISTERNA if fluido else r["pila"] * r["huecos"]); brazos = mueve
         # un viaje: ida y vuelta a unos 40 por segundo, con arranque y frenada, y lo que tardan los brazos en llenar y vaciar
-        viaje = 2 * (largo / 40 + 12) / 60; cap = min(CINTAS.get(cinta, 2700), brazos, stock / (viaje + 2 * stock / max(1, brazos))); p = min(total, cap)
-        k = self.nueva(clase="train", item=item, por_min=round(p), sale={"c": list(pb["puerta"]), "tipo": cinta}, caja=self._caja_de(pb["ents"]), piezas=self._lista(todas), parada=pa["parada"], fuel=fuel, carbon=pa["carbon"], cofres=pb["cofres"], origen=" and ".join(des), muro=[list(w) for w in muro])
+        viaje = 2 * (largo / 40 + 12) / 60; cap = min(CINTAS.get(cinta, brazos), brazos, stock / (viaje + 2 * stock / max(1, brazos))); p = min(total, cap)
+        k = self.nueva(clase="train", item=item, por_min=p if fluido else round(p), sale={"c": list(pb["puerta"]), "tipo": cinta}, caja=self._caja_de(pb["ents"]), piezas=self._lista(todas), parada=pa["parada"], fuel=fuel, carbon=pa["carbon"], cofres=pb["cofres"], origen=" and ".join(des), muro=[list(w) for w in muro], **({"tanques": pb["tanques"]} if fluido else {}))
         for d in des: self.F[d]["destino"] = k
         self.guarda()
         return (f"PLACED: {k} is a train line for {item}: it loads the output of {self.F[k]['origen']}{" (a wagon for each)" if len(des) > 1 else ""} and unloads {self.donde(k)}, {largo} tiles of its own track with one train ({VAGONES} wagons, a locomotive at each end). It can carry about {p:.0f}/min. "
-                + self._cuenta_cruces(ents) + f"No collision is possible: no other train or track touches this one, and the program checked the whole track in the game. {k} needs power for its arms (its poles also reach the load station, so power {k} first and then {self.F[k]['origen']}). Then use connect to take {item} from {k}: its belt ends at ({pb['puerta'][0]},{pb['puerta'][1]}). "
+                + self._cuenta_cruces(ents) + f"No collision is possible: no other train or track touches this one, and the program checked the whole track in the game. {k} needs power for its {'pumps and fuel arms' if fluido else 'arms'} (its poles also reach the load station, so power {k} first and then {self.F[k]['origen']}). Then use connect to take {item} from {k}: its {'pipe' if fluido else 'belt'} ends at ({pb['puerta'][0]},{pb['puerta'][1]}). "
                 f"Its locomotives and the two chests that refill them hold {r['fuel']} {fuel}; the status warns when it runs low, and feed with \"to\":\"{k}\" fills the chests." + self._aviso_carril), dict(gasto)
 
     @staticmethod
@@ -231,13 +261,14 @@ class Trenes(Redes):
         return None, None
     def _datos_tren(self, n):
         f = self.F[n]; fuel = f.get("fuel", "coal")
-        return self.mod("revisa_tren", parada=f["parada"], nombre=n, item=f["item"], fuel=fuel, **{k: f[k] for k in ("carbon", "cofres") if f.get(k)}, **({"red": self._previsto(self._raiz(n))} if f.get("red") else {}))
+        return self.mod("revisa_tren", parada=f["parada"], nombre=n, item=f["item"], fuel=fuel, **{k: f[k] for k in ("carbon", "cofres", "tanques") if f.get(k)}, **({"red": self._previsto(self._raiz(n))} if f.get("red") else {}))
     def revisa_tren(self, n):
         """Cómo va la línea: (texto para el estado, problema o "")."""
         f = self.F[n]; fuel = f.get("fuel", "coal"); r = self._datos_tren(n); o = f.get("origen")
         if r.get("mal"): return r["mal"], r["mal"]
-        t = f"train {r['estado']}, carrying {r['lleva']} {f['item']}{f" and {r['otros']} other things that block its wagons" if r['otros'] else ''}; {r['descargado']} waiting in the unloading chests; fuel left: {r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in the two chests that refill them"
+        t = f"train {r['estado']}, carrying {r['lleva']} {f['item']}{f" and {r['otros']} other things that block its wagons" if r['otros'] else ''}; {r['descargado']} waiting in the unloading {'tanks' if f.get('tanques') else 'chests'}; fuel left: {r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in the two chests that refill them"
         if f.get("red") and r["roto"]: return t, f"DANGER of collision: the shared network is not as the program built it ({r['roto']}). The program stopped its trains; put it back or dismantle this line"
         if not f.get("red") and (r["trenes"] > 1 or r["ajenas"]): return t, "DANGER of collision: another train or another track was joined to this line. The program stopped its train; remove what was joined"
+        if f.get("tanques") and (z := self.sin_luz(n, {"pump"})): return t, f"{len(z)} of its pumps, around ({z[0][0]:.0f},{z[0][1]:.0f}), get no electricity: use power on {n} and check its poles and generators"
         falta = r["bajo"] or r["poco"] and r["res_min"] < r["min"]
         return t, (f"low on fuel ({r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in its fuel chests; without fuel its trains stay in the station): feed {fuel} to {n}" if falta else f"a locomotive is out of fuel ({r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in its fuel chests): feed {fuel} to {n}") if falta or r["seca"] else "the train finds no path: its track is broken" if r["estado"] == "no_path" else f"{' and '.join(ya)} no longer exists, so {'nothing loads the train' if len(ya) == len(o.split(' and ')) else 'one of its wagons gets nothing'}" if o and (ya := [d for d in o.split(" and ") if d not in self.F]) else ""
