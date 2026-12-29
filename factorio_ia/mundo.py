@@ -677,7 +677,22 @@ class Mundo(Planoteca, Trenes):
         L = self.F[a].get("lineas", {}).get(item) or []; R = {(x, y): d for x, y, d in L}; tramos = [*([(None, R)] if R else []), *self._afluentes(a, item, n)]
         if not tramos: raise NoSePuede(f"{item} is already connected to {a}, and the line that brings it cannot be extended")
         try: return self._entra_de_lado(item, a, n, tramos, tomas)
-        except NoCabe as e: raise NoSePuede(f"{item} is already connected to {a}, and {n} cannot join that line: {e}")
+        except NoCabe as e:
+            if R and (T := self._tronco(a, item, n, R)):      # un ramal corto no tiene hueco: se entra antes, en la cinta de la que sale
+                try: return self._entra_de_lado(item, a, n, [T], tomas)
+                except NoCabe: pass
+            raise NoSePuede(f"{item} is already connected to {a}, and {n} cannot join that line: {e}. The belt that it comes from has no room either")
+    def _tronco(self, a, item, n, R):
+        """(construcción, {casilla: dirección}) de la cinta de la que sale la línea de 'a', aguas arriba y solo donde lleva nada más que ese material; None si no hay."""
+        de = [k for k in self.alimenta(a, item) if k != n]
+        if not de: return None
+        d = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local vis,cola,i,o={},{},1,{} local function mete(e) if e and e.valid and e.force==f and not vis[e.unit_number] then vis[e.unit_number]=true cola[#cola+1]=e end end
+         for _,p in pairs(helpers.json_to_table(%s)) do mete(s.find_entities_filtered{position={p[1]+.5,p[2]+.5},radius=.3,force=f,type={"transport-belt","underground-belt","splitter"}}[1]) end local k=#cola
+         while cola[i] and i<k+500 do local e=cola[i] local puro=true for l=1,e.get_max_transport_line_index() do local t=e.get_transport_line(l) if #t>t.get_item_count("%s") then puro=false end end
+          if puro then if i>k and e.type=="transport-belt" then o[#o+1]={math.floor(e.position.x),math.floor(e.position.y),e.direction} end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end i=i+1 end
+         rcon.print(helpers.table_to_json(o))''' % (texto_lua([list(c) for c in R]), item))
+        if not isinstance(d, list) or not d: return None
+        T = {(x, y): z for x, y, z in d}; return max(de, key=lambda k: sum((math.floor(p[1]), math.floor(p[2])) in T for p in self.F[k]["piezas"])), T
     def _afluentes(self, a, item, menos):
         """[(construcción, {casilla: dirección})] de las cintas nuestras que solo llevan ese material a 'a'."""
         K = [k for k in self.alimenta(a, item) if k != menos and self.F[k].get("destino") == a and not self.F[k].get("ramas")]; r = []
@@ -2277,8 +2292,12 @@ class Mundo(Planoteca, Trenes):
         if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 20: raise NoSePuede("turrets must be an integer between 1 and 20")
         f = self.F[n]; x0, y0, x1, y1 = f["caja"]; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         dist_c = lambda x, y: math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1))
-        en0 = self._enemigos()
-        seed = min((e for e in en0 if dist_c(e[0], e[1]) <= 150), key=lambda e: dist_c(e[0], e[1]), default=None)
+        en0 = self._enemigos(); lejos_de = dist_c
+        # primero los que impiden reponer lo que le destruyeron, aunque estén lejos de su centro: es a lo que manda repair
+        tapa = [(math.dist(e[:2], (q["x"], q["y"])), e, q) for q in self.caidos().get(n, ()) for e in en0 if self._en_peligro(q["x"], q["y"], [e], "turret" in q["name"])]
+        if tapa:
+            _, seed, q = min(tapa, key=lambda z: z[0]); cx, cy = q["x"], q["y"]; malos = {e[:2] for _, e, _ in tapa}; lejos_de = lambda x, y: ((x, y) not in malos, math.dist((x, y), (cx, cy)))
+        else: seed = min((e for e in en0 if dist_c(e[0], e[1]) <= 150), key=lambda e: dist_c(e[0], e[1]), default=None)
         if not seed: raise NoSePuede(f"no known enemy nest or worm within 150 tiles of {n}")
         grupo, resto, pila = [seed], [e for e in en0 if e is not seed], [seed]
         while pila:
@@ -2293,7 +2312,7 @@ class Mundo(Planoteca, Trenes):
         try:
             while vivos:
                 if MAX_MIN - ataque_min <= .05: motivo = "reached the 6-minute limit"; break
-                cands = sorted((g for g in vivos if g[:2] not in saltados), key=lambda g: dist_c(g[0], g[1]))
+                cands = sorted((g for g in vivos if g[:2] not in saltados), key=lambda g: lejos_de(g[0], g[1]))
                 if not cands:
                     if not olas: raise NoSePuede(f"no free ground within reach of the enemy group near {n}")
                     motivo = "no free ground within reach of the remaining targets"; break
