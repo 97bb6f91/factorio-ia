@@ -45,6 +45,17 @@ Experimento posterior: si la IA de la nube completa Nauvis, repetir la misma par
 
 Aparcado: el ordenador que enciende a la IA, limitar lo que ve y alcanza, vías elevadas, robots, muros y otras torretas, colocar edificios sueltos, varias IA a la vez.
 
+## Multijugador (idea del usuario, para cuando se distribuya)
+- Basta con que **un jugador** ponga la IA, con su propio programa por MCP o con una clave de un proveedor (OpenRouter u otros). Sirve para toda la partida.
+- Un **icono de robot** en la interfaz de todos: ahí salen los avisos de la IA y ahí escribe cualquiera sus dudas. Viajan al ordenador de quien la aloja, y la respuesta vuelve a los demás.
+- Quien no quiera MCP pone una clave, y se puede rotar entre los proveedores que haya configurado cuando uno agota su límite.
+
+Lo que condiciona el diseño:
+- Un mod no puede conectarse a internet. Lo hace el programa acompañante, en el ordenador de quien aloja la IA.
+- Mod y programa hablan por RCON (servidor) o por UDP local (`--enable-lua-udp`, también desde el cliente de un jugador). Lo que entra por UDP se reparte a todos: mensajes cortos.
+- **La clave nunca puede ir en los ajustes del mod ni pasar por el juego**: no son un sitio secreto. Se pone en el programa acompañante, que la guarda con el almacén de credenciales del sistema.
+- Por decidir: quién puede dar órdenes, y si construir necesita permiso.
+
 ## Cómo se trabaja
 1. Un modelo juega solo para probar las herramientas y avisa cuando una falla o falta.
 2. Otro modelo programa el arreglo o la herramienta. Las pruebas de aceptación de lo nuevo se escriben antes y no las escribe él.
