@@ -34,7 +34,7 @@ Una herramienta cada vez: se añade, se pule jugando y solo entonces se pasa a l
 - [x] 2. Ciencia azul: conseguida el 2026-12-29 en la partida larga, sin herramientas nuevas. Falta que llegue a todos los laboratorios
 - [x] Minas y pozos lejanos: las herramientas escondían lo que estaba a más de 450 casillas
 - [x] Central solar, con acumuladores si los hay (adelantada: la veta de carbón de la base se agotaba)
-- [ ] **3. Limpiar nidos** (en curso), para poder crecer y llegar a más petróleo
+- [x] 3. Limpiar nidos: tandas de torretas que avanzan y se recogen (`clear_nests`), para poder crecer y llegar a más petróleo
 - [ ] 4. Refinería avanzada que no se atasque: da tres líquidos a la vez y se para si uno se llena. Hace falta para el lubricante (ciencia amarilla) y el combustible del cohete
 - [ ] 5. Trenes de crudo y otros líquidos (idea del usuario), para campos muy lejanos o varios a la vez: vagones cisterna, bombas y depósitos en las paradas
 - [ ] 6. Ciencias morada y amarilla: jugarlas y pulir

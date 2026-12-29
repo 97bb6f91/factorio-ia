@@ -159,6 +159,7 @@ local function piezas(s, f, d)
     repon_fantasmas(s, tapados)
     return { ok = false, mal = mal }
   end
+  if d.ataque then storage.ataque = storage.ataque or {}; for _, x in pairs(hechas) do storage.ataque[x.unit_number] = x end end
   local n = {}; for _, x in pairs(hechas) do n[x.name] = (n[x.name] or 0) + 1 end
   local nuevas = {}; for k, c in pairs(n) do for _, t in pairs(cuenta(f, "build-entity", k, c)) do nuevas[#nuevas + 1] = t end end
   return { ok = true, puestas = #hechas, nuevas = nuevas }
@@ -232,6 +233,7 @@ local function inutil(q) local l = storage.inutiles or {}; storage.inutiles = l;
 -- Lo que destruyen los enemigos se apunta con todo lo que hace falta para volver a ponerlo.
 script.on_event(defines.events.on_entity_died, function(ev)
   local e = ev.entity; tren.perdida(e); if e.force.name ~= "player" or not e.unit_number or e.type == "character" or e.surface.name ~= "nauvis" then return end      -- solo se juega en Nauvis
+  if storage.ataque and storage.ataque[e.unit_number] then storage.ataque[e.unit_number] = nil; storage.sin_fantasma = storage.sin_fantasma or {}; storage.sin_fantasma[e.unit_number] = true; return end
   local ok, r = pcall(function() return e.type == "assembling-machine" and e.get_recipe() or nil end); local l = storage.caidos or {}; storage.caidos = l
   local q = { name = e.name, tipo = e.type, x = e.position.x, y = e.position.y, dir = e.direction, recipe = ok and r and r.name or nil, boca = e.type == "underground-belt" and e.belt_to_ground_type or nil, tick = game.tick, enemigo = ev.force and ev.force.name == "enemy" or not ev.force and e.surface.count_entities_filtered{ force = "enemy", type = { "unit", "turret", "unit-spawner" }, position = e.position, radius = 40, limit = 1 } > 0 }
   if e.type == "train-stop" then q.nombre = e.backer_name; if e.trains_limit < 1000 then q.limite = e.trains_limit end end
@@ -246,6 +248,7 @@ for _, n in pairs{ "on_player_mined_entity", "on_robot_mined_entity" } do script
 -- Y se deja su fantasma, para que nada ocupe el sitio y lo puedan reponer los robots. Si el juego ya pone el suyo, vale ese.
 script.on_event(defines.events.on_post_entity_died, function(ev)
   local g, q = ev.ghost, nil; if ev.force and not ev.unit_number then return end
+  if storage.sin_fantasma and ev.unit_number and storage.sin_fantasma[ev.unit_number] then storage.sin_fantasma[ev.unit_number] = nil; if g and g.valid then g.destroy() end return end
   for i = #(storage.caidos or {}), 1, -1 do if storage.caidos[i].id == ev.unit_number then q = storage.caidos[i] break end end
   if not q then
     local l = storage.inutiles or {}; for i = #l, math.max(1, #l - 50), -1 do if g and g.valid and l[i].x == ev.position.x and l[i].y == ev.position.y then g.destroy() return end end
@@ -325,6 +328,34 @@ local function mete(s, f, d)
   return { n = n, sitios = sit, llena = todas }
 end
 
+local function estado_ataque(s, f, d)
+  local v, cb, r, u = 0, 0, 0, 0
+  for id, e in pairs(storage.ataque or {}) do
+    if e and e.valid then
+      v = v + 1
+      if e.get_inventory(defines.inventory.turret_ammo).get_item_count() > 0 then cb = cb + 1 end
+      if r == 0 and s.count_entities_filtered{ force = "enemy", type = { "unit", "turret", "unit-spawner" }, position = e.position, radius = 18, limit = 1 } > 0 then r = 1 end
+      if u == 0 and s.count_entities_filtered{ force = "enemy", type = "unit", position = e.position, radius = 18, limit = 1 } > 0 then u = 1 end
+    else storage.ataque[id] = nil end
+  end
+  return { v = v, cb = cb, r = r, u = u }
+end
+
+local function recoge_ataque(s, f, d)
+  local b, n, antes, desp, dev = bolsa(), 0, {}, {}, {}
+  for _, i in pairs(b.get_contents()) do if i.quality == "normal" then antes[i.name] = (antes[i.name] or 0) + i.count end end
+  local a = storage.ataque or {}; storage.ataque = {}
+  for _, e in pairs(a) do
+    if e and e.valid and e.force == f then
+      if e.mine{ inventory = b, force = true, raise_destroyed = true } then n = n + 1 else e.destroy{ raise_destroy = true } end
+    end
+  end
+  if d.fin then storage.ataque = nil; storage.sin_fantasma = nil end
+  for _, i in pairs(b.get_contents()) do if i.quality == "normal" then desp[i.name] = (desp[i.name] or 0) + i.count end end
+  for k, v in pairs(desp) do local dif = v - (antes[k] or 0); if dif > 0 then dev[k] = dif end end
+  return { n = n, devuelto = dev }
+end
+
 local function con(fn) return function(j)
   local d = helpers.json_to_table(j or "{}")
   return helpers.table_to_json(fn(game.surfaces[d.superficie or "nauvis"], game.forces[d.fuerza or "player"], d))
@@ -332,7 +363,7 @@ end end
 
 remote.add_interface("companero_ia", {
   planos = con(function(s, f, d) return planoteca.lista(d) end), pon_plano = con(function(s, f, d) return planoteca.pon(s, f, d, limpia) end), quita_plano = con(planoteca.quita), vale_plano = con(function() return planoteca.vale(script) end), ficha = con(function(s, f, d) return planoteca.ficha(d) end),
-  zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), fabrica = con(fabrica), mete = con(mete),
+  zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), estado_ataque = con(estado_ataque), recoge_ataque = con(recoge_ataque), fabrica = con(fabrica), mete = con(mete),
   tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), semaforos_antes = con(tren.semaforos_antes), cambia_semaforos = con(function(s, f, d) return tren.cambia_semaforos(s, f, d, bolsa(), cobra) end), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
   materiales = con(function(s, f) return materiales(s, f) end),
   cobra = con(function(s, f, d) local r = cobra(s, f, d.q); for i, n in pairs(d.sale or {}) do bolsa().insert{ name = i, count = n } end return { falta = r.falta, nuevas = apunta(s, f, d.cuenta or {}) } end),

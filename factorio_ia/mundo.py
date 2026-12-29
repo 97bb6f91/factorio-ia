@@ -1619,7 +1619,7 @@ class Mundo(Planoteca, Trenes):
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; lim = 12 if es_def else 9; en = self._enemigos()
         pts = A or [(e["x"], e["y"]) for e in self.caidos().get(n, ()) if "x" in e and "y" in e] or ([p[1:3] for p in f["piezas"]] if es_def and f.get("piezas") else [(cx, cy)])
         if (mal := min((p for q in pts if (p := self._en_peligro(q[0], q[1], en, es_def))), default=None)):
-            d, r, nom = mal; raise NoSePuede(f"{n} is within range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}): turrets placed safely outside its range cannot protect {n}, and no tool can clear enemy nests or worms" + (f" (dismantle {n} or let the player clear the nest)" if es_def else " (the player has to clear the nest)"))
+            d, r, nom = mal; raise NoSePuede(f"{n} is within range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}): turrets placed safely outside its range cannot protect {n}; use clear_nests near {n}" + (f" or dismantle {n}" if es_def else ""))
         M = self.mapa((x0 - 16, y0 - 16, x1 + 16, y1 + 16)); lleno = self._libre(M)(M.lleno); N = sorted(en, key=lambda q: math.dist(q[:2], (cx, cy)))[:1]
         cerca = [e for e in en if max(x0 - e[0], e[0] - x1, y0 - e[1], e[1] - y1) < e[2] + lim + 2]
         lejos = lambda x, y: max(x0 - x, x - x1, y0 - y, y - y1); C0 = [(x, y) for x in range(x0 - lim, x1 + lim + 1) for y in range(y0 - lim, y1 + lim + 1) if 2 <= lejos(x, y) <= lim and not lleno(x - 2, y - 2, 4, 4)]
@@ -1634,6 +1634,106 @@ class Mundo(Planoteca, Trenes):
         caja = [min(x for x, _ in S) - 1, min(y for _, y in S) - 1, max(x for x, _ in S) + 1, max(y for _, y in S) + 1]; r = self.mod("mete", objeto="firearm-magazine", cantidad=10 * k, tipos=["ammo-turret"], en=[list(q) for q in S], pagado=True)
         t = self.nueva(clase="defence", item="firearm-magazine", por_min=k, conectado=["power"], destino=n, caja=caja, piezas=self._lista(E))
         return f"PLACED: {t} is a group of {k} gun turrets next to {n}, {self.donde(t)}, " + ("on the safe side of where enemies attacked it in the last 20 minutes" if A and es_def and N else "where enemies attacked it or its belts in the last 20 minutes" if A else "reinforcing it on the safe side (away from the nearest known enemy nest)" if N and es_def else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + f", with {r['n'] // k} magazines each. They need no power. When the status says that they run low, feed firearm-magazine to it.", gasto
+    def _sitios_ola(self, tx, ty, cx, cy, k, mal=()):
+        """Posiciones de una oleada de hasta k torretas (filas de 4, cada 2.2 casillas) a 15 casillas de (tx, ty) hacia (cx, cy), probando 12..17 y lados si falta suelo."""
+        x0, y0, x1, y1 = math.floor(tx) - 28, math.floor(ty) - 28, math.ceil(tx) + 28, math.ceil(ty) + 28
+        M = self.mapa((x0, y0, x1, y1)); M.lleno |= set(mal)
+        nc = self.J('local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local o={} if not todo then for a=%d,%d do for b=%d,%d do if not f.is_chunk_charted(s,{a,b}) then o[#o+1]={a,b} end end end end rcon.print(helpers.table_to_json(o))' % (x0 // 32, x1 // 32, y0 // 32, y1 // 32))
+        for a, b in (nc if isinstance(nc, list) else ()): M.lleno |= {(x, y) for x in range(max(x0, a * 32), min(x1 + 1, a * 32 + 32)) for y in range(max(y0, b * 32), min(y1 + 1, b * 32 + 32))}
+        lleno = self._libre(M)(M.lleno); vx, vy = cx - tx, cy - ty; ang0 = math.atan2(vy, vx) if math.hypot(vx, vy) > 1e-6 else math.pi
+        nrows = math.ceil(k / 4); mejor = []
+        for ang_d in (0, 25, -25, 50, -50, 75, -75, 100, -100, 125, -125, 150, -150, 180):
+            a = ang0 + math.radians(ang_d); ux, uy = math.cos(a), math.sin(a); px, py = -uy, ux
+            for dist in (15, 14, 16, 13, 17, 12):
+                S = []
+                for i in range(k):
+                    r, c = divmod(i, 4); nr = min(4, k - 4 * r)
+                    lat = (c - (nr - 1) / 2) * 2.2; rad = dist + (r - (nrows - 1) / 2) * 2.2
+                    fx, fy = tx + ux * rad + px * lat, ty + uy * rad + py * lat; bx, by = round(fx), round(fy)
+                    lim = 18.0 if r == 0 else 20.5; pos = None
+                    for dx, dy in sorted(((dx, dy) for dx in range(-2, 3) for dy in range(-2, 3)), key=lambda q: (bx + q[0] - fx) ** 2 + (by + q[1] - fy) ** 2):
+                        x, y = bx + dx, by + dy
+                        if lleno(x - 1, y - 1, 2, 2): continue
+                        if any(abs(x - qx) < 2 and abs(y - qy) < 2 for qx, qy in S): continue
+                        if 4 <= math.hypot(x - tx, y - ty) <= lim: pos = (x, y); break
+                    if pos: S.append(pos)
+                if not any(math.hypot(x - tx, y - ty) <= 18.0 for x, y in S): continue
+                if len(S) == k: return S
+                if len(S) > len(mejor): mejor = S
+        return mejor
+    def limpia_nidos(self, n, k, corre):
+        """Destruye un grupo de nidos y gusanos conocidos cerca de la construcción n, avanzando con oleadas de k torretas que se recogen al terminar."""
+        if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 20: raise NoSePuede("turrets must be an integer between 1 and 20")
+        f = self.F[n]; x0, y0, x1, y1 = f["caja"]; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        dist_c = lambda x, y: math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1))
+        en0 = self._enemigos()
+        seed = min((e for e in en0 if dist_c(e[0], e[1]) <= 150), key=lambda e: dist_c(e[0], e[1]), default=None)
+        if not seed: raise NoSePuede(f"no known enemy nest or worm within 150 tiles of {n}")
+        grupo, resto, pila = [seed], [e for e in en0 if e is not seed], [seed]
+        while pila:
+            a = pila.pop(); vec = [e for e in resto if math.dist(e[:2], a[:2]) < 30]
+            for e in vec: resto.remove(e)
+            pila += vec; grupo += vec
+        es_de = lambda e, L: any(e[4] == g[4] and math.dist(e[:2], g[:2]) < .5 for g in L)
+        quedan = lambda en: [g for g in grupo if es_de(g, en)]
+        tick0 = int(self.L("rcon.print(game.tick)")); MAX_MIN = 6.0
+        pasado = lambda: (int(self.L("rcon.print(game.tick)")) - tick0) / 3600
+        vivos, saltados, olas, sin_baja, perdidas, usadas = list(grupo), set(), 0, 0, 0, Counter()
+        motivo, ult_bala = "", "firearm-magazine"
+        try:
+            while vivos:
+                if MAX_MIN - pasado() <= .05: motivo = "reached the 6-minute limit"; break
+                cands = sorted((g for g in vivos if g[:2] not in saltados), key=lambda g: dist_c(g[0], g[1]))
+                if not cands:
+                    if not olas: raise NoSePuede(f"no free ground within reach of the enemy group near {n}")
+                    motivo = "no free ground within reach of the remaining targets"; break
+                t = cands[0]; tx, ty = t[0], t[1]; mal_s = set(); S = None
+                for _ in range(3):
+                    S = self._sitios_ola(tx, ty, cx, cy, k, mal_s)
+                    if not S: break
+                    m = len(S); T = self.mod("materiales"); T = T if isinstance(T, dict) else {}
+                    bala = "piercing-rounds-magazine" if T.get("piercing-rounds-magazine", 0) >= 10 * m else "firearm-magazine"; ult_bala = bala
+                    try: self.paga({"gun-turret": m, bala: 10 * m})
+                    except NoSePuede as e:
+                        if not olas: raise
+                        motivo = f"ran out of turrets or ammunition ({e})"; S = None; break
+                    _, cobra1 = self.paga({"gun-turret": m})
+                    r = self.mod("piezas", ents=[{"name": "gun-turret", "x": x, "y": y, "dir": 0} for x, y in S], ataque=True)
+                    if r["ok"]: cobra1(); self.nuevas += r.get("nuevas") or []; break
+                    mal_s |= {(x + dx, y + dy) for x, y in S for dx in (-1, 0) for dy in (-1, 0)}; S = None
+                if motivo: break
+                if not S: saltados.add(t[:2]); continue
+                olas += 1; m = len(S); cargadas = 0
+                try:
+                    _, cobra2 = self.paga({bala: 10 * m}, tope=False); cobra2()
+                    cargadas = self.mod("mete", objeto=bala, cantidad=10 * m, tipos=["ammo-turret"], en=[list(q) for q in S], pagado=True)["n"]
+                    st = {"v": m, "cb": m, "r": 1, "u": 0}
+                    for _ in range(8):
+                        if (q := MAX_MIN - pasado()) <= 0: break
+                        corre(min(5 / 60, q)); st = self.mod("estado_ataque")
+                        if not st["v"] or (not st["r"] and not st["u"]) or (not st["cb"] and not st["u"]): break
+                    while st["v"] and st["u"] and (q := MAX_MIN - pasado()) > 0:
+                        corre(min(5 / 60, q)); st = self.mod("estado_ataque")
+                finally:
+                    rec = self.mod("recoge_ataque")
+                    dev = rec.get("devuelto") if isinstance(rec.get("devuelto"), dict) else {}
+                    perdidas += max(0, m - dev.get("gun-turret", 0))
+                    usadas[bala] += max(0, cargadas - dev.get(bala, 0))
+                en_now = self._enemigos(); nuevos_v = quedan(en_now)
+                if len(nuevos_v) < len(vivos): sin_baja = 0; saltados.clear()
+                else: sin_baja += 1
+                vivos = nuevos_v
+                if vivos and sin_baja >= 2: motivo = "2 waves in a row destroyed nothing"; break
+        finally:
+            self.mod("recoge_ataque", fin=True)
+        el = pasado(); en_fin = self._enemigos(); vivos = quedan(en_fin)
+        quienes = lambda L: ", ".join(f"{c} {nom}" for nom, c in Counter(e[4] for e in L).most_common())
+        bal_txt = ", ".join(f"{c} {b}" for b, c in usadas.items() if c) or f"0 {ult_bala}"
+        otros = [e for e in en_fin if not es_de(e, grupo) and dist_c(e[0], e[1]) <= 150]
+        mas = f" ({len(otros)} more known enemy nests or worms remain within 150 tiles of {n}.)" if otros else ""
+        if not vivos:
+            return f"CLEARED: destroyed {quienes(grupo)} near {n} in {olas} wave{'s' * (olas != 1)} ({el:.1f} min). Lost {perdidas} gun-turret, used {bal_txt}.{mas}"
+        return f"STOPPED: {motivo or 'attack ended'}; destroyed {len(grupo) - len(vivos)} of {len(grupo)} near {n} in {olas} wave{'s' * (olas != 1)} ({el:.1f} min). Still standing: {quienes(vivos)}. Lost {perdidas} gun-turret, used {bal_txt}.{mas}"
     def _conocidos(self, chunks):
         """{(cx, cy): cuántos de los 841 bloques (29x29) alrededor de cada bloque ya son conocidos}."""
         L = sorted(set(chunks))
@@ -1747,7 +1847,7 @@ class Mundo(Planoteca, Trenes):
             if riesgo:
                 L = [e for e in L if not self._en_peligro(e["x"], e["y"], en, e.get("tipo") == "ammo-turret" or "turret" in e["name"])]
                 d, r, nom = min(p for _, p in riesgo); qr = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e, _ in riesgo).most_common())})"
-                mal.append(f"{qr}: inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}); rebuilding there would lose it again at once, and no tool can clear enemy nests or worms" + (f" (dismantle {n} or let the player clear the nest)" if n else " (let the player clear the nest)"))
+                mal.append(f"{qr}: inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}); rebuilding there would lose it again at once" + (f" (use clear_nests near {n} or dismantle {n})" if n else " (use clear_nests near a nearby construction)"))
                 if not L: continue
             q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
             try:

@@ -72,7 +72,7 @@ class Partida:
             if "power" not in f["conectado"] and f["clase"] in ("factory", "mine", "labs") and any(m["w"] or m["llena"] for m in D.values()) and not any(d_(m["otros"]).get("no_power") for m in D.values()) and not self.W.sin_luz(n): f["conectado"].append("power"); self.W.guarda()
             if n in rotas:
                 piez = ", ".join(f"{k} {i}" for i, k in Counter(e["name"] for e in rotas[n]).most_common())
-                if n in pel_c: d, ra, nom = pel_c[n]; r[n] = f"enemies destroyed {piez} of it, inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {ra:.0f}' if ra else ''}): repair will not rebuild them in its fire, and no tool can clear enemy nests or worms (dismantle {n} or let the player clear the nest)"
+                if n in pel_c: d, ra, nom = pel_c[n]; r[n] = f"enemies destroyed {piez} of it, inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {ra:.0f}' if ra else ''}): repair will not rebuild them in its fire (use clear_nests near {n}, or dismantle {n})"
                 else: r[n] = f"{'enemies' if any(e.get('enemigo') for e in rotas[n]) else 'something, not enemies,'} destroyed {piez} of it: repair puts them back"
                 continue
             if f["clase"] in ("factory", "mine", "power", "labs") and (not D or self._es_solar(f) and "solar-panel" not in D):
@@ -195,7 +195,7 @@ class Partida:
             f = {i: -(-n * 5 // 4) for i, n in self.W.cuentas(c, fundir=True, forzar=False, todo=True)[3].items() if n > 0}; f["coal"] = f.get("coal", 0) + 50
             l.append("There is no electricity yet, and labs need it. To start research by hand you need a power plant (power_plant with mw 1.8: one boiler, 2 steam engines, pump), " + ("" if tot else "a lab, ") + f"poles and 10 automation-science-pack. With what you have, still to gather for ALL of it, fuel included: about {', '.join(f'{n} {i}' for i, n in f.items())}. Gather each one in a single action, craft 1 more stone-furnace (the boiler takes one and you still need another to smelt), craft the plates in one go (that also unlocks the first technologies), then power_plant, labs, power for both, feed coal to the plant, craft and feed the packs, and research.")
         pel_c = self.W.peligro_caidos(C) if (C := self.W.caidos()) else {}
-        nota_c = "repair will not rebuild pieces inside range of an enemy nest or worm, and no tool can clear nests: dismantle them or let the player clear the nest." if pel_c and set(C) <= set(pel_c) else "repair puts safe pieces back if you have the materials (it skips pieces inside enemy nest or worm range), and defend puts turrets where a construction was attacked." if pel_c else "repair puts everything back if you have the materials, and defend puts turrets where a construction was attacked."
+        nota_c = "repair will not rebuild pieces inside range of an enemy nest or worm: use clear_nests or dismantle them." if pel_c and set(C) <= set(pel_c) else "repair puts safe pieces back if you have the materials (it skips pieces inside enemy nest or worm range: use clear_nests), and defend puts turrets where a construction was attacked." if pel_c else "repair puts everything back if you have the materials, and defend puts turrets where a construction was attacked."
         if C: l.append(f"{'ENEMIES HAVE' if any(e.get('enemigo') for L in C.values() for e in L) else 'SOMETHING, NOT ENEMIES, HAS'} DESTROYED {sum(map(len, C.values()))} of your pieces, now missing: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common(4))}{f' and {z} more' if (z := len(L) - sum(k for _, k in Counter(e['name'] for e in L).most_common(4))) else ''}" for n, L in C.items()) + ". Each one is marked with a ghost that keeps its place. A cut pole or belt also stops what comes after it. " + nota_c)
         self._rotas = set(C)
         if (G := getattr(self.W, "agotados", None)): l.append("Destroyed and NOT marked, because no ore is left under them: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).items())}" for n, L in G.items()) + ".")
@@ -260,7 +260,7 @@ class Partida:
                     j = i + 1
                     while j < len(l) and l[j].startswith("  "): j += 1
                     et = n if corto_id else cortos[n] + (" (no electricity)" if n in C and "power" in self.W.F[n]["conectado"] and any(d_(v["otros"]).get("no_power") for v in D[n].values()) and not any(v["w"] for v in D[n].values()) else "")
-                    msg = (f"enemies destroyed {len(C[n])} piece{'s' * (len(C[n]) != 1)}, inside range of {pel_c[n][2]} ({pel_c[n][0]:.0f} tiles away{f', range {pel_c[n][1]:.0f}' if pel_c[n][1] else ''}): repair skips it (dismantle {n} or clear the nest)" if n in pel_c else f"{'enemies' if any(e.get('enemigo') for e in C[n]) else 'something, not enemies,'} destroyed {len(C[n])} piece{'s' * (len(C[n]) != 1)} (repair)") if n in C else mal[n]
+                    msg = (f"enemies destroyed {len(C[n])} piece{'s' * (len(C[n]) != 1)}, inside range of {pel_c[n][2]} ({pel_c[n][0]:.0f} tiles away{f', range {pel_c[n][1]:.0f}' if pel_c[n][1] else ''}): repair skips it (use clear_nests or dismantle {n})" if n in pel_c else f"{'enemies' if any(e.get('enemigo') for e in C[n]) else 'something, not enemies,'} destroyed {len(C[n])} piece{'s' * (len(C[n]) != 1)} (repair)") if n in C else mal[n]
                     l[i:j] = [f"- {et}: PROBLEM: {msg}."]; plego = True; i += 1
                 else: i += 1
         if largo() and mal and C: pliega_mal(True)
@@ -356,6 +356,7 @@ class Partida:
         if k == "place_blueprint": return self._g(W.coloca_plano(str(a["name"]), "base" if str(a["near"]).lower() == "base" else self.fab(a["near"])))
         if k == "radar": return self._g(W.radar(a["toward"]))
         if k == "defend": return self._g(W.defiende(self.fab(a["factory"]), int(a["turrets"])))
+        if k == "clear_nests": return W.limpia_nidos(self.fab(a["near"]), a["turrets"], self.corre)
         if k == "repair": r = self._g(W.repara()); self._rotas = set(W.caidos()); return r
         if k == "dismantle": return W.desmonta(self.fab(a["factory"]))
         if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"])))
