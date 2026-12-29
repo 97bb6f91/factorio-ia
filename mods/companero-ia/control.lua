@@ -171,7 +171,12 @@ local function desmonta(s, f, d)
   for _, p in pairs(d.piezas) do
     fuera[p[1] .. p[2] .. "," .. p[3] .. (p[4] and "d" .. p[4] % 8 or "")] = true; sin_fantasma(s, f, p[1], p[2], p[3], nil, nil, p[4])
     local e = p[4] and s.find_entities_filtered{ name = p[1], position = { p[2], p[3] }, radius = .1, direction = p[4] }[1] or not p[4] and s.find_entity(p[1], { p[2], p[3] })      -- donde dos vías se cruzan hay dos raíles en el mismo sitio
-    if e and e.force == f and e.can_be_destroyed() then
+    if d.deshacer then      -- reposición de las piezas pagadas al iniciar una obra que no pudo terminar
+      if e and e.force == f then e.destroy{ raise_destroy = true } end
+      local q = { name = p[1], count = 1 }
+      if b.insert(q) == 0 then b.resize(#b + 1); b.insert(q) end
+      n = n + 1
+    elseif e and e.force == f and e.can_be_destroyed() then
       if e.mine{ inventory = b, force = true, raise_destroyed = true } then n = n + 1 else rotas = rotas + 1; e.destroy{ raise_destroy = true } end
     end
   end
@@ -283,39 +288,61 @@ local function caidos(s, f, d)
 end
 
 local function torretas(s, f, d)
-  local l, vis, n, m, v, k = {}, {}, 0, 0, 0, 0
-  if d.en then for _, p in pairs(d.en) do for _, e in pairs(s.find_entities_filtered{ force = f, type = "ammo-turret", position = p, radius = .3 }) do if not vis[e.unit_number or e] then vis[e.unit_number or e] = true; l[#l + 1] = e end end end
-  else l = s.find_entities_filtered{ force = f, type = "ammo-turret", area = d.area } end
-  for _, e in pairs(l) do local c = e.get_inventory(defines.inventory.turret_ammo).get_item_count(); n = n + 1; m = m + c; k = k + (e.kills or 0); if c < 3 then v = v + 1 end end
-  return { n = n, balas = m, vacias = v, muertos = k }
+  local l, vis, n, m, v, k, sin_luz = {}, {}, 0, 0, 0, 0, 0
+  local tipo = d.tipo or "ammo-turret"
+  if d.en then for _, p in pairs(d.en) do for _, e in pairs(s.find_entities_filtered{ force = f, type = tipo, position = p, radius = .3 }) do if not vis[e.unit_number or e] then vis[e.unit_number or e] = true; l[#l + 1] = e end end end
+  else l = s.find_entities_filtered{ force = f, type = tipo, area = d.area } end
+  for _, e in pairs(l) do
+    n = n + 1; k = k + (e.kills or 0)
+    if tipo == "ammo-turret" then local c = e.get_inventory(defines.inventory.turret_ammo).get_item_count(); m = m + c; if c < 3 then v = v + 1 end
+    elseif not e.is_connected_to_electric_network() or e.status == defines.entity_status.no_power or e.energy <= 0 then sin_luz = sin_luz + 1 end
+  end
+  return { n = n, balas = m, vacias = v, muertos = k, sin_luz = sin_luz }
 end
 
 -- Meter objetos a mano en laboratorios, calderas, hornos o silos.
+local rango_bala = { ["firearm-magazine"] = 1, ["piercing-rounds-magazine"] = 2, ["uranium-rounds-magazine"] = 3 }
 local function mete(s, f, d)
   local l, n = {}, 0
   if d.en then for _, p in pairs(d.en) do for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, position = p, radius = .3 }) do l[#l + 1] = e end end
   elseif d.parada then l = tren.carbon(s, d.parada, d.carbon); if #l == 0 then l = tren.locomotoras(s, d.parada) else for _, e in pairs(tren.locomotoras(s, d.parada)) do if e.get_fuel_inventory().is_empty() then l[#l + 1] = e end end end else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
-  local g, hueco, llena, comb = {}, 0, false, (prototypes.item[d.objeto] and prototypes.item[d.objeto].fuel_value or 0) > 0
-  local function entrada(e) return e.type == "rocket-silo" and e.get_inventory(defines.inventory.crafter_input) or e end
+  local g, hueco, llena, mejor, sin_sitio, cambia = {}, 0, false, false, false, {}
+  local comb = (prototypes.item[d.objeto] and prototypes.item[d.objeto].fuel_value or 0) > 0
+  local function entrada(e) return e.type == "rocket-silo" and e.get_inventory(defines.inventory.crafter_input) or e.type == "ammo-turret" and e.get_inventory(defines.inventory.turret_ammo) or e end
+  local function cuenta(e) return cambia[e] and 0 or entrada(e).get_item_count(d.objeto) end
   for _, e in pairs(l) do
-    if entrada(e).can_insert{ name = d.objeto, count = 1 } then
+    local inv = entrada(e)
+    if inv.can_insert{ name = d.objeto, count = 1 } then
       g[#g + 1] = e
-      if e.type == "ammo-turret" then hueco = hueco + e.get_inventory(defines.inventory.turret_ammo).get_insertable_count(d.objeto) end
-    elseif entrada(e).get_item_count(d.objeto) > 0 or (e.type == "ammo-turret" and not e.get_inventory(defines.inventory.turret_ammo).is_empty()) or (e.type == "container" and not e.get_inventory(defines.inventory.chest).is_empty()) or (comb and e.get_fuel_inventory() and not e.get_fuel_inventory().is_empty()) then
+      if e.type == "ammo-turret" then hueco = hueco + inv.get_insertable_count(d.objeto) end
+    elseif d.cambia and e.name == "gun-turret" and rango_bala[d.objeto] and inv[1].valid_for_read and rango_bala[inv[1].name] and inv[1].name ~= d.objeto then
+      local p = inv[1]
+      if rango_bala[d.objeto] < rango_bala[p.name] and p.count >= 5 then mejor = true
+      elseif bolsa().get_insertable_count{ name = p.name, quality = p.quality.name } < p.count then sin_sitio = true
+      else cambia[e] = true; g[#g + 1] = e; hueco = hueco + prototypes.item[d.objeto].stack_size end
+    elseif inv.get_item_count(d.objeto) > 0 or (e.type == "ammo-turret" and not inv.is_empty()) or (e.type == "container" and not e.get_inventory(defines.inventory.chest).is_empty()) or (comb and e.get_fuel_inventory() and not e.get_fuel_inventory().is_empty()) then
       llena = true
     end
   end
-  if d.mira then return { sitios = #l, caben = #g, hueco = hueco, llena = llena } end
+  if d.mira then return { sitios = #l, caben = #g, hueco = hueco, llena = llena, mejor = mejor, sin_sitio = sin_sitio } end
   local hay = d.pagado and d.cantidad or math.min(d.cantidad, materiales(s, f)[d.objeto] or 0)
-  local u, toc = {}, {}; for _, e in pairs(g) do u[#u + 1] = e end
+  if d.por_torreta then hay = math.min(hay, #g * d.por_torreta) end
+  local u, toc, dev = {}, {}, {}; for _, e in pairs(g) do u[#u + 1] = e end
   while n < hay and #u > 0 do      -- primero en las más vacías, y lo que no quepa en una pasa a las que aún tengan hueco
-    table.sort(u, function(a, b) return entrada(a).get_item_count(d.objeto) < entrada(b).get_item_count(d.objeto) end)
-    local m, j = entrada(u[1]).get_item_count(d.objeto), 1
-    while j < #u and entrada(u[j + 1]).get_item_count(d.objeto) == m do j = j + 1 end
-    local meta = j < #u and math.min(hay - n, j * (entrada(u[j + 1]).get_item_count(d.objeto) - m)) or (hay - n)
+    table.sort(u, function(a, b) return cuenta(a) < cuenta(b) end)
+    local m, j = cuenta(u[1]), 1
+    while j < #u and cuenta(u[j + 1]) == m do j = j + 1 end
+    local meta = j < #u and math.min(hay - n, j * (cuenta(u[j + 1]) - m)) or (hay - n)
     local sig, dado = {}, 0
     for i = 1, j do
       local e = u[i]; local inv = entrada(e); local k = math.min(math.ceil((meta - dado) / (j - i + 1)), meta - dado)
+      if k > 0 and cambia[e] then
+        local p = inv[1]; local nombre, total = p.name, p.count
+        local vuelto = bolsa().get_insertable_count{ name = nombre, quality = p.quality.name } >= total and bolsa().insert(p) or 0
+        if vuelto == total then p.clear(); cambia[e] = nil
+        else if vuelto > 0 then p.count = total - vuelto end; sin_sitio = true; k = 0 end
+        if vuelto > 0 then dev[nombre] = (dev[nombre] or 0) + vuelto end
+      end
       local c = k > 0 and inv.insert{ name = d.objeto, count = k } or 0
       n = n + c; dado = dado + c; if c > 0 then toc[e.unit_number or e] = true end
       if c == k and inv.can_insert{ name = d.objeto, count = 1 } then sig[#sig + 1] = e end
@@ -328,7 +355,7 @@ local function mete(s, f, d)
   if n > 0 and not d.pagado then cobra(s, f, { [d.objeto] = n }) end
   if n > 0 and d.parada then tren.combustible(s, d, d.objeto) end
   if d.pagado and n < d.cantidad then bolsa().insert{ name = d.objeto, count = d.cantidad - n } end      -- lo pagado que no cupo vuelve
-  return { n = n, sitios = sit, llena = todas }
+  return { n = n, sitios = sit, presentes = #l, llena = todas and not sin_sitio, devuelto = dev, sin_sitio = sin_sitio }
 end
 
 local function estado_ataque(s, f, d)

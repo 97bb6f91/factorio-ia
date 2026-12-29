@@ -25,11 +25,11 @@ ACCIONES = {
  "labs": ({"count": INT}, "Adds up to 20 labs. A new block takes all the planet's sciences, with up to eight separate lanes. When adding to existing labs, the program tries to give the new labs power and every science already in use or made by the base. For the first block, use power and connect or feed the science packs." + MANO),
  "gather": ({"item": T, "count": INT}, "Mines ore, stone or coal, or cuts wood, by hand. It takes game time."),
  "craft": ({"item": T, "count": INT}, "Makes items by hand from the stock, smelting plates too if there are stone furnaces and coal. It takes game time."),
- "feed": ({"item": T, "count": INT, "to": T}, "Puts items by hand into labs, boilers, furnaces, rocket silos or turrets. Use the construction name or \"labs\" for all labs. Missing magazines are crafted first."),
+ "feed": ({"item": T, "count": INT, "to": T}, "Puts items into labs, boilers, furnaces, rocket silos or gun turrets. Use the construction name or \"labs\" for all labs. Gun turrets return replaced magazines to stock and keep better magazines while they have at least five."),
  "research": ({"names": L}, "Replaces the research queue. It holds 7 technologies at most."),
  "wait": ({"minutes": NUM}, "Lets the game run, 1 to 30 minutes, and returns the new status. It stops early if enemies start to destroy one of your constructions. Time only passes with wait and with hand work."),
  "repair": ({}, "Puts back everything of yours that enemies have destroyed (the status says what is missing, and a ghost keeps the place of each piece), except drills with no ore left under them, puts a pump in pipe networks that grew over the length limit of the game, loading 10 magazines into each rebuilt gun turret when materials allow and paying everything from the stock." + MANO),
- "defend": ({"factory": T, "turrets": INT}, "Places gun turrets with 10 magazines each to protect one of your constructions: where it was attacked in the last 20 minutes, or else next to it on the side of the nearest known enemy nest. When they run low, feed them firearm-magazine. Missing turrets or magazines are made by hand first at a player's speed; a factory connected to stock avoids that wait."),
+ "defend": ({"factory": T, "turrets": INT, "kind": {"type": "string", "enum": ["gun-turret", "laser-turret"]}}, "Protects a construction with gun turrets by default, using 10 magazines each. Uses piercing rounds if stock covers the group. Laser turrets join the base electric network and need no ammunition."),
  "clear_nests": ({"near": T, "turrets": INT}, "Attacks a known group of enemy nests and worms: first the one that keeps repair from putting back pieces of that construction, or else the nearest within 150 tiles of it, in waves of gun turrets (1 to 20, 10 magazines each), then picks surviving turrets and unused magazines back up. Missing turrets or magazines are made by hand first at a player's speed before the attack starts; a factory connected to stock avoids that wait. Spends magazines and loses turrets in the fight, enemies may attack back while time runs, and the nests must already be explored."),
  "radar": ({"toward": {"type": "string", "enum": ["north", "south", "east", "west", "base"]}}, "Places a radar at the edge of the base on that side (or in its middle, with \"base\") and gives it power. It uncovers the land around it little by little, up to 450 tiles away, and the status says which free ore patches are known. Several radars share the work and go faster. Each uses 0.3 MW all the time." + MANO),
  "dismantle": ({"factory": T}, "Removes one of your constructions with its belts and gives the materials back. With \"factory\":\"plan\" it drops a plan of several factories that is still being designed."),
@@ -38,9 +38,10 @@ ACCIONES = {
  "answer": ({"text": T}, "Your report to the user, in Spanish: what you decided, what you did, what changed in the numbers and what you would do next. State only what the results show."),
 }
 def esquema(n):
-    p = ACCIONES[n][0]; return {"type": "object", "properties": p, "required": list(p), "additionalProperties": False}
+    p = ACCIONES[n][0]; return {"type": "object", "properties": p, "required": [k for k in p if k not in ("available", "kind")], "additionalProperties": False}
 def _molde(n):
-    e = esquema(n); return {**e, "properties": {"action": {"const": n}, **e["properties"]}, "required": ["action", *e["required"]]}
+    p = {k: {"anyOf": [t, {"type": "null"}]} if k in ("available", "kind") else t for k, t in ACCIONES[n][0].items()}
+    return {"type": "object", "properties": {"action": {"const": n}, **p}, "required": ["action", *p], "additionalProperties": False}
 MOLDE = {"type": "json_schema", "json_schema": {"name": "action", "strict": True, "schema": {"anyOf": [_molde(n) for n in ACCIONES]}}}
 
 def _ej(n):
