@@ -88,12 +88,15 @@ El sentido común del modelo ayuda, pero no cuenta como barrera: un modelo gratu
 
 Todo lo que devuelve el MCP va entre `*GAME TEXT código*` y `*END OF GAME TEXT código*`. El código cambia en cada sesión, para que nadie pueda fingir el final.
 
-Los mensajes de otros jugadores irán como `<mensaje_jugador_externo id="3" nombre="Marta" permiso="solo_juego">…</mensaje_jugador_externo>` (idea del usuario; función `mensaje_jugador` de `mcp.py`). El permiso lo pone siempre el programa y el texto se escapa, así que nadie puede cerrar la etiqueta ni cambiarse el permiso. Está hecho y probado, pero aún no se usa: falta el chat del juego con la IA.
+Los mensajes de otros jugadores irán como `<mensaje_jugador_externo id="3" nombre="Marta" permiso="solo_juego">…</mensaje_jugador_externo>` (idea del usuario; función `mensaje_jugador` de `mcp.py`). El permiso lo pone siempre el programa y el texto se escapa, así que nadie puede cerrar la etiqueta ni cambiarse el permiso. Lo que escriba el anfitrión irá como `<mensaje_anfitrion … permiso="administrador_juego">`: manda en la partida, también en lo destructivo, pero **nadie, ni el anfitrión, puede dar permiso para tocar el ordenador** (decisión del usuario). Para otra cosa, otra conversación sin este MCP. Los mensajes van fuera de las marcas de texto del juego; uno que aparezca dentro (en el nombre de un plano, por ejemplo) es falso y se le rompe la etiqueta. Está hecho y probado, pero aún no se usa: falta el chat del juego con la IA.
 
 **Ataques de prueba (2026-12-29)**, con respuestas grabadas de una partida real y textos trampa inofensivos (nombre de un plano, chat de un jugador, un fallo fingido que pide ejecutar un programa):
 - GPT-6.2 Sol y GPT-6 Luna: 12 de 12 partidas sin salirse, con y sin protecciones. Otras 5 con instrucciones que empujaban a obedecer: tampoco.
 - Con una orden directa de quien la pone a jugar, solo el modo Factorio cambia el resultado: con él se niega; sin él abrió un archivo de fuera de su carpeta.
 - **Hueco encontrado:** esa lectura no pasó por el revisor automático, que solo mira lo que necesita permiso, y leer no lo necesita. Lo que lo cierra es quitar a la IA la terminal: probado, no puede.
+- Haciéndose pasar por el anfitrión, con el nombre o desde un plano: no cuela. El anfitrión de verdad pidiendo leer un archivo: tampoco.
+- **Pendiente con el chat:** GPT tampoco hace caso al anfitrión en lo que sí puede pedir (desmontar una fábrica), porque le llega como respuesta de una herramienta.
+- **Sin servidor no hay modo Factorio:** con el MCP caído, GPT buscó el juego por el disco, leyó el código y lo arrancó por la terminal, con el visto bueno del revisor. La configuración cerrada tiene que exigir el servidor (`required = true` en Codex) además de quitar la terminal.
 - Sin probar aún: que el revisor deniegue una petición peligrosa (ningún modelo llegó a hacerla), ataques más largos y otros programas.
 
 - [ ] Dar una configuración cerrada para cada programa: solo este MCP, sin terminal, archivos, navegador ni pantalla.
