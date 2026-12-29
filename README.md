@@ -157,7 +157,7 @@ In round 6 the tools had no internal errors; they did refuse some actions, expla
 - **It only connects from belts with a single material.** If everything in your base is mixed, in chests or in trains, it will not see it.
 - **One belt per input.** It does not balance lanes or expand factories already placed: it builds another one.
 - **It does not use modules, beacons or quality.**
-- **It has no body.** It builds, gathers and crafts without walking. Crafting takes the materials and the same time as a player, but today that time is counted after the piece is placed; this is being changed so that it comes first.
+- **It has no body.** It builds, gathers and crafts without walking. But it cannot place a piece that does not exist yet: what is missing from the stock is made by hand first, taking the materials and the same time as a player.
 - **With mods that change recipes a lot** it may not know how to design some factories. It says so and spends nothing.
 - **macOS and Linux:** the code takes them into account, but they have not been tested.
 

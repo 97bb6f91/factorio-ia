@@ -897,6 +897,58 @@ def con_juego(J, mira):
     finally: W.F.clear(); W.F.update(F0_); W.caidos = cai_; W.guarda()
     mira("estado: con 120 construcciones rotas a la vez cabe en una respuesta (8500 letras)", len(es_) <= 8500, len(es_))
     mira("estado: y nombra cada una de las rotas, y dice que repair las rehace", all(re.search(rf"\b{n_}\b", es_) for n_ in rot_) and "ENEMIES HAVE DESTROYED" in es_ and "repair" in es_, [n_ for n_ in rot_ if not re.search(rf"\b{n_}\b", es_)][:9])
+    # MANO (regla del dueño, escrita por Claude): lo que falta se fabrica a mano ANTES de colocarlo; lo que ya está hecho se pone al momento
+    F0_ = dict(W.F); cor_ = J.corre; vis_ = []; quita_ = W.mod("materiales").get("gun-turret", 0); nmin_ = lambda: int(W.L(S + 'rcon.print(s.count_entities_filtered{name="gun-turret",force=f})'))
+    try:
+        sit_ = W.J(S + 'local q=s.find_non_colliding_position("rocket-silo",{%d,%d},200,4) rcon.print(helpers.table_to_json{math.floor(q.x),math.floor(q.y)})' % (int(W.centro()[0]) + 60, int(W.centro()[1]) + 120)); xm_, ym_ = sit_
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{force=f,type={"container","logistic-container"}}) do e.remove_item{name="gun-turret",count=100000} end for _,p in pairs(game.players) do p.remove_item{name="gun-turret",count=100000} end local c0=s.find_entities_filtered{name="steel-chest"}[1] local c=s.create_entity{name="steel-chest",position=s.find_non_colliding_position("steel-chest",c0.position,30,1),force=f} for k,n in pairs{["iron-plate"]=600,["copper-plate"]=300,["iron-gear-wheel"]=200,["firearm-magazine"]=200} do c.insert{name=k,count=n} end rcon.print(1)')
+        W.F["F970"] = {**base, "clase": "factory", "item": "iron-plate", "por_min": 60, "conectado": ["power"], "caja": [xm_ - 3, ym_ - 3, xm_ + 3, ym_ + 3], "piezas": []}; W.guarda(); t0_ = nmin_(); hay_ = W.mod("materiales").get("gun-turret", 0)
+        def espia_(m, *a, **k): vis_.append((round(m * 60), nmin_() - t0_)); return cor_(m, *a, **k)
+        J.corre = espia_; tk_ = int(W.L("rcon.print(game.tick)")); ra_ = J.ejecuta({"action": "defend", "factory": "F970", "turrets": 2}); tk2_ = int(W.L("rcon.print(game.tick)")); pas_ = [v for v in vis_ if v[0] >= 5]
+        mira("mano: sin torretas hechas, primero pasa el tiempo de fabricarlas y después se colocan", hay_ == 0 and ra_.startswith("PLACED") and nmin_() - t0_ == 2 and pas_ and all(v[1] == 0 for v in pas_) and (tk2_ - tk_) / 60 >= 15 and ra_.count("hand work took") == 1, (hay_, ra_, vis_, (tk2_ - tk_) / 60))
+        for n_ in [n for n in W.F if n not in F0_ and n != "F970"]: W.quita(n_) if hasattr(W, "quita") else None
+        W.L(S + 'local c=s.find_entities_filtered{name="steel-chest"}[1] for _,c in pairs(s.find_entities_filtered{name="steel-chest"}) do if c.can_insert{name="gun-turret",count=2} then c.insert{name="gun-turret",count=2} break end end rcon.print(1)')
+        vis_.clear(); t0_ = nmin_(); rb_ = J.ejecuta({"action": "defend", "factory": "F970", "turrets": 2}); mira("mano: con las torretas ya hechas se colocan al momento, sin gastar tiempo", rb_.startswith("PLACED") and nmin_() - t0_ == 2 and not [v for v in vis_ if v[0] >= 5] and "hand work" not in rb_, (rb_, vis_))
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{force=f,type={"container","logistic-container"}}) do e.remove_item{name="gun-turret",count=100000} end rcon.print(1)'); mt_ = W.mod("materiales").get("iron-plate", 0); tk_ = int(W.L("rcon.print(game.tick)")); rc_ = J.ejecuta({"action": "clear_nests", "near": "F970", "turrets": 4}) if not W._enemigos() else "NOT DONE: hay nidos"
+        mira("mano: lo que se rechaza no fabrica nada ni gasta tiempo", rc_.startswith("NOT DONE") and W.mod("materiales").get("iron-plate", 0) == mt_ and int(W.L("rcon.print(game.tick)")) - tk_ < 120, (rc_, mt_, W.mod("materiales").get("iron-plate", 0)))
+    finally:
+        J.corre = cor_; W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="gun-turret",area={{%d,%d},{%d,%d}}}) do e.destroy() end rcon.print(1)' % (xm_ - 40, ym_ - 40, xm_ + 40, ym_ + 40)); W.F.clear(); W.F.update(F0_); W.guarda(); W.caidos()
+    # mano extra: clear_nests fabrica torretas y munición antes de poner ninguna; si el mapa cambia mientras fabrica, lo fabricado queda en stock
+    F0_ = dict(W.F); cor_ = J.corre; lxy_ = lx, ly; cx_, cy_ = (int(v) for v in W.centro()); lx, ly = cx_ + 520, cy_ - 520
+    dan_ = W.J(S + 'local o={f.get_ammo_damage_modifier("bullet"),f.get_turret_attack_modifier("gun-turret"),f.get_gun_speed_modifier("bullet")} f.set_ammo_damage_modifier("bullet",.6) f.set_turret_attack_modifier("gun-turret",.6) f.set_gun_speed_modifier("bullet",.8) rcon.print(helpers.table_to_json(o))')
+    vis_n = []
+    try:
+        for k_ in ("gun-turret", "firearm-magazine", "piercing-rounds-magazine"):
+            if (q_ := hay().get(k_, 0)): W.mod("cobra", q={k_: q_})
+        W.L(S + 'local X,Y=%d,%d s.request_to_generate_chunks({X,Y},7) s.force_generate_chunk_requests() for _,e in pairs(s.find_entities_filtered{force="enemy",position={X,Y},radius=330}) do e.destroy() end for v=1,2 do for _,e in pairs(s.find_entities{{X-100,Y-80},{X+80,Y+80}}) do if e.valid and e.type~="character" then e.destroy() end end local t={} for i=-100,80 do for j=-80,80 do t[#t+1]={name="grass-1",position={X+i,Y+j}} end end s.set_tiles(t) end for _,q in pairs{{"biter-spawner",0,0},{"small-worm-turret",-7,3}} do s.create_entity{name=q[1],position={X+q[2],Y+q[3]},force="enemy"} end s.create_entity{name="iron-chest",position={X-70.5,Y+.5},force=f} f.chart(s,{{X-90,Y-70},{X+70,Y+70}}) local c0=s.find_entities_filtered{name="steel-chest"}[1] local c=s.create_entity{name="steel-chest",position=s.find_non_colliding_position("steel-chest",c0.position,30,1),force=f} for k,n in pairs{["iron-plate"]=600,["copper-plate"]=300,["iron-gear-wheel"]=200} do c.insert{name=k,count=n} end rcon.print(1)' % (lx, ly)); J.corre(.05)
+        W.F["F991"] = {**base, "clase": "factory", "item": "iron-gear-wheel", "conectado": ["power"], "caja": [lx - 71, ly, lx - 70, ly + 1], "piezas": [["iron-chest", lx - 70.5, ly + .5]]}; W.guarda()
+        zon_m = lambda t, fz: int(W.L(S + 'rcon.print(s.count_entities_filtered{type=%s,force="%s",area={{%d,%d},{%d,%d}}})' % (t, fz, lx - 100, ly - 80, lx + 80, ly + 80)))
+        def espia_n(m, *a, **k): vis_n.append((round(m * 60), zon_m('"ammo-turret"', "player"), zon_m('{"unit-spawner","turret"}', "enemy"))); return cor_(m, *a, **k)
+        J.corre = espia_n; rn_ = J.ejecuta({"action": "clear_nests", "near": "F991", "turrets": 4})
+        mano_n = [v for v in vis_n if v[0] >= 10]
+        mira("mano: clear_nests fabrica antes de colocar ninguna torreta del ataque", rn_.startswith("CLEARED") and mano_n and vis_n[0][0] >= 10 and vis_n[0][2] == 2 and all(v[1] == 0 for v in mano_n) and zon_m('{"unit-spawner","turret"}', "enemy") == 0 and zon_m('"ammo-turret"', "player") == 0 and rn_.count("The hand work took") == 1, (rn_, vis_n))
+    finally:
+        J.corre = cor_; W.F.clear(); W.F.update(F0_); W.guarda(); W.L(S + 'f.set_ammo_damage_modifier("bullet",%s) f.set_turret_attack_modifier("gun-turret",%s) f.set_gun_speed_modifier("bullet",%s) rcon.print(1)' % tuple(dan_)); W.L(S + 'for _,e in pairs(s.find_entities_filtered{force="enemy",position={%d,%d},radius=330}) do e.destroy() end for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % (lx, ly, lx - 100, ly - 80, lx + 80, ly + 80))
+        for k_ in ("gun-turret", "firearm-magazine", "piercing-rounds-magazine"):
+            if (q_ := hay().get(k_, 0)): W.mod("cobra", q={k_: q_})
+        W.caidos(); J._rotas = set(W.caidos()); lx, ly = lxy_
+    F0_ = dict(W.F); cor_ = J.corre; puesto_m = []
+    try:
+        for k_ in ("gun-turret",):
+            if (q_ := hay().get(k_, 0)): W.mod("cobra", q={k_: q_})
+        W.L(S + 'local c0=s.find_entities_filtered{name="steel-chest"}[1] local c=s.create_entity{name="steel-chest",position=s.find_non_colliding_position("steel-chest",c0.position,30,1),force=f} for k,n in pairs{["iron-plate"]=400,["copper-plate"]=200,["iron-gear-wheel"]=100,["firearm-magazine"]=100} do c.insert{name=k,count=n} end rcon.print(1)')
+        W.F["F970"] = {**base, "clase": "factory", "item": "iron-plate", "por_min": 60, "conectado": ["power"], "caja": [xm_ - 3, ym_ - 3, xm_ + 3, ym_ + 3], "piezas": []}; W.guarda()
+        h0_m = hay(); n0_m = int(W.L(S + 'rcon.print(s.count_entities_filtered{name="gun-turret",force=f})'))
+        def espia_m(m, *a, **k):
+            if not puesto_m and m * 60 >= 5:
+                puesto_m.append(1); W.L(S + 'local X,Y=%d,%d for i=-13,13 do for j=-13,13 do if math.abs(i)>3 or math.abs(j)>3 then s.create_entity{name="stone-wall",position={X+i+.5,Y+j+.5},force=f} end end end rcon.print(1)' % (xm_, ym_))
+            return cor_(m, *a, **k)
+        J.corre = espia_m; rm_ = J.ejecuta({"action": "defend", "factory": "F970", "turrets": 2}); h1_m = hay(); n1_m = int(W.L(S + 'rcon.print(s.count_entities_filtered{name="gun-turret",force=f})'))
+        mira("mano: si el mapa cambia mientras fabrica y se rechaza la obra, lo fabricado queda en stock y se avisa", puesto_m and rm_.startswith("NOT DONE") and "stays in stock" in rm_ and "gun-turret" in rm_ and rm_.count("The hand work took") == 1 and h1_m.get("gun-turret", 0) == 2 and h1_m.get("firearm-magazine", 0) == h0_m.get("firearm-magazine", 0) and n1_m == n0_m and set(W.F) == set(F0_) | {"F970"}, (rm_, h0_m.get("gun-turret"), h1_m.get("gun-turret"), h0_m.get("firearm-magazine"), h1_m.get("firearm-magazine"), n0_m, n1_m))
+    finally:
+        J.corre = cor_; W.L(S + 'for _,e in pairs(s.find_entities_filtered{name={"gun-turret","stone-wall"},area={{%d,%d},{%d,%d}}}) do e.destroy() end rcon.print(1)' % (xm_ - 16, ym_ - 16, xm_ + 16, ym_ + 16)); W.F.clear(); W.F.update(F0_); W.guarda()
+        if (q_ := hay().get("gun-turret", 0)): W.mod("cobra", q={"gun-turret": q_})
+        W.caidos(); J._rotas = set(W.caidos())
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

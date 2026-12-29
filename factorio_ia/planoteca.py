@@ -86,7 +86,7 @@ class Planoteca:
         if p.get("calidad"): raise NoSePuede("this blueprint asks for pieces of a quality above normal, and the stock is counted without quality")
         if mal: raise NoSePuede("these recipes of the blueprint are locked: " + ", ".join(f"{r} (research {self.C.tec.get(r, 'something')})" for r in mal[:6]))
         if (z := [i for i in p["piezas"] if "rail" in i or i in ("train-stop", "locomotive", "cargo-wagon", "fluid-wagon")]): raise NoSePuede(f"it has tracks or trains ({', '.join(z[:3])}): those are only laid by train, which keeps the signals safe")
-        self.paga(coste); textos = self._textos(); giro, r, porque = 0, None, "no free place of that size"
+        g, prepara, cobra = self._paga(coste); textos = self._textos(); giro, r, porque = 0, None, "no free place of that size"
         for _ in range(2):
             w, h = (p["h"], p["w"]) if giro % 8 else (p["w"], p["h"])
             for x, y in self.sitios(w, h, c)[:6]:
@@ -97,8 +97,10 @@ class Planoteca:
             S = [s for s in r["bocas"]["sale"] or [] if len(s["items"]) == 1]
             if giro or not S or any(s["d"] == E for s in S): break
             giro = (E - S[0]["d"]) % 16; self.mod("quita_plano")      # se gira para que su salida mire al este, por donde salen todas las construcciones
-        try: g, cobra = self.paga(coste)
-        except Exception: self.mod("quita_plano"); raise
+        if prepara.hecho:
+            self.mod("quita_plano"); hechas = prepara()
+            r = self.mod("pon_plano", textos=textos, nombre=p["n"], x=x, y=y, dir=giro)
+            if r.get("mal"): raise NoSePuede("the game refuses the blueprint after crafting, nothing was built: " + "; ".join(r["mal"])[:300] + self._aviso_hechas(hechas))
         cobra(); self.mod("vale_plano"); L = r["l"]; B = r["bocas"]; S = sorted((s for s in B["sale"] or [] if len(s["items"]) == 1 and s["d"] == E), key=lambda s: -sal.get(s["items"][0], 0)); F = [q for q in B["fluidos"] or []]
         tubo = next((q for q in F if not q["entra"] and q["fluido"] in sal), None); s = S[0] if S else None
         item = s["items"][0] if s else tubo["fluido"] if tubo else max(sal, key=sal.get) if sal else p["n"]; fabrica = item in sal

@@ -216,6 +216,7 @@ end
 local function fabrica(s, f, d)
   local b, dentro = bolsa(), {}
   for i, n in pairs(d.sale) do local k = b.insert{ name = i, count = n }; dentro[i] = k; if k < n then for j, m in pairs(dentro) do if m > 0 then b.remove{ name = j, count = m } end end return { llena = true } end end      -- antes de gastar nada, que quepa
+  if d.mira then for j, m in pairs(dentro) do if m > 0 then b.remove{ name = j, count = m } end end return { ok = true } end
   cobra(s, f, d.gasta)
   return { nuevas = apunta(s, f, d.cuenta) }
 end
@@ -366,7 +367,7 @@ remote.add_interface("companero_ia", {
   zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), estado_ataque = con(estado_ataque), recoge_ataque = con(recoge_ataque), fabrica = con(fabrica), mete = con(mete),
   tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), semaforos_antes = con(tren.semaforos_antes), cambia_semaforos = con(function(s, f, d) return tren.cambia_semaforos(s, f, d, bolsa(), cobra) end), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
   materiales = con(function(s, f) return materiales(s, f) end),
-  cobra = con(function(s, f, d) local r = cobra(s, f, d.q); for i, n in pairs(d.sale or {}) do bolsa().insert{ name = i, count = n } end return { falta = r.falta, nuevas = apunta(s, f, d.cuenta or {}) } end),
+  cobra = con(function(s, f, d) local r = cobra(s, f, d.q); local b = bolsa() for i, n in pairs(d.sale or {}) do local k = b.insert{ name = i, count = n } if k < n then for _, e in pairs(cofres(s, f)) do if k >= n then break end k = k + e.insert{ name = i, count = n - k } end end end return { falta = r.falta, nuevas = apunta(s, f, d.cuenta or {}) } end),
   -- En un mapa recién creado, sin jugadores, se explora el principio como haría uno al llegar.
   empieza = con(function(s, f)
     bolsa(); if #game.players > 0 or storage.explorado then return { ok = true } end

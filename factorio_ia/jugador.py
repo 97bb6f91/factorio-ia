@@ -40,7 +40,7 @@ PRUEBA = 15          # minutos de juego que una obra tiene que seguir funcionand
 class Partida:
     ini = None          # lo que investigaban los laboratorios la primera vez que se miraron
     def __init__(self):
-        p = config.puerto("partida_rcon"); self.C = Consulta(p); self.T = Terreno(p); self.W = Mundo(self.C, self.T); nuevo = self.W.mod("empieza").get("nuevo")
+        p = config.puerto("partida_rcon"); self.C = Consulta(p); self.T = Terreno(p); self.W = Mundo(self.C, self.T); self.W._corre = lambda *a, **k: self.corre(*a, **k); nuevo = self.W.mod("empieza").get("nuevo")
         self.H = Herramientas(self.C); self.vel = config.lee()["partida"]["velocidad"]; self.avisado = False; self.obra = None; self.pausa()
         if nuevo: self.corre(.05)          # el mapa explorado no aparece hasta que pasa algún instante
     def pausa(self): self.W.L("game.tick_paused=true rcon.print(1)")
@@ -374,10 +374,10 @@ class Partida:
         return (b - a) / 3600
     def _cobra_tiempo(self):
         """El trabajo a mano pendiente pasa como tiempo de juego."""
-        s = self.W.segundos
-        if s < 1: return ""      # menos de un segundo no se perdona: se suma a lo siguiente
-        self.W.segundos = 0.0
-        return f" The hand work took {self.corre(s / 60):.1f} minutes."
+        s, m = self.W.segundos, self.W.mano_min
+        if s >= 1: self.W.segundos = 0.0; m += self.corre(s / 60)
+        self.W.mano_seg = self.W.mano_min = 0.0
+        return f" The hand work took {m:.1f} minutes." if m else ""
 
     # --- lo que hace
     def coloca(self):
@@ -408,9 +408,12 @@ class Partida:
         return mal, m
     def ejecuta(self, a):
         """Hace una acción y devuelve el texto para la IA. Un fallo del programa se cuenta como tal, sin tirar la partida."""
+        self.W.mano_seg = self.W.mano_min = 0.0; self.W.hechas_mano = Counter()
         n0 = len(self.W.nuevas)
         try: t = self._hace(a)
         except NoSePuede as e: t = f"NOT DONE: {e}."
+        if self.W.hechas_mano and "stays in stock" not in t: t = t.rstrip(".") + self.W._aviso_hechas(self.W.hechas_mano) + "."
+        self.W.hechas_mano = Counter()
         t += self._cobra_tiempo()
         if a.get("action") not in ("status", "wait"):
             C = self.W.caidos()
@@ -483,7 +486,9 @@ class Partida:
                 except NoSePuede as e:
                     if not hay: raise NoSePuede(f"there is no {it} in stock, and it was not possible to make it: {e}")
             r = W.mod("mete", objeto=it, cantidad=a["count"], tipos=tipos, **donde)
-            if not r["n"]: raise NoSePuede(f"there is no {it} in stock" + (": gather it first" if it in self.C.d["crudos"] else ": make it first with craft" if self.C.recetas(it) else "") if not W.mod("materiales").get(it) else f"nothing there takes {it}")
+            if not r["n"]:
+                if antes: raise NoSePuede(f"{antes.rstrip()} Nothing there could take {it} after crafting; what was crafted stays in stock")
+                raise NoSePuede(f"there is no {it} in stock" + (": gather it first" if it in self.C.d["crudos"] else ": make it first with craft" if self.C.recetas(it) else "") if not W.mod("materiales").get(it) else f"nothing there takes {it}")
             if f and f["clase"] == "train": f["fuel"] = it; W.guarda()
             tiempo = self._cobra_tiempo()
             if not tiempo: self.corre(.05)          # unos segundos, para que el estado ya lo cuente
@@ -537,14 +542,15 @@ class Partida:
         g, hecho, seg, falta = self.W.cuentas({it: n}, fundir=True)
         if falta or not hecho: raise NoSePuede(f"cannot make {n} {it} by hand: " + ("missing " + ", ".join(f"{b} {a}" for a, b in falta.items()) if falta and it not in falta else "it is not made by hand, or it is not unlocked, or it needs a stone-furnace in stock"))
         T = self.W.mod("materiales"); hornos = max(1, min(8, sum((T if isinstance(T, dict) else {}).get(h, 0) for h in ("stone-furnace", "steel-furnace")))); funde = any("smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"] for i in hecho)
-        if self.W.segundos + seg > TOPE_MANO:
-            caben = int(n * max(0, TOPE_MANO - self.W.segundos) / seg) if seg > 0 else 0
-            raise NoSePuede(f"crafting {n} {it} by hand would take {(self.W.segundos + seg) / 60:.0f} minutes (limit is {TOPE_MANO // 60} minutes per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" + (f": craft at most {caben} at once" if caben else ""))
+        if self.W.mano_seg + self.W.segundos + seg > TOPE_MANO:
+            caben = int(n * max(0, TOPE_MANO - self.W.mano_seg - self.W.segundos) / seg) if seg > 0 else 0
+            raise NoSePuede(f"crafting {n} {it} by hand would take {(self.W.mano_seg + self.W.segundos + seg) / 60:.0f} minutes (limit is {TOPE_MANO // 60} minutes per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" + (f": craft at most {caben} at once" if caben else ""))
         # lo que se fabrica de más se queda en la bolsa
         sobra = getattr(self.W, "sobra", {}); fund = f" Smelted in {hornos} furnace{'s' * (hornos != 1)} at once, all you have in stock (8 at most): with more it takes less." if funde else ""
-        sale = {**sobra, it: hecho.get(it, n)}; r = self.W.mod("fabrica", gasta=g, sale=sale, cuenta=hecho)
-        if r.get("llena"): raise NoSePuede(f"there is no room for {sale[it]:g} {it} in your bag; nothing was spent")
-        self.W.segundos += seg; self.W.nuevas += l_(r["nuevas"])
+        sale = {**sobra, it: hecho.get(it, n)}
+        if self.W.mod("fabrica", sale=sale, mira=True).get("llena"): raise NoSePuede(f"there is no room for {sale[it]:g} {it} in your bag; nothing was spent")
+        self.W.mod("cobra", q=g); self.W._avanza(seg); r = self.W.mod("cobra", q={}, sale=sale, cuenta=hecho)
+        self.W.nuevas += l_(r["nuevas"])
         return f"CRAFTED {sale[it]:g} {it} by hand. Used: " + ", ".join(f"{b} {a}" for a, b in g.items()) + f". {self.W.mod('materiales').get(it, 0)} {it} in stock now.{fund}"
     def item(self, x):
         i = self.C.id(x)

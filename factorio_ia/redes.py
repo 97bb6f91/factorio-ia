@@ -235,7 +235,8 @@ class Redes:
         if pon:
             self._cambiadas = []; r = self.mod("semaforos_antes", puntos=[list(c) for c in cortes]); S = list(r["s"] or [])
             if r["faltan"]: from .mundo import NoSePuede; raise NoSePuede("a crossing would have no signal before it")
-            g, cobra = self.paga({"rail-chain-signal": len(S)}) if S else ({}, None)
+            if S and hasattr(self, "_paga"): g, prepara, cobra = self._paga({"rail-chain-signal": len(S)}); prepara()
+            else: g, cobra = self.paga({"rail-chain-signal": len(S)}) if S else ({}, None)
         else: S, g, cobra = self._cambiadas, {}, None
         if not S: return {}
         a, b = ("rail-signal", "rail-chain-signal") if pon else ("rail-chain-signal", "rail-signal"); H = list(self.mod("cambia_semaforos", s=[list(q) for q in S], nombre=b, paga=not pon)["hechas"] or [])
@@ -269,10 +270,11 @@ class Redes:
         from .mundo import NoSePuede
         self._cambiadas = []      # lo que cambiara una obra anterior no se deshace con esta
         todas = ents_r + ents_l; cuenta = lambda L: {"railes": sum(e["name"] in RAILES for e in L), "semaforos": sum("signal" in e["name"] for e in L)}
-        abre = muro + muro_r
-        if abre: self.mod("desmonta", piezas=[w[:3] for w in abre])
-        try: gasto = Counter(self.construye(todas))
-        except NoSePuede: self._muro(abre); raise
+        abre = muro + muro_r; abierto = []
+        try: gasto = Counter(self.construye(todas, antes=lambda: (self.mod("desmonta", piezas=[w[:3] for w in abre]), abierto.append(1))) if abre else self.construye(todas))
+        except NoSePuede:
+            if abierto: self._muro(abre)
+            raise
         def quita(por): self.mod("quita_tren", parada=pa["parada"]); self._cadenas(cortes, todas, False); self.mod("desmonta", piezas=self._lista(todas)); self._muro(abre); raise NoSePuede(por + ". Everything new was removed and is back in stock")
         try:
             self._cablea(cables)

@@ -119,10 +119,11 @@ class Trenes(Redes):
 
     def _pon_tren(self, des, total, item, pa, pb, ents, cables, casillas, largo, cinta, mueve, fuel, E, muro=()):
         from .mundo import NoSePuede
-        todas = list(ents)
-        if muro: self.mod("desmonta", piezas=[w[:3] for w in muro])
-        try: gasto = Counter(self.construye(ents))
-        except NoSePuede: self._muro(muro); raise
+        todas = list(ents); abierto = []
+        try: gasto = Counter(self.construye(ents, antes=lambda: (self.mod("desmonta", piezas=[w[:3] for w in muro]), abierto.append(1))) if muro else self.construye(ents))
+        except NoSePuede:
+            if abierto: self._muro(muro)
+            raise
         def quita(por): self.mod("quita_tren", parada=pa["parada"]); self.mod("desmonta", piezas=self._lista(todas)); self._muro(muro); raise NoSePuede(por + ". Everything new was removed and is back in stock")
         try:
             self._cablea(cables)
