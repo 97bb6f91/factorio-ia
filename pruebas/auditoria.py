@@ -475,6 +475,17 @@ def con_juego(J, mira):
         W.caudal = ca0_; W.F.pop("F945", None)
         W.L(S + 'f.inserter_stack_size_bonus=%d for _,e in pairs(s.find_entities_filtered{area={{%d-12,%d-8},{%d+10,%d+6}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (b0_, lx, ly, lx, ly))
     mira("gasto: cuenta el cuello de botella intermedio, los brazos y el tope del simulador sin falsos avisos", g1_ == 630.0 and g2_ == 168.0 and g3_ == 166.25 and "not enough" not in fl1_ and "uses up to 166/min" in fl2_ and "not enough" in fl2_ and g4_ == min(630.0, round(168.0 * (1 + b0_), 1)), (g1_, g2_, g3_, fl1_, fl2_, g4_, b0_))
+    # el estado sigue listando las vetas libres y otros recursos conocidos aunque no quede ningún radar en pie
+    cx_, cy_ = W.centro(); ox_, oy_ = map(int, W.L(S + 'local cx,cy=%d,%d local px,py for i=-8,8 do for j=-8,8 do local cx0,cy0=math.floor(cx/32)+i,math.floor(cy/32)+j local tx,ty=cx0*32+16,cy0*32+16 if s.is_chunk_generated({cx0,cy0}) and (tx-cx)^2+(ty-cy)^2<140000 and s.count_entities_filtered{type="mining-drill",area={{tx-48,ty-48},{tx+48,ty+48}},limit=1}==0 and s.count_entities_filtered{type="resource",area={{tx-16,ty-16},{tx+16,ty+16}},limit=1}==0 then px,py=tx,ty break end end if px then break end end s.create_entity{name="crude-oil",position={px+.5,py+.5},amount=300000} s.create_entity{name="stone",position={px+4.5,py+.5},amount=50000} rcon.print(px.." "..py)' % (cx_, cy_)).split())
+    W.F["F944"] = {**base, "clase": "radar", "item": "radar", "conectado": ["power"], "caja": caj(-1, -1, 1, 1), "piezas": [["radar", lx, ly]]}; W.guarda()
+    try:
+        s1_ = J.estado(); J.ejecuta({"action": "dismantle", "factory": "F944"}); s2_ = J.estado()
+    finally:
+        W.F.pop("F944", None); W.guarda()
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{type="resource",name={"crude-oil","stone"},area={{%d-2,%d-2},{%d+8,%d+2}}}) do e.destroy() end rcon.print(1)' % (ox_, oy_, ox_, oy_))
+    l1_ = [q for q in s1_.splitlines() if q.startswith(("Free ore patches known", "Other free resources known"))]
+    l2_ = [q for q in s2_.splitlines() if q.startswith(("Free ore patches known", "Other free resources known"))]
+    mira("estado: mantiene las vetas y recursos conocidos tras desmontar los radares", len(l1_) == 2 and l2_ == l1_ and not any(f["clase"] == "radar" for f in W.F.values()) and "crude-oil" in l2_[1], (l1_, l2_))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

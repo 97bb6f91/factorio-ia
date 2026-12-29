@@ -205,7 +205,7 @@ class Partida:
                 l[-1] += va[1:]
                 if not suelta: breves[n] = corto
         fin = [*filas.values(), len(l)][1:]; self.detalle = {n: "\n".join(l[a:b]) for (n, a), b in zip(filas.items(), fin)}
-        vetas, otras = self.W.vetas_libres(True) if any(f["clase"] == "radar" for f in self.W.F.values()) else ([], [])
+        vetas, otras = self.W.vetas_libres(True)
         if vetas: l.append("Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas) + ". mine uses the nearest one with room.")
         if otras: l.append("Other free resources known within 450 tiles (mine only places electric drills on dry ores; no tool places pumpjacks or fluid mining, so the player has to set these up): " + "; ".join(otras) + ".")
         largo = lambda: sum(map(len, l)) + len(l) > TOPE_ESTADO      # una base grande se pliega por partes, sin ocultar ningún problema: algunos programas no dejan leer a la IA un texto más largo
