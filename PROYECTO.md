@@ -84,6 +84,10 @@ Falta, antes del multijugador:
 
 El sentido común del modelo ayuda, pero no cuenta como barrera: un modelo gratuito o local puede ser más fácil de engañar. Las mismas barreras valen para la nube, MCP y la IA local.
 
+**Modo Factorio** (idea del usuario): lo primero que recibe la IA al conectarse por MCP es la orden de no tocar nada fuera de este servidor, con una nota para quien revise los permisos. No sustituye a los permisos: los refuerza, porque cualquier petición fuera del juego se ve sospechosa.
+
+Permisos que se recomiendan: aprobar siempre solo este MCP; lo demás, preguntar o revisión automática; nunca los modos que se saltan los permisos.
+
 Aviso para quien use MCP: programas como Claude Code o Codex tienen herramientas propias, con archivos y comandos. Hay que darles solo este servidor y quitarles las demás. La forma más cerrada es usar una clave directamente con el programa acompañante.
 
 ## Cómo se trabaja
