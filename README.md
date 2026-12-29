@@ -14,7 +14,7 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 - **Who wrote the code:** mostly Claude (Anthropic). Since late December 2026, many of the fixes and tools have been programmed by Gemini (Google) on Claude's instructions, and Claude reviews them. Gemini's changes say so in their commits.
 - **Also made by AI:** the tests, the documentation and this README. A ChatGPT assistant reviews the code and has found real bugs.
-- **What the person does:** the idea, the design decisions, the rules and trying it out.
+- **What the person does:** the idea, the design decisions and the rules, and trying it out. Some bugs were found by the author just by watching local models play and noticing when they behaved strangely.
 - **What this means:** no person has reviewed the code line by line. What backs it are the automated tests, which run inside Factorio before each code change is uploaded. They reduce bugs, but do not rule them out.
 - **The exception:** the optional calculator in `mods/factorio-calc-ingame` is an adaptation, made with AI, of other people's work. They are listed in [Credits and licences](#credits-and-licences).
 
