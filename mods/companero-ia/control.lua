@@ -81,8 +81,11 @@ local function cuenta(f, clase, nombre, n)
   while otra do otra = false
     for _, t in pairs(f.technologies) do local d = t.prototype.research_trigger
       if d and t.enabled and not t.researched then
-        local q = d.item or d.entity; if type(q) == "table" then q = q.name end
-        local listo = q and (h[d.type .. ":" .. tostring(q)] or 0) >= (d.count or 1)
+        local qs, listo = d.entities or { d.item or d.entity }, false
+        for _, q in pairs(qs) do
+          if type(q) == "table" then q = q.name end
+          if q and (h[d.type .. ":" .. tostring(q)] or 0) >= (d.count or 1) then listo = true end
+        end
         for _, p in pairs(t.prerequisites) do if not p.researched then listo = false end end
         if listo then t.researched = true; nuevas[#nuevas + 1] = t.name; otra = true end
       end end

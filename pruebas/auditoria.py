@@ -587,6 +587,28 @@ def con_juego(J, mira):
         if (q_ := {i: n for i in cl_ if (n := hay().get(i, 0))}): W.mod("cobra", q=q_)
         if bak_: W.mod("cobra", q={}, sale=bak_)
     mira("mano y tren: acota trabajo a mano, pide carbón con lo demás y sin_cinta ignora cruces de tren", rc_t.startswith("NOT DONE") and "limit" in rc_t and tk1_ == tk0_ and "ready materials" in rp_t and "1 furnace" in rp_t and "limit" in am_t and ok8_ and rt_f.startswith("NOT DONE") and "not enough materials" in rt_f and "coal" in rt_f and "steel-plate" in rt_f and "F934" not in sc1_ and "F933" not in sc1_ and "F934" not in sc2_ and "F933" in sc2_, (rc_t, tk0_, tk1_, rp_t, am_t, ok8_, rt_f, sc1_, sc2_))
+    # defend/repair/status detectan piezas dentro del alcance de un gusano/nido; status nombra triggers con entities; connect cuenta también el tramo de entrada
+    f0_ = set(W.F); tp0_ = jugador.TOPE_ESTADO
+    try:
+        W.L(S + 'local X,Y=%d,%d s.request_to_generate_chunks({X,Y},2) s.force_generate_chunk_requests() for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end for _,e in pairs(s.find_entities_filtered{area={{X-32,Y-36},{X+28,Y+26}}}) do if e.type~="character" then e.destroy() end end local t={} for i=-32,28 do for j=-36,26 do t[#t+1]={name="grass-1",position={X+i,Y+j}} end end s.set_tiles(t) local c=s.find_entities_filtered{name="steel-chest"}[1] c.insert{name="gun-turret",count=8} c.insert{name="firearm-magazine",count=80} c.insert{name="transport-belt",count=120} s.create_entity{name="small-worm-turret",position={X+16,Y+15},force="enemy"} s.create_entity{name="gun-turret",position={X,Y},force=f}.die("enemy") s.create_entity{name="gun-turret",position={X,Y-4},force=f}.insert{name="firearm-magazine",count=10} s.create_entity{name="transport-belt",position={X-20.5,Y-20.5},direction=4,force=f}.die("enemy") s.create_entity{name="transport-belt",position={X-22.5,Y-10.5},direction=4,force=f} s.create_entity{name="transport-belt",position={X+10.5,Y-10.5},direction=4,force=f} f.technologies["oil-processing"].researched=false rcon.print(1)' % (lx, ly)); J.corre(.01)
+        W.F["F932"] = {**base, "clase": "defence", "item": "firearm-magazine", "por_min": 2, "conectado": ["power"], "caja": [lx - 1, ly - 5, lx + 1, ly + 1], "piezas": [["gun-turret", lx, ly], ["gun-turret", lx, ly - 4]]}
+        W.F["F931"] = {**base, "clase": "mine", "item": "stone", "conectado": ["power"], "caja": [lx - 22, ly - 22, lx - 19, ly - 19], "piezas": [["transport-belt", lx - 20.5, ly - 20.5]]}
+        W.F["F929"] = {**base, "clase": "mine", "item": "stone", "conectado": ["power"], "sale": {"c": [lx - 23, ly - 11], "tipo": "transport-belt"}, "caja": [lx - 25, ly - 12, lx - 22, ly - 9], "piezas": [["transport-belt", lx - 22.5, ly - 10.5]]}
+        W.F["F930"] = {**base, "clase": "factory", "item": "stone-brick", "conectado": ["power"], "caja": [lx + 10, ly - 13, lx + 14, ly - 9], "entra": [{"c": [lx + 10, ly - 11], "tipo": "transport-belt", "lados": {"1": "stone", "2": "coal"}, "mezcla": None}], "piezas": [["transport-belt", lx + 10.5, ly - 10.5]]}
+        W.guarda(); W.caidos(); J._rotas = set(W.caidos())
+        rd_w = J.ejecuta({"action": "defend", "factory": "F932", "turrets": 4}); nd_w = [k for k in W.F if k not in f0_ and W.F[k]["clase"] == "defence" and k != "F932"]
+        fl_w = J.fallos().get("F932", ""); ins_w = J.ejecuta({"action": "inspect", "item": "F932"})
+        jugador.TOPE_ESTADO = 10; st_w = J.estado(); jugador.TOPE_ESTADO = tp0_
+        rr_w1 = J.ejecuta({"action": "repair"}); rr_w2 = J.ejecuta({"action": "repair"})
+        rc_m = J.ejecuta({"action": "connect", "item": "stone", "to": "F930"})
+        m_p = re.search(r"with (\d+) pieces", rc_m); m_g = re.search(r"Paid: (\d+) transport-belt", rc_m)
+        tr_m = len((W.F["F930"]["entra"][0].get("tramo") or ()))
+    finally:
+        jugador.TOPE_ESTADO = tp0_
+        for k in list(set(W.F) - f0_):
+            if k in W.F: W.desmonta(k)
+        W.L(S + 'local X,Y=%d,%d f.technologies["oil-processing"].researched=true for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end for _,e in pairs(s.find_entities_filtered{area={{X-32,Y-36},{X+28,Y+26}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx, ly)); W.caidos(); J._rotas = set(W.caidos())
+    mira("defensa/reparar/estado: avisa y frena en alcance de gusano, nombra oil-processing y cuadra piezas de connect", rd_w.startswith("NOT DONE") and "enemy nest or worm" in rd_w and "small-worm-turret" in rd_w and not nd_w and "small-worm-turret" in fl_w and "dismantle F932" in fl_w and "small-worm-turret" in ins_w and "small-worm-turret" in st_w and "repair skips it" in st_w and "oil-processing (mine-entity 1 crude-oil)" in st_w and rr_w1.startswith("REPAIRED: F931") and "Still missing: F932" in rr_w1 and "enemy nest or worm" in rr_w1 and rr_w2.startswith("NOT DONE") and "enemy nest or worm" in rr_w2 and tr_m > 0 and m_p and m_g and m_p[1] == m_g[1], (rd_w, nd_w, fl_w, ins_w, st_w[-900:], rr_w1, rr_w2, rc_m, tr_m))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

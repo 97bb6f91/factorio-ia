@@ -488,7 +488,7 @@ class Mundo(Planoteca, Trenes):
                 except NoSePuede as e: err = err or e
             if not pag: raise err
             L = pag
-        previo = self.mezclas(a); metas = [((e["mezcla"][0], e["mezcla"][1] + (-1 if k == "1" else 1)), S if k == "1" else N) for e in f["entra"] for k, v in e["lados"].items() if v == item] + [(tuple(b["c"]), b["d"]) for b in bocas]
+        n0 = len(f["piezas"]); previo = self.mezclas(a); extra_p = len(f["piezas"]) - n0; metas = [((e["mezcla"][0], e["mezcla"][1] + (-1 if k == "1" else 1)), S if k == "1" else N) for e in f["entra"] for k, v in e["lados"].items() if v == item] + [(tuple(b["c"]), b["d"]) for b in bocas]
         pide = 0 if L else self.gasta(item, a)
         vieja, cabos = self._linea_vieja(item, f)
         if vieja and not cabos and (D := self._duenos(vieja[0], item)):      # su línea sigue unida a otra de las nuestras: solo faltaba apuntarlo
@@ -522,7 +522,7 @@ class Mundo(Planoteca, Trenes):
         f.setdefault("lineas", {})[item] = [[math.floor(e["x"]), math.floor(e["y"]), e["dir"]] for e in ents if e["name"] in SALTO]
         f["conectado"].append(item); self.guarda()
         salto_aviso = f" (skipped {', '.join(k for k, _ in mal)}, which could not reach {a})" if mal else ""
-        return f"CONNECTED: {item} now goes from the belt at {p[0]},{p[1]} to {len(metas)} input(s) of {a}, with {len(ents)} pieces.{flujo}{salto_aviso}" + self.espera(a), g
+        return f"CONNECTED: {item} now goes from the belt at {p[0]},{p[1]} to {len(metas)} input(s) of {a}, with {len(ents) + extra_p} pieces.{flujo}{salto_aviso}" + self.espera(a), g
     def _antes(self, puntos):
         """{casilla: a cuántas de esas entradas llega lo que pasa por ella}, siguiendo las cintas hacia atrás."""
         r = self.J('''local s=game.surfaces.nauvis local o={} for _,p in pairs{%s} do local b=s.find_entities_filtered{position={p[1]+.5,p[2]+.5},radius=.6,type={"transport-belt","splitter","underground-belt"}}[1] if b then local vis,cola,i={[b.unit_number]=true},{b},1
@@ -1197,6 +1197,26 @@ class Mundo(Planoteca, Trenes):
             return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n)} with {'two belts for up to 4 sciences' if largo else 'one belt for up to 2 sciences (long-handed-inserter is not unlocked)'}. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
         raise NoSePuede(str(ult) if "ult" in locals() else "no free ground for the labs")
 
+    def _enemigos(self):
+        """Nidos y gusanos conocidos: [(x, y, radio_seguro, alcance_gusano, nombre)]."""
+        Q = self.J('local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local o={} for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy"}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then local r=0 if e.type=="turret" then local ok,v=pcall(function() return e.prototype.attack_parameters and e.prototype.attack_parameters.range end) r=ok and v or 25 end o[#o+1]={e.position.x,e.position.y,r,e.name} end end rcon.print(helpers.table_to_json(o))')
+        return [(q[0], q[1], max(26, (q[2] or 0) + 4), q[2] or 0, q[3]) for q in (Q if isinstance(Q, list) else [])]
+    @staticmethod
+    def _en_peligro(x, y, en, torreta=False):
+        """El nido o gusano cuyo alcance cubre (x, y), o None: (distancia, alcance, nombre)."""
+        mal = None
+        for ex, ey, _, r, nom in en:
+            d = math.dist((x, y), (ex, ey))
+            if r > 0 and d <= r + 2.5 or r == 0 and d <= (22 if torreta else 16):
+                if not mal or d < mal[0]: mal = (d, r, nom)
+        return mal
+    def peligro_caidos(self, C):
+        """{construcción: (distancia, alcance, nombre)} para construcciones con piezas caídas dentro del alcance de un nido o gusano."""
+        if not C or not any("x" in e and "y" in e for L in C.values() for e in L): return {}
+        en = self._enemigos(); r = {}
+        for n, L in C.items():
+            if (p := min((q for e in L if "x" in e and "y" in e and (q := self._en_peligro(e["x"], e["y"], en, e.get("tipo") == "ammo-turret" or "turret" in e["name"]))), default=None)): r[n] = p
+        return r
     def defiende(self, n, k):
         """Torretas con munición donde han atacado hace poco a una construcción; si no la han atacado, a su lado, hacia el nido más cercano (nunca dentro de su alcance ni avanzando al reforzar una defensa)."""
         if not 1 <= k <= 12: raise NoSePuede("between 1 and 12 turrets")
@@ -1205,9 +1225,11 @@ class Mundo(Planoteca, Trenes):
         mias = {(q[1], q[2]) for q in f["piezas"]}; A = self.mod("caidos").get("ataques") or []; A = [q[:2] for q in A if (q[0], q[1]) in mias][-12:] if isinstance(A, list) else []
         x0, y0, x1, y1 = (int(v) for v in f["caja"])
         if A: a = A[-1]; A = [q for q in A if math.dist(q, a) < 12]; x0, y0, x1, y1 = (int(g(q[i] for q in A)) for g, i in ((min, 0), (min, 1), (max, 0), (max, 1)))
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; lim = 12 if es_def else 9; M = self.mapa((x0 - 16, y0 - 16, x1 + 16, y1 + 16)); lleno = self._libre(M)(M.lleno)
-        Q = self.J('local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local o={} for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy"}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then local r=0 if e.type=="turret" then local ok,v=pcall(function() return e.prototype.attack_parameters and e.prototype.attack_parameters.range end) r=ok and v or 25 end o[#o+1]={e.position.x,e.position.y,r} end end rcon.print(helpers.table_to_json(o))')
-        en = [(q[0], q[1], max(26, (q[2] or 0) + 4)) for q in (Q if isinstance(Q, list) else [])]; N = sorted(en, key=lambda q: math.dist(q[:2], (cx, cy)))[:1]
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; lim = 12 if es_def else 9; en = self._enemigos()
+        pts = A or [(e["x"], e["y"]) for e in self.caidos().get(n, ()) if "x" in e and "y" in e] or ([p[1:3] for p in f["piezas"]] if es_def and f.get("piezas") else [(cx, cy)])
+        if (mal := min((p for q in pts if (p := self._en_peligro(q[0], q[1], en, es_def))), default=None)):
+            d, r, nom = mal; raise NoSePuede(f"{n} is within range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}): turrets placed safely outside its range cannot protect {n}, and no tool can clear enemy nests or worms" + (f" (dismantle {n} or let the player clear the nest)" if es_def else " (the player has to clear the nest)"))
+        M = self.mapa((x0 - 16, y0 - 16, x1 + 16, y1 + 16)); lleno = self._libre(M)(M.lleno); N = sorted(en, key=lambda q: math.dist(q[:2], (cx, cy)))[:1]
         cerca = [e for e in en if max(x0 - e[0], e[0] - x1, y0 - e[1], e[1] - y1) < e[2] + lim + 2]
         lejos = lambda x, y: max(x0 - x, x - x1, y0 - y, y - y1); C0 = [(x, y) for x in range(x0 - lim, x1 + lim + 1) for y in range(y0 - lim, y1 + lim + 1) if 2 <= lejos(x, y) <= lim and not lleno(x - 2, y - 2, 4, 4)]
         C = [q for q in C0 if all(math.dist(q, e[:2]) >= e[2] for e in cerca)]; peligro = len(C) < len(C0)
@@ -1323,10 +1345,17 @@ class Mundo(Planoteca, Trenes):
         for n, L in self.sin_cinta().items():
             if (L := [e for e in L if "dir" in e]): C.setdefault(n, []).extend(L)
         if not C: raise NoSePuede("nothing is missing: enemies have destroyed none of your pieces, or they are already back")
+        en = self._enemigos()
         def usa_horno(L): g, h, _, _ = self.cuentas(self._cuesta(L), fundir=True, forzar=False); return g.get("stone-furnace", 0) + h.get("stone-furnace", 0) - self.sobra.get("stone-furnace", 0) + g.get("steel-furnace", 0) > 0
         orden = {n: usa_horno(L) for n, L in C.items()} if len(C) > 1 and any(self.cuentas(self._cuesta(L))[3] for L in C.values()) else {}      # si algo necesita fundir, lo que gasta hornos va después
         bien, mal, gasto, faltan, torr = [], [], Counter(), [], []
         for n, L in sorted(C.items(), key=lambda q: (q[0] is None, orden.get(q[0], False), len(q[1]))):
+            riesgo = [(e, p) for e in L if (p := self._en_peligro(e["x"], e["y"], en, e.get("tipo") == "ammo-turret" or "turret" in e["name"]))]
+            if riesgo:
+                L = [e for e in L if not self._en_peligro(e["x"], e["y"], en, e.get("tipo") == "ammo-turret" or "turret" in e["name"])]
+                d, r, nom = min(p for _, p in riesgo); qr = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e, _ in riesgo).most_common())})"
+                mal.append(f"{qr}: inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}); rebuilding there would lose it again at once, and no tool can clear enemy nests or worms" + (f" (dismantle {n} or let the player clear the nest)" if n else " (let the player clear the nest)"))
+                if not L: continue
             q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
             try:
                 gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L]))
