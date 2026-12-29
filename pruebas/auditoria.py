@@ -887,6 +887,16 @@ def con_juego(J, mira):
         W.L(S + 'for _,e in pairs(s.find_entities_filtered{type="resource",name={"coal","crude-oil"}}) do e.destroy() end for _,p in pairs(helpers.json_to_table(%s)) do s.create_entity{name="coal",position={p[1],p[2]},amount=p[3]} end for _,e in pairs(s.find_entities_filtered{area={{%d-20,%d-16},{%d+22,%d+22}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % ("[==[" + json.dumps(gc_m if isinstance(gc_m, list) else []) + "]==]", mx_, my_, mx_, my_))
         W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("pumpjack", "pipe", "pipe-to-ground")}); W.caidos()
     mira("mine: si ya nace con corriente apunta power y lo dice, en minas y pozos", rm_l.startswith("PLACED") and "already has power" in rm_l and "once it has power" not in rm_l and "power" in cm_l and not slm_l and rp_l.startswith("PLACED") and "already has power" in rp_l and "once powered" not in rp_l and "give it power" not in rp_l and "power" in cp_l and not slp_l and rp_s.startswith("PLACED") and "once powered" in rp_s and "already has power" not in rp_s and "power" not in cp_s, (rm_l, cm_l, slm_l, rp_l, cp_l, slp_l, rp_s, cp_s))
+    # LOTE2 (escrita por Claude): con un ataque a media base, el estado sigue cabiendo en una respuesta y nombra todo lo roto
+    F0_ = dict(W.F); cai_ = W.caidos
+    try:
+        for i_ in range(800, 920): W.F[f"F{i_}"] = {**base, "clase": "factory", "item": "advanced-circuit", "por_min": 120, "conectado": ["power"], "caja": [lx + i_, ly, lx + i_ + 9, ly + 9], "piezas": [["assembling-machine-2", lx + i_ + 1.5, ly + 1.5]]}
+        rot_ = {f"F{i_}": [{"name": "transport-belt", "x": lx + i_, "y": ly, "enemigo": True}] * (i_ - 795) for i_ in range(800, 920)}
+        W.caidos = lambda *a, **k: {**rot_}
+        es_ = J.estado()
+    finally: W.F.clear(); W.F.update(F0_); W.caidos = cai_; W.guarda()
+    mira("estado: con 120 construcciones rotas a la vez cabe en una respuesta (8500 letras)", len(es_) <= 8500, len(es_))
+    mira("estado: y nombra cada una de las rotas, y dice que repair las rehace", all(re.search(rf"\b{n_}\b", es_) for n_ in rot_) and "ENEMIES HAVE DESTROYED" in es_ and "repair" in es_, [n_ for n_ in rot_ if not re.search(rf"\b{n_}\b", es_)][:9])
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

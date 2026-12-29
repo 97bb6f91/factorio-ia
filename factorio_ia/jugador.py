@@ -35,6 +35,7 @@ l_ = lambda x: x if isinstance(x, list) else []
 
 PREVISION = 60       # minutos de investigación que tiene que quedar encaminada al terminar
 TOPE_ESTADO = 7500   # letras máximas de un estado; algunos clientes MCP cortan salidas más largas
+TOPE_MAX = 8500      # tope duro de un estado: por encima el cliente MCP lo corta y deja ciega a la IA
 PRUEBA = 15          # minutos de juego que una obra tiene que seguir funcionando antes de darla por buena
 class Partida:
     ini = None          # lo que investigaban los laboratorios la primera vez que se miraron
@@ -277,6 +278,89 @@ class Partida:
                 if len(v) > 4: cambia(f"- {k}: ", f"- {k}: {', '.join(v[:4])} and {len(v) - 4} more")
         if largo() and breves: cambia("These others work, with everything connected and nothing stopped:", "These others work, with everything connected and nothing stopped: " + ", ".join(breves) + "." + ver)
         if largo() and mal: pliega_mal(False, True)
+        def agrupa(ids, txt):
+            quien = set(ids); idx = [i for i, q in enumerate(l) if q.startswith("- ") and ": " in q and q[2:q.index(": ")] in quien]
+            if len(idx) < 2: return
+            l[idx[0]] = txt
+            for i in reversed(idx[1:]): del l[i]
+        if largo() and mal and C:
+            en_c = [n for n in mal if n in C and n not in pel_c and any(e.get("enemigo") for e in C[n])]
+            if len(en_c) > 1: agrupa(en_c, "- Enemies destroyed pieces of these, and repair puts them back: " + ", ".join(f"{n} {len(C[n])}" for n in en_c) + ".")
+        if largo() and mal and C:
+            ot_c = [n for n in mal if n in C and n not in pel_c and not any(e.get("enemigo") for e in C[n])]
+            if len(ot_c) > 1: agrupa(ot_c, "- Something, not enemies, destroyed pieces of these, and repair puts them back: " + ", ".join(f"{n} {len(C[n])}" for n in ot_c) + ".")
+        if largo() and mal and pel_c:
+            pe_c = [n for n in mal if n in pel_c]
+            if len(pe_c) > 1: agrupa(pe_c, "- Enemies destroyed pieces of these, inside range of an enemy nest or worm, so repair skips them (use clear_nests or dismantle): " + ", ".join(f"{n} {len(C[n])}" for n in pe_c) + ".")
+        if largo() and mal:
+            gr = {}
+            for n in mal:
+                if n not in C: gr.setdefault(re.sub(rf"\b{re.escape(n)}\b", "each", mal[n]), []).append(n)
+            for txt, ids in sorted(gr.items(), key=lambda q: -(len(q[1]) - 1) * (len(q[0]) + 14)):
+                if not largo(): break
+                if len(ids) > 1: agrupa(ids, f"- {', '.join(ids)}: PROBLEM: {txt}.")
+        tam = lambda: sum(map(len, l)) + max(0, len(l) - 1)
+        pasa = lambda: largo() and tam() > TOPE_MAX
+        def recorta(pref, cab, items, sep, cola, total=None, cero=None):
+            if not pasa() or not items or (i := next((i for i, q in enumerate(l) if q.startswith(pref)), None)) is None: return
+            antes = l[i]; tot = len(items) if total is None else total
+            def pon(k): mas = tot - k; l[i] = f"{cab}{sep.join(items[:k])}{f'{sep}and {mas} more' if mas else ''}{cola}" if k else (cero if cero is not None else f"{cab}0, and {tot} more{cola}")
+            pon(0)
+            if len(l[i]) >= len(antes): l[i] = antes; return
+            if pasa(): return
+            a, b = 0, len(items)
+            while a < b:
+                m = (a + b + 1) // 2; pon(m)
+                if pasa() or len(l[i]) >= len(antes): b = m - 1
+                else: a = m
+            pon(a)
+        if pasa():
+            recorta("Free ore patches known", "Free ore patches known: ", vetas, "; ", " (mine uses the nearest with room; look shows around a point).", cero=f"Free ore patches known: {len(vetas)} patches (mine uses the nearest with room; look shows around a point).")
+            recorta("Other free resources known", "Other free resources known: ", otras, "; ", " (mine places pumpjacks on oil wells; look shows around a point).", cero=f"Other free resources known: {len(otras)} patches (mine places pumpjacks on oil wells; look shows around a point).")
+            recorta("Stock", f"Stock (largest of {len(M)} kinds): ", [f"{a} {b}" for a, b in M[:15]], ", ", " (status shows more once fewer constructions have problems).", len(M), f"Stock: {len(M)} kinds (status shows them once fewer constructions have problems).")
+            fl = l_(d["flujo"])
+            recorta("Production ", f"Production (made/used per min, top of {len(fl)}): ", [f"{a} {b}/{c}" for a, b, c in fl[:15]], "; ", " (inspect on a factory shows its machines).", len(fl), f"Production: {len(fl)} items (inspect on a factory shows its machines).")
+            recorta("These others work", "These others work: ", list(breves), ", ", "." + ver, cero=f"These others work: {len(breves)} constructions.{ver}")
+            if pasa() and medias:
+                cambia("These work, but not with all their machines:", "These work, but not with all their machines: " + ", ".join(medias) + "." + ("" if breves else ver))
+                recorta("These work, but not with all their machines:", "These work, but not with all their machines: ", list(medias), ", ", "." + ("" if breves else ver), cero=f"These work, but not with all their machines: {len(medias)} constructions." + ("" if breves else ver))
+            if pasa():
+                sueltas, idx_s, i = [], [], 0
+                while i < len(l):
+                    if l[i].startswith("- ") and ": " in l[i] and (n := l[i][2:l[i].index(": ")]) in self.W.F and n not in mal:
+                        j = i + 1
+                        while j < len(l) and l[j].startswith("  "): j += 1
+                        sueltas.append(n); idx_s.append((i, j)); i = j
+                    else: i += 1
+                if sueltas:
+                    for a, b in reversed(idx_s[1:]): del l[a:b]
+                    l[idx_s[0][0]:idx_s[0][1]] = ["Other working constructions (unconnected output or junctions): " + ", ".join(sueltas) + "." + ("" if breves or medias else ver)]
+                    recorta("Other working constructions", "Other working constructions (unconnected output or junctions): ", sueltas, ", ", "." + ("" if breves or medias else ver), cero=f"Other working constructions: {len(sueltas)}." + ("" if breves or medias else ver))
+            if pasa() and d_(d["tec"]):
+                tk = {f"- {k}: " for k in d["tec"]}; l[:] = [q for q in l if not any(q.startswith(p) for p in tk)]
+                it_t = [f"{k}: {', '.join(v[:2])}" + (f" and {len(v) - 2} more" if len(v) > 2 else "") for k, v in d["tec"].items()]
+                cambia("Technologies available now", "Technologies available: " + "; ".join(it_t) + ".")
+                recorta("Technologies available:", "Technologies available: ", it_t, "; ", ".", cero=f"Technologies available: {sum(map(len, d['tec'].values()))} across {len(it_t)} science groups.")
+            if pasa():
+                M_ = {k: v for k, v in d_(d["maq"]).items() if v["falta"]}
+                if M_: recorta("Machines by recipe", "Machines lacking input: ", [f"{k} {v['w']}/{v['n']}" for k, v in M_.items()], "; ", " (inspect on a factory shows its machines).", cero=f"Machines lacking input: {len(M_)} recipes (inspect on a factory shows its machines).")
+                else: cambia("Machines by recipe", "Machines lacking input: none.")
+            if pasa() and l_(d["hacer"]): recorta("Technologies unlocked by doing something:", "Technologies unlocked by doing something: ", l_(d["hacer"]), ", ", ".", cero=f"Technologies unlocked by doing something: {len(d['hacer'])}.")
+            if pasa() and (i := next((i for i, q in enumerate(l) if q.startswith("Forecast of the queue")), None)) is not None and ". Total " in l[i]: l[i] = "Forecast of the queue: " + l[i].split(". Total ", 1)[1]
+            if pasa() and (i := next((i for i, q in enumerate(l) if q.startswith("Packs for the whole queue: ")), None)) is not None: recorta("Packs for the whole queue:", "Packs for the whole queue: ", l[i].split(": ", 1)[1].rstrip(".").split("; "), "; ", ".", cero="Packs for the whole queue: omitted here.")
+            if pasa() and (i := next((i for i, q in enumerate(l) if q.startswith("Science per minute, ")), None)) is not None: recorta("Science per minute,", "Science per minute: ", l[i].split(": ", 1)[1].rstrip(".").split("; "), "; ", ".", cero="Science per minute: omitted here.")
+            if pasa() and G: recorta("Destroyed and NOT marked", "Destroyed and NOT marked (no ore left): ", [f"{n or 'rest of the base'} {len(L)}" for n, L in G.items()], ", ", ".", cero=f"Destroyed and NOT marked (no ore left): {sum(map(len, G.values()))} pieces.")
+            if pasa() and C:
+                nc = sum(bool(k) for k in C)
+                cambia(("ENEMIES HAVE DESTROYED", "SOMETHING, NOT ENEMIES, HAS DESTROYED"), f"{'ENEMIES HAVE' if any(e.get('enemigo') for L in C.values() for e in L) else 'SOMETHING, NOT ENEMIES, HAS'} DESTROYED {sum(map(len, C.values()))} pieces{f' in {nc} constructions' if nc else ''}. {nota_c}")
+            if pasa(): cambia("Your constructions (", "Your constructions:" + self.a_medias())
+            if pasa():
+                sobra = tam() - TOPE_MAX
+                for i in sorted((i for i, q in enumerate(l) if ": PROBLEM: " in q), key=lambda i: -len(l[i].split(": PROBLEM: ", 1)[1])):
+                    if sobra <= 0: break
+                    cab, msg = l[i].split(": PROBLEM: ", 1)
+                    if len(msg) <= 42: continue
+                    quita = min(sobra, len(msg) - 42); l[i] = f"{cab}: PROBLEM: {msg[:len(msg) - quita - 14]}... (inspect)."; sobra -= quita
         return "\n".join(l)
 
     # --- el tiempo
