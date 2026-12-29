@@ -50,6 +50,10 @@ Aparcado: el ordenador que enciende a la IA, limitar lo que ve y alcanza, vías 
 - Un **icono de robot** en la interfaz de todos: ahí salen los avisos de la IA y ahí escribe cualquiera sus dudas. Viajan al ordenador de quien la aloja, y la respuesta vuelve a los demás.
 - Quien no quiera MCP pone una clave, y se puede rotar entre los proveedores que haya configurado cuando uno agota su límite.
 
+Dos formas de poner la IA, separadas:
+1. **Clave de un proveedor** (OpenRouter y otros gratuitos o de pago): sin MCP. La IA se maneja desde el juego; el programa acompañante llama al proveedor.
+2. **Suscripción, por MCP**: con soporte probado para ChatGPT (Codex) y Antigravity, y Grok como extra.
+
 Lo que condiciona el diseño:
 - Un mod no puede conectarse a internet. Lo hace el programa acompañante, en el ordenador de quien aloja la IA.
 - Mod y programa hablan por RCON (servidor) o por UDP local (`--enable-lua-udp`, también desde el cliente de un jugador). Lo que entra por UDP se reparte a todos: mensajes cortos.
