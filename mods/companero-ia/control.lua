@@ -48,10 +48,9 @@ local function sueltas(s, f)
         while cola[i] and i < 400 do
           local e = cola[i]; i = i + 1
           for k = 1, e.get_max_transport_line_index() do l[#l + 1] = { e.get_transport_line(k), g.item } end
-          for _, q in pairs(e.belt_neighbours.inputs) do if not vis[q.unit_number] then vis[q.unit_number] = true; cola[#cola + 1] = q end end
-          if e.type == "underground-belt" and e.belt_to_ground_type == "output" and e.underground_belt_neighbour and not vis[e.underground_belt_neighbour.unit_number] then
-            vis[e.underground_belt_neighbour.unit_number] = true; cola[#cola + 1] = e.underground_belt_neighbour
-          end
+          local function mete(q) if q and q.type ~= "entity-ghost" and not vis[q.unit_number] then vis[q.unit_number] = true; cola[#cola + 1] = q end end      -- lo destruido deja un fantasma que también sale como vecino
+          for _, q in pairs(e.belt_neighbours.inputs) do mete(q) end
+          if e.type == "underground-belt" and e.belt_to_ground_type == "output" then mete(e.underground_belt_neighbour) end
         end
       end
     end

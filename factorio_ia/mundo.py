@@ -226,7 +226,7 @@ class Mundo(Planoteca, Trenes):
         """Qué otras cosas entran, por mucho que haya que subir, en la cinta t: con divisores, subterráneos y lo que ponen las máquinas aunque aún no haya llegado. Una sola que nadie gaste acaba tapando la línea."""
         r = self.J('''local s=game.surfaces.nauvis local it="%s" local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,type="transport-belt"}[1] if not b then rcon.print("{}") return end
          local vis,cola,i,o={[b.unit_number]=true},{b},1,{} local x0,y0,x1,y1=b.position.x,b.position.y,b.position.x,b.position.y
-         local function mete(q) if q and not vis[q.unit_number] then local f=q.type=="splitter" and q.splitter_filter if f and (type(f.name)=="string" and f.name or f.name and f.name.name)==it then return end vis[q.unit_number]=true cola[#cola+1]=q local p=q.position x0,y0,x1,y1=math.min(x0,p.x),math.min(y0,p.y),math.max(x1,p.x),math.max(y1,p.y) end end
+         local function mete(q) if q and q.type~="entity-ghost" and not vis[q.unit_number] then local f=q.type=="splitter" and q.splitter_filter if f and (type(f.name)=="string" and f.name or f.name and f.name.name)==it then return end vis[q.unit_number]=true cola[#cola+1]=q local p=q.position x0,y0,x1,y1=math.min(x0,p.x),math.min(y0,p.y),math.max(x1,p.x),math.max(y1,p.y) end end
          while cola[i] and i<4000 do local e=cola[i] i=i+1 for l=1,e.get_max_transport_line_index() do for _,c in pairs(e.get_transport_line(l).get_contents()) do if c.name~=it then o[c.name]=(o[c.name] or 0)+c.count end end end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end
          for _,e in pairs(s.find_entities_filtered{force="player",type="inserter",area={{x0-3,y0-3},{x1+3,y1+3}}}) do local d,p=e.drop_target,e.pickup_target if d and d.unit_number and vis[d.unit_number] and p and p.type=="assembling-machine" then local q=p.get_recipe() if q then for _,z in pairs(q.products) do if z.type=="item" and z.name~=it then o[z.name]=(o[z.name] or 0)+100 end end end end end
          rcon.print(helpers.table_to_json(o))''' % (item, t[0], t[1]))
@@ -236,7 +236,7 @@ class Mundo(Planoteca, Trenes):
         """(por minuto como mucho, cuánto queda en cofres) de lo que alimenta la cinta t, siguiéndola hacia atrás. (0, 0): solo tiene restos."""
         r = self.J('''local s=game.surfaces.nauvis local it="%s" local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,type="transport-belt"}[1] if not b then rcon.print("{}") return end
          local n={} for k,v in pairs(defines.entity_status) do n[v]=k end local vis,cola,i={[b.unit_number]=true},{b},1 local x0,y0,x1,y1=b.position.x,b.position.y,b.position.x,b.position.y local ritmo,cofre,visto=0,0,{}
-         local function mete(q) if q and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q local p=q.position x0,y0,x1,y1=math.min(x0,p.x),math.min(y0,p.y),math.max(x1,p.x),math.max(y1,p.y) end end
+         local function mete(q) if q and q.type~="entity-ghost" and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q local p=q.position x0,y0,x1,y1=math.min(x0,p.x),math.min(y0,p.y),math.max(x1,p.x),math.max(y1,p.y) end end
          local cinta={["transport-belt"]=1,["underground-belt"]=1,splitter=1}
          for vuelta=1,4 do
           while cola[i] and i<6000 do local e=cola[i] i=i+1 for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end
@@ -519,7 +519,7 @@ class Mundo(Planoteca, Trenes):
     def _antes(self, puntos):
         """{casilla: a cuántas de esas entradas llega lo que pasa por ella}, siguiendo las cintas hacia atrás."""
         r = self.J('''local s=game.surfaces.nauvis local o={} for _,p in pairs{%s} do local b=s.find_entities_filtered{position={p[1]+.5,p[2]+.5},radius=.6,type={"transport-belt","splitter","underground-belt"}}[1] if b then local vis,cola,i={[b.unit_number]=true},{b},1
-         local function mete(q) if q and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end
+         local function mete(q) if q and q.type~="entity-ghost" and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end
          while cola[i] and i<6000 do local e=cola[i] i=i+1 if e.type=="transport-belt" then local k=math.floor(e.position.x)..","..math.floor(e.position.y) o[k]=(o[k] or 0)+1 end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end end end rcon.print(helpers.table_to_json(o))''' % ",".join(f"{{{x},{y}}}" for x, y in puntos))
         return {tuple(map(int, k.split(","))): n for k, n in r.items()} if isinstance(r, dict) else {}
     def _linea_vieja(self, item, f):
@@ -527,7 +527,7 @@ class Mundo(Planoteca, Trenes):
         L = f.get("lineas", {}).get(item) or []
         if not L: return [], []
         r = self.J("""local s=game.surfaces.nauvis local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,force="player",type={"transport-belt","underground-belt"}}[1] local o={} if b then local vis,cola,i={[b.unit_number]=true},{b},1
-         while cola[i] and i<6000 do local e=cola[i] i=i+1 local I=e.belt_neighbours.inputs if e.type=="underground-belt" and e.belt_to_ground_type=="output" then local q=e.underground_belt_neighbour if q then I[#I+1]=q end end
+         while cola[i] and i<6000 do local e=cola[i] i=i+1 local I={} for _,q in pairs(e.belt_neighbours.inputs) do if q.type~="entity-ghost" then I[#I+1]=q end end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then local q=e.underground_belt_neighbour if q and q.type~="entity-ghost" then I[#I+1]=q end end
           if #I==0 and e.type=="transport-belt" then o[#o+1]={math.floor(e.position.x),math.floor(e.position.y),e.direction} end for _,q in pairs(I) do if not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end end end rcon.print(helpers.table_to_json{pie=b~=nil,o=o})""" % tuple(L[0][:2]))
         if not r["pie"]: return [], []
         if self._duenos(L[0], item): return L, []
@@ -555,7 +555,7 @@ class Mundo(Planoteca, Trenes):
         """Las construcciones nuestras cuya salida llega a la cinta p, siguiéndola hacia atrás."""
         S = {n: f["sale"]["c"] for n, f in self.F.items() if f["item"] == item and f["sale"]}
         r = self.J('''local s=game.surfaces.nauvis local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.6,type={"transport-belt","splitter"}}[1] local o={} if b then local S={%s} local vis,cola,i={[b.unit_number]=true},{b},1
-         local function mete(q) if q and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end
+         local function mete(q) if q and q.type~="entity-ghost" and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end
          while cola[i] and i<6000 do local e=cola[i] i=i+1 for k,c in pairs(S) do if math.abs(e.position.x-c[1]-.5)<=1 and math.abs(e.position.y-c[2]-.5)<=1 then o[k]=1 end end for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end end rcon.print(helpers.table_to_json(o))''' % (p[0], p[1], ",".join(f"{k}={{{x},{y}}}" for k, (x, y) in S.items())))
         return sorted(r) if isinstance(r, dict) else []
     def otra(self, item): return f"place another mine of {item} with mine" if item not in self.C.d["recetas"] and item not in self.C.d["fluidos"] and item not in (self.C.d.get("con_fluido") or {}) else f"build another factory of {item}"
@@ -740,7 +740,7 @@ class Mundo(Planoteca, Trenes):
         """De la cinta de la fábrica k, que solo sirve a laboratorios que van sobrados, un ramal que entra de lado en la línea que lleva esa ciencia a los del grupo g."""
         x, y = g["cinta"][0][:2]; suya = {tuple(c[:2]) for c in g["cinta"]}; carril = next((z["l"] for f in self.F.values() for z in f.get("carriles", []) if z["item"] == item and [x, y] in [list(q) for q in z["c"]]), None)
         r = self.J("""local s=game.surfaces.nauvis local it="%s" local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,type="transport-belt"}[1] local o,vis,cola,i={},{},{b},1 while cola[i] and i<1500 do local e=cola[i] i=i+1 if e.type=="transport-belt" then local solo,hay=true,0 for l=1,2 do local q=e.get_transport_line(l) local c=q.get_item_count(it) hay=hay+c if c<#q then solo=false end end if solo then o[#o+1]={math.floor(e.position.x),math.floor(e.position.y),e.direction,hay} end end
-          local I=e.belt_neighbours.inputs if e.type=="underground-belt" and e.belt_to_ground_type=="output" and e.underground_belt_neighbour then I[#I+1]=e.underground_belt_neighbour end for _,q in pairs(I) do if q.type~="splitter" and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end end rcon.print(helpers.table_to_json(o))""" % (item, x, y))
+          local I=e.belt_neighbours.inputs if e.type=="underground-belt" and e.belt_to_ground_type=="output" and e.underground_belt_neighbour then I[#I+1]=e.underground_belt_neighbour end for _,q in pairs(I) do if q.type~="splitter" and q.type~="entity-ghost" and not vis[q.unit_number] then vis[q.unit_number]=true cola[#cola+1]=q end end end rcon.print(helpers.table_to_json(o))""" % (item, x, y))
         otras = {tuple(c) for f in self.F.values() for z in f.get("carriles", []) if z["item"] != item for c in z["c"]}; R = {(a, b): d for a, b, d, _ in (r if isinstance(r, list) else []) if (a, b) not in otras}
         suyas = {q[:2] for q in ((math.floor(p[1]), math.floor(p[2])) for h, f in self.F.items() if f["item"] == item and h != k for p in f["piezas"] if p[0] in SALTO)}; R = {c: d for c, d in R.items() if c in suyas}      # solo cintas de otra fábrica de lo mismo, no una vacía de otra cosa
         if not R: raise NoSePuede("the line that feeds those labs has no stretch to join")
