@@ -511,7 +511,7 @@ class Mundo(Planoteca, Trenes):
         if de == a: raise NoSePuede(f"{de} cannot feed itself")
         if de not in C: raise NoSePuede(f"{de} does not deliver {item}" + (f"; it delivers {f['item']}" if f["sale"] else ""))
         if a == "labs" or a in self.F and self.F[a]["clase"] == "labs": return [de], [de]
-        if de not in L: raise NoSePuede(f"the output of {de} already goes to {f.get('destino') or 'the labs'}. Without from, connect looks for a branch of any belt that has {item} to spare")
+        if de not in L and a != "stock": raise NoSePuede(f"the output of {de} already goes to {f.get('destino') or 'the labs'}. Without from, connect looks for a branch of any belt that has {item} to spare")
         return [de], [de]
     def _stock(self, item, de=None):
         """Pone un brazo y un cofre al final de una salida libre para guardar ese material en el almacén."""
@@ -519,8 +519,8 @@ class Mundo(Planoteca, Trenes):
         C = [k for k, f in self.F.items() if f["item"] == item and f["sale"] and f["sale"]["tipo"] in SALTO]
         L = [k for k in C if not self.F[k].get("destino") and "labs" not in self.F[k]["conectado"] and de in (None, k)]
         if not L:
-            if (ya := [k for k in C if self.F[k].get("destino") == "stock"]): raise NoSePuede(f"{ya[0]} already puts {item} into a stock chest")
-            raise NoSePuede(f"no factory or mine of yours with a free output belt makes {item}")
+            if (ya := [k for k in C if self.F[k].get("destino") == "stock" and de in (None, k)]): raise NoSePuede(f"{ya[0]} already puts {item} into a stock chest")
+            return self._cofre_al_lado(item, [k for k in C if de in (None, k)])
         if any([self._cabo_sale(self.F[k]) for k in L]): self.guarda()
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; R = self.C.d["recetas"]
         cofre = next((c for c in ("steel-chest", "iron-chest", "wooden-chest") if T.get(c, 0) >= 1), "iron-chest" if R.get("iron-chest", {}).get("ok") else "wooden-chest")
@@ -539,6 +539,37 @@ class Mundo(Planoteca, Trenes):
                 try: g.update(self.luz(n)[1])
                 except NoSePuede as e: luz = f" WARNING: its new inserter has no electricity: {e}."
             return f"CONNECTED: {n} now puts {item} into a {cofre} (up to 10 stacks) for stock.{luz}" + self.espera(n), dict(g)
+        raise NoSePuede(ult)
+    def _cofre_al_lado(self, item, C):
+        """Todas las salidas de ese material ya van a otro sitio: un brazo y un cofre junto a la cinta de una, que sigue sirviendo a los demás. Primero la que va sobrada."""
+        C = [k for k in C if "labs" not in self.F[k]["conectado"]]; libres = [k for k in C if not self.F[k].get("cofre")]
+        if not C: raise NoSePuede(f"no factory or mine of yours whose output belt can fill stock makes {item}")
+        if not libres: raise NoSePuede(f"{' and '.join(C)} already fill{'s' if len(C) == 1 else ''} a stock chest of {item} beside the belt")
+        T = self.mod("materiales") or {}; R = self.C.d["recetas"]; cofre = next((c for c in ("steel-chest", "iron-chest", "wooden-chest") if T.get(c, 0) >= 1), "iron-chest" if R.get("iron-chest", {}).get("ok") else "wooden-chest"); ult = "its belt has no straight stretch with room beside it for an inserter and a chest"
+        mezcla = {tuple(c) for f in self.F.values() for e in f["entra"] if len(set(e["lados"].values())) > 1 for c in e.get("tramo") or ()}
+        for n in sorted(libres, key=lambda k: (not self._ociosa(k), -self.F[k].get("por_min", 0))):
+            f = self.F[n]; sx, sy = f["sale"]["c"]
+            r = l_(self.J('''local s=game.surfaces.nauvis local it="%s" local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,type="transport-belt",force="player"}[1] local o,vis={},{}
+             while b and #o<40 and not vis[b.unit_number] do vis[b.unit_number]=true local puro=true for l=1,2 do local q=b.get_transport_line(l) if q.get_item_count(it)<#q then puro=false end end if not puro then break end
+              if b.belt_shape=="straight" then o[#o+1]={math.floor(b.position.x),math.floor(b.position.y),b.direction} end local q=b.belt_neighbours.outputs[1] b=q and q.type=="transport-belt" and q or nil end rcon.print(helpers.table_to_json(o))''' % (item, sx, sy)))
+            if not r: continue
+            M = self.mapa(self._caja(*[q[:2] for q in r], m=6)); P = self.postes(self._caja(*[q[:2] for q in r], m=12)); S_ = []
+            for i, (x, y, d) in enumerate(r):
+                if (x, y) in mezcla: continue
+                dx, dy = PASO[d]
+                for u, v in ((dy, -dx), (-dy, dx)):
+                    a, b = (x + u, y + v), (x + 2 * u, y + 2 * v)
+                    if a in M.lleno or a in M.fijo or b in M.lleno or b in M.fijo: continue
+                    luz = any(max(abs(a[0] + .5 - p[0]), abs(a[1] + .5 - p[1])) <= p[4] for p in P if len(p) > 4 and isinstance(p[4], (int, float))); S_.append((not luz, i, a, b, next(k for k, w in PASO.items() if w == (-u, -v))))
+            for _, _, a, b, d in sorted(S_)[:3]:
+                ents = [{"name": "inserter", "x": a[0] + .5, "y": a[1] + .5, "dir": d}, {"name": cofre, "x": b[0] + .5, "y": b[1] + .5, "dir": 0, "tope": 11}]
+                g = Counter(self.construye(ents, de=n)); f["cofre"] = self._lista(ents); self.guarda(); self.instante(); luz = ""
+                if "power" in f["conectado"] and self.sin_poste(n):
+                    try: g.update(self.luz(n)[1])
+                    except NoSePuede as e: luz = f" WARNING: its new inserter has no electricity: {e}."
+                va = [q for q in (f.get("destino"), *f.get("ramas", ())) if q]
+                return f"CONNECTED: an inserter beside the belt of {n} now puts {item} into a {cofre} (up to 10 stacks) for stock; {n} still feeds {', '.join(va[:6])}{f' and {len(va) - 6} more' if len(va) > 6 else ''}, which get{'s' if len(va) == 1 else ''} less while the chest fills.{luz}", dict(g)
+            ult = f"the belt of {n} has no straight stretch with room beside it for an inserter and a chest"
         raise NoSePuede(ult)
     def conecta(self, item, a, de=None):
         """Conecta un material o producto con una fábrica (F1...), con los laboratorios ('labs') o con el almacén ('stock'). de: la construcción nuestra de la que tiene que salir."""
