@@ -1212,6 +1212,28 @@ class Mundo(Planoteca, Trenes):
         if not self.sin_luz(n): return True
         return self.L('local s=game.surfaces.nauvis local g={} for _,e in pairs(s.find_entities_filtered{force="player",type={"generator","solar-panel","burner-generator","reactor","fusion-generator","electric-energy-interface"}}) do local r=e.electric_network_id if r then g[r]=true end end local ok=false for _,q in pairs(helpers.json_to_table(%s)) do local m=s.find_entity(q[1],{q[2],q[3]}) if m and m.prototype.electric_energy_source_prototype then ok=true if not (m.electric_network_id and g[m.electric_network_id]) then rcon.print(0) return end end end rcon.print(ok and 1 or 0)' % texto_lua(P)) == "1"
 
+    @staticmethod
+    def _rodea(M, desde, b, cable, tope=40000):
+        """El camino de postes más corto, rodeando lo que haya, desde alguno de 'desde' hasta el poste b: [poste de partida, (x, y)...], o None."""
+        def pasos_(al): return [(i, j) for i in range(-int(al), int(al) + 1) for j in range(-int(al), int(al) + 1) if al - 1.6 <= math.hypot(i, j) <= al or al / 2 - .5 <= math.hypot(i, j) <= al / 2]
+        al = cable - .1; P_ = pasos_(al); fin = min(cable, b[3]) - .1; h = lambda c: math.dist(c, b[:2]) / al * 1.1; Q = []; de = {}; g = {}
+        for k, p in enumerate(desde):
+            c = (p[0], p[1]); g[c] = 0; de[c] = None; heapq.heappush(Q, (h(c), k, c, p))
+        k = len(desde); hechos = set()
+        while Q and tope:
+            _, _, c, p = heapq.heappop(Q)
+            if c in hechos: continue
+            hechos.add(c); tope -= 1
+            if math.dist(c, b[:2]) <= (fin if p is None else min(p[3], b[3]) - .1):
+                r = [c]
+                while de[r[-1]]: r.append(de[r[-1]])
+                r.reverse(); return [next(q for q in desde if (q[0], q[1]) == r[0]), *map(list, r[1:])]
+            x, y = math.floor(c[0]), math.floor(c[1]); lim = al if p is None else min(p[3], cable) - .1
+            for i, j in P_:
+                q = (x + i, y + j); z = (q[0] + .5, q[1] + .5)
+                if z in hechos or q in M.lleno or not M.dentro(q) or math.dist(z, c) > lim or g.get(z, 1e9) <= g[c] + 1: continue
+                g[z] = g[c] + 1; de[z] = c; k += 1; heapq.heappush(Q, (g[z] + h(z), k, z, None))
+        return None
     def luz(self, n):
         """Engancha una construcción a la red eléctrica de la base."""
         f = self.F[n]
@@ -1256,12 +1278,23 @@ class Mundo(Planoteca, Trenes):
             c = max(C, key=lambda c: (sum(toca(c, q) for q in solas), -min(math.dist(c, p[:2]) for p in unidos))); r = f"nuevo{len(ents)}"; P.append([*c, r, cable, zona, 0]); mias.add(r)
             ents.append({"name": nom, "x": c[0], "y": c[1], "dir": 0}); M.lleno.add((math.floor(c[0]), math.floor(c[1]))); solas = [q for q in solas if not toca(c, q)]
         while mias:
-            a, b = min(((a, b) for a in unidos for b in P if b[2] in mias), key=lambda q: math.dist(q[0][:2], q[1][:2])); act = a; pasos = 0; lim_p = max(90, int(math.dist(a[:2], b[:2]) / 3))
+            a, b = min(((a, b) for a in unidos for b in P if b[2] in mias), key=lambda q: math.dist(q[0][:2], q[1][:2])); act = a; pasos = 0; lim_p = max(90, int(math.dist(a[:2], b[:2]) / 3)); antes_ = len(ents), len(cables), len(unidos); rodeo = None
             while math.dist(act[:2], b[:2]) > min(act[3], b[3]) - .1:
                 al = min(act[3], cable) - .1; C = [(c[0] + .5, c[1] + .5) for c in ((math.floor(act[0]) + i, math.floor(act[1]) + j) for i in range(-9, 10) for j in range(-9, 10)) if c not in M.lleno and M.dentro(c)]
                 C = [c for c in C if math.dist(c, act[:2]) <= al and math.dist(c, b[:2]) < math.dist(act[:2], b[:2]) - .5]; pasos += 1
-                if not C or pasos > lim_p: raise NoSePuede("no room for the poles")
+                if not C or pasos > lim_p:      # en línea recta no se puede (agua, un acantilado, una fábrica): se deshace el tramo y se rodea
+                    corte = act[:2]
+                    for e in ents[antes_[0]:]: M.lleno.discard((math.floor(e["x"]), math.floor(e["y"])))
+                    del ents[antes_[0]:], cables[antes_[1]:], unidos[antes_[2]:]
+                    rodeo = self._rodea(M, unidos, b, cable)
+                    if not rodeo:      # el lago puede ser más ancho que el trozo mirado
+                        q_ = (math.floor(min(a[0], b[0])) - 170, math.floor(min(a[1], b[1])) - 170, math.ceil(max(a[0], b[0])) + 170, math.ceil(max(a[1], b[1])) + 170); M = self.mapa(q_); M.lleno |= {(math.floor(e["x"]), math.floor(e["y"])) for e in ents}; rodeo = self._rodea(M, unidos, b, cable)
+                    if not rodeo: raise NoSePuede(f"the poles cannot reach {n}: there is no way over land for them from the network at ({a[0]:.0f},{a[1]:.0f}), {math.dist(a[:2], b[:2]):.0f} tiles away. Going straight they stop around ({corte[0]:.0f},{corte[1]:.0f}), at water, cliffs or buildings. Give {n} its own power_plant nearby and use power on both, or dismantle it and build it somewhere else")
+                    break
                 c = min(C, key=lambda c: math.dist(c, b[:2])); cables.append([*act[:2], *c]); act = [*c, red, cable]; unidos.append(act); ents.append({"name": nom, "x": c[0], "y": c[1], "dir": 0}); M.lleno.add((math.floor(c[0]), math.floor(c[1])))
+            if rodeo:
+                act = rodeo[0]
+                for c in rodeo[1:]: cables.append([*act[:2], *c]); act = [*c, red, cable]; unidos.append(act); ents.append({"name": nom, "x": c[0], "y": c[1], "dir": 0}); M.lleno.add((math.floor(c[0]), math.floor(c[1])))
             cables.append([*act[:2], *b[:2]]); unidos += [p for p in P if p[2] == b[2]]; mias.discard(b[2])
         g = self.construye(ents, de=n)
         # Cada tramo se une a mano: el juego no siempre tira el cable solo cuando un poste ya tiene otros cerca.
@@ -1498,7 +1531,7 @@ class Mundo(Planoteca, Trenes):
         cx, cy = self.centro()
         cinta = max((c for c in self.C.cintas()), key=lambda c: {"transport-belt": 1, "fast-transport-belt": 2, "express-transport-belt": 3}[c]) if por_min > 850 else "transport-belt"
         tope = {"transport-belt": 900, "fast-transport-belt": 1800, "express-transport-belt": 2700}[cinta]
-        vistos, mejor, mal_cerca, V, d, quiero, junta, junto = {}, None, None, [], None, 1, False, False
+        vistos, mejor, mal_cerca, V, d, quiero, junta, junto, poco = {}, None, None, [], None, 1, False, False, None
         for rad in (450, 1000):
             d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local it="%s" local o={v={},x={},n={},r=0} for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy",position={%d,%d},radius=%d}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o.n[#o.n+1]={e.position.x,e.position.y} end end local p=prototypes.entity["electric-mining-drill"] local mt=1
              for _,e in pairs(s.find_entities_filtered{type="resource",position={%d,%d},radius=%d}) do local c={math.floor(e.position.x/32),math.floor(e.position.y/32)} if (todo or f.is_chunk_charted(s,c)) then local m=e.prototype.mineable_properties local es=false for _,q in pairs(m.products or {}) do if q.name==it then es=true end end
@@ -1512,7 +1545,7 @@ class Mundo(Planoteca, Trenes):
             for x, y, n in V: G.setdefault((x // 60, y // 60), set()).add((x, y))
             X = {tuple(c) for c in d["x"] or []}; todo = {(x, y) for x, y, _ in V}
             cands = [g for g in sorted(G, key=lambda g: math.hypot(g[0] * 60 + 30 - cx, g[1] * 60 + 30 - cy)) if len(G[g]) > vistos.get(g, 0) and (len(G[g]) >= 9 or sum(1 for a, b in todo if g[0] * 60 - 5 <= a <= g[0] * 60 + 65 and g[1] * 60 - 5 <= b <= g[1] * 60 + 65) >= 9)]
-            for g in cands[:8]:
+            for g in cands[:8 if rad == 450 else 14]:
                 vistos[g] = len(G[g])
                 c = (g[0] * 60 - 20, g[1] * 60 - 20, g[0] * 60 + 110, g[1] * 60 + 110); M = self.mapa(c); s = self._libre(M); normal = s(M.lleno), s(todo), s(X)
                 for de_pie in (False, True):      # filas de oeste a este y, si caben más taladros, de norte a sur: x e y se cambian
@@ -1540,9 +1573,13 @@ class Mundo(Planoteca, Trenes):
                             if not (de_pie and lleno(fin, y, 1, 4)) and M.sale((y, fin) if de_pie else (fin, y), E, cinta, {(b, a) for a, b in tapa} if de_pie else tapa): mejor = (n, D, x0, y, fin, de_pie); break
                             D = [q for q in D if q[0] < fin - 6]; fin = max(q[0] for q in D) + 6 if D else 0
                 if mejor and mejor[0][0] >= quiero: break
-            if (h := self._huecos(item, V, d["r"], quiero, mejor[0][0] if mejor else 0)): return h
+            hay = mejor[0][0] if mejor else 0; mitad = math.ceil(quiero / 2)
+            if rad == 450 and hay < mitad:      # cerca no cabe ni la mitad: antes de poner una mina de un taladro se mira si hay otra veta más lejos
+                if (h := self._huecos(item, V, d["r"], quiero, mitad - 1)): return h
+                poco = mejor; mal_cerca = "" if mejor else "nido" if junto else "sitio"; continue
+            if poco and hay < mitad: mejor = poco; hay = poco[0][0]
+            if (h := self._huecos(item, V, d["r"], quiero, hay)): return h
             if mejor: break
-            if rad == 450: mal_cerca = "nido" if junto else "sitio"
         if not V: raise NoSePuede(f"no {item} seen in the explored map")
         if not mejor:
             if (mal_cerca or ("nido" if junto else "sitio")) == "nido": raise NoSePuede(f"the free {item} ore that is known is less than 40 tiles from an enemy nest: a mine there would be attacked at once")
@@ -1561,7 +1598,7 @@ class Mundo(Planoteca, Trenes):
         g = self.construye(ents); r = sum(min(tope / 2, sum(q[2] == k for q in D) * d["r"]) for k in (S, N)); n = self.nueva(clase="mine", item=item, por_min=round(r), sale={"c": sal, "tipo": cinta}, caja=self._caja_de(ents), piezas=self._lista(ents))
         ya_luz = self._ya_con_luz(n)
         if ya_luz: self.F[n]["conectado"].append("power"); self.guarda()
-        c = self.F[n]["caja"]; dist = math.dist(((c[0] + c[2]) / 2, (c[1] + c[3]) / 2), (cx, cy)); lejos = f" ({dist:.0f} tiles from the base)" if dist > 150 else ""
+        c = self.F[n]["caja"]; dist = math.dist(((c[0] + c[2]) / 2, (c[1] + c[3]) / 2), (cx, cy)); lejos = f" ({dist:.0f} tiles from the base{'' if dist <= 450 or not mal_cerca and not poco else ', because there is no room for a mine of that size nearer; train is an alternative to a belt that long'})" if dist > 150 else ""
         return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n)}{lejos}: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once it has power'}" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + ("" if r >= por_min * .98 else "." + self._reparto(item, V)[:-1]) + f". Its belt ends at ({sal[0]},{sal[1]}); use connect to take the {item} to a factory.", g
 
     def _no_vistos(self, caja):
