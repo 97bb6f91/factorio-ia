@@ -67,12 +67,18 @@ Ya es así:
 Falta, antes del multijugador:
 - [ ] Lo que escriban los jugadores es texto sin confianza: se manda aparte, marcado como pregunta, y no da permisos. Aunque convenzan a la IA, solo tiene acciones de juego.
 - [ ] Permisos que comprueba el programa, no la IA: preguntar, cualquiera; construir, desmontar o gastar, solo quien la aloja o quien él autorice.
-- [ ] Límites por jugador: largo de mensaje, preguntas por minuto y gasto diario de la clave.
+- [ ] Límites por jugador: largo de mensaje y preguntas por minuto, para que nadie acapare la IA.
+- [ ] Gasto: es responsabilidad de quien pone la clave. Se piensa en proveedores gratuitos, así que no hay tope de fábrica; antes de empezar se avisa claro de que puede gastar muchos tokens, se enseña el consumo y hay un tope opcional.
+- [ ] Juega en la partida real, en directo. Copias de seguridad automáticas cada 10 minutos (el mod puede pedir el guardado al juego), activadas de fábrica y recomendadas al empezar.
+- [ ] Botón para apagar la IA al momento.
+- [ ] Explicar qué datos salen del equipo y hacia dónde.
 - [ ] La clave, en el almacén de credenciales del sistema; nunca en el juego, los registros ni los mensajes de error.
 - [ ] El programa acompañante, sin permisos de administrador, y solo con conexión a Factorio y al proveedor elegido.
 - [ ] Los textos que llegan al modelo o a los demás jugadores no llevan rutas, nombre de usuario ni errores internos.
 - [ ] Comprobar los datos que se leen de partidas ajenas igual que los de la IA.
 - [ ] Una revisión a fondo hecha por otro modelo que intente escaparse.
+
+El sentido común del modelo ayuda, pero no cuenta como barrera: un modelo gratuito o local puede ser más fácil de engañar. Las mismas barreras valen para la nube, MCP y la IA local.
 
 Aviso para quien use MCP: programas como Claude Code o Codex tienen herramientas propias, con archivos y comandos. Hay que darles solo este servidor y quitarles las demás. La forma más cerrada es usar una clave directamente con el programa acompañante.
 
