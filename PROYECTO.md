@@ -29,8 +29,9 @@ Una herramienta cada vez: se añade, se pule jugando y solo entonces se pasa a l
 - [x] Carbón, hierro, cobre, piedra y acero; cintas, electricidad de vapor, laboratorios
 - [x] Ciencias roja, verde y militar
 - [x] Trenes, radares, reparar y defender con torretas
-- [ ] **Pozos de petróleo** (en curso)
+- [x] Pozos de petróleo
 - [ ] Tuberías más largas que el límite del juego, con bombas
+- [ ] Trenes de crudo y otros líquidos (idea del usuario), para campos muy lejanos o varios a la vez: vagones cisterna, bombas y depósitos en las paradas
 - [ ] Refinería completa, sin que un líquido lleno pare los demás
 - [ ] Ciencia azul: plástico, azufre, circuitos rojos
 - [ ] Limpiar nidos para poder crecer
@@ -117,4 +118,4 @@ Aviso para quien use MCP: programas como Claude Code o Codex tienen herramientas
 4. Las pruebas no se rebajan para que algo pase. Siempre se juega sobre copias.
 
 ## Estado (2026-12-29)
-La partida larga de prueba va por la etapa 62, unas 17 horas de juego: 22 laboratorios y tres ciencias. Está parada porque no queda nada que investigar sin petróleo. En cuanto funcionen los pozos, sigue desde ahí.
+La partida larga de prueba va por la etapa 62, unas 17 horas de juego: 22 laboratorios y tres ciencias. Está parada porque no queda nada que investigar sin petróleo. Los pozos ya funcionan (2026-12-29) y sigue desde ahí.
