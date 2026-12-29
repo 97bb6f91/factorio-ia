@@ -16,7 +16,7 @@ class NoSePuede(Exception): pass
 LEE = '''local fl0=math.floor local s=game.surfaces.nauvis local A={{%d,%d},{%d,%d}} local o={b={},r={},t={},u={},q={},f={},m={}}
 for _,e in pairs(s.find_entities_filtered{type="resource",area=A}) do o.m[#o.m+1]={fl0(e.position.x),fl0(e.position.y)} end
 local libre={resource=1,character=1,unit=1,corpse=1,["item-entity"]=1,fish=1,tree=1,["simple-entity"]=1,["character-corpse"]=1,["highlight-box"]=1,["flying-text"]=1,["item-request-proxy"]=1,smoke=1,["smoke-with-trigger"]=1,fire=1,sticker=1,projectile=1,stream=1,explosion=1,["particle-source"]=1,["spider-leg"]=1,["logistic-robot"]=1,["construction-robot"]=1,["rail-remnants"]=1,["optimized-decorative"]=1,["deconstructible-tile-proxy"]=1,["tile-ghost"]=1}
-local curva={["curved-rail-a"]=1,["curved-rail-b"]=1,["half-diagonal-rail"]=1}
+local curva={["curved-rail-a"]=1,["curved-rail-b"]=1,["half-diagonal-rail"]=1,cliff=1}
 local V={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local fl=math.floor
 for _,e in pairs(s.find_entities(A)) do if not libre[e.type] then local b=e.bounding_box
  if curva[e.type] then for _,q in pairs{b,e.secondary_bounding_box} do o.r[#o.r+1]={q.left_top.x,q.left_top.y,q.right_bottom.x,q.right_bottom.y,q.orientation or 0} end
@@ -838,25 +838,49 @@ class Mundo(Planoteca, Trenes):
         if not self.sin_poste(n) and not self.sin_luz(n, {"pump"}): return f" The pump{'s' * pl} {'have' if pl else 'has'} power."
         try: g.update(self.luz(n)[1]); return f" The pump{'s' * pl} {'have' if pl else 'has'} power."
         except NoSePuede as e: return f" WARNING: the pump{'s' * pl} {'have' if pl else 'has'} no electricity yet ({e}): use power on {n}."
+    def tubos_largos(self):
+        """{construcción: por qué no le llega un líquido} cuando la red de su entrada pasa del límite del juego, que entonces la corta entera."""
+        r = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local o={} for _,q in pairs(helpers.json_to_table(%s)) do local e=s.find_entities_filtered{force=f,type="pipe",position={q[2]+.5,q[3]+.5},radius=.4}[1] if e and e.status==defines.entity_status.pipeline_overextended then local b=e.get_fluid_segment_extent_bounding_box(1) o[#o+1]={q[1],q[4],b and math.ceil(math.max(b.right_bottom.x-b.left_top.x,b.right_bottom.y-b.left_top.y)) or 0} end end rcon.print(helpers.table_to_json{l=o,tope=prototypes.utility_constants.default_pipeline_extent})''' % texto_lua([[n, *x["c"], x["fluido"]] for n, f in self.F.items() for x in f.get("fluidos") or ()])) if any(f.get("fluidos") for f in self.F.values()) else {}
+        z = {}
+        for n, flu, largo in (r.get("l") if isinstance(r.get("l"), list) else ()):
+            L = sorted((k for k in self.alimenta(n, flu) if self.F[k]["clase"] == "mine"), key=lambda k: int(k[1:]) if k[1:].isdigit() else 0)
+            z[n] = f"the {flu} pipe network that reaches it is {largo} tiles long, over the game's limit of {r['tope']}, so nothing flows in it" + (f": dismantle {L[-1]} (its pipeline goes with it), place it again and connect it to {n}, and the program puts pumps where they are needed" if L else ": cut it with a pump")
+        return z
+    def _red_arriba(self, item, a, dest):
+        """Los tubos de la red que ya llega a 'dest', también los que quedan antes de sus bombas: lo que entre por cualquiera acaba en 'a'. Devuelve a cuáles se puede unir otro y todos."""
+        r = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local sube={} for _,b in pairs(s.find_entities_filtered{force=f,type="pump"}) do local de,al for _,c in pairs(b.get_fluid_box_pipe_connections(1) or {}) do if c.target and c.target_fluidbox_index then local ok,g=pcall(function() return c.target.get_fluid_segment_id(c.target_fluidbox_index) end) if ok and g then if c.flow_direction=="input" then de=g elseif c.flow_direction=="output" then al=g end end end end if de and al then sube[al]=sube[al] or {} table.insert(sube[al],de) end end
+         local vis,cola={},{} for _,q in pairs(helpers.json_to_table(%s)) do for _,e in pairs(s.find_entities_filtered{force=f,type="pipe",position={q[1]+.5,q[2]+.5},radius=.4}) do local g=e.get_fluid_segment_id(1) if g and not vis[g] then vis[g]=true cola[#cola+1]=g end end end local i=1 while cola[i] do for _,g in pairs(sube[cola[i]] or {}) do if not vis[g] then vis[g]=true cola[#cola+1]=g end end i=i+1 end
+         local o={} for _,e in pairs(s.find_entities_filtered{force=f,type="pipe"}) do local g=e.get_fluid_segment_id(1) local x=e.get_fluid(1) if g and vis[g] and (not x or x.name=="%s") then o[#o+1]={math.floor(e.position.x),math.floor(e.position.y)} end end rcon.print(helpers.table_to_json(o))''' % (texto_lua([list(c) for c in dest]), item))
+        cajas = [f["caja"] for k, f in self.F.items() if f.get("salidas") or k == a]
+        toda = {(x, y) for x, y in (r if isinstance(r, list) else ())}
+        return {(x, y) for x, y in toda if (x, y) in dest or not any(b[0] <= x <= b[2] and b[1] <= y <= b[3] for b in cajas)}, toda
     def _refuerza_fluido(self, item, a, flu, L):
         """Une la tubería de otra construcción nuestra del mismo fluido (pozos o fábrica) a la red que ya entra en 'a'."""
         dest = {tuple(x["c"]) for x in flu}; tope = int(self.L("rcon.print(prototypes.utility_constants.default_pipeline_extent)") or 320); ult = "no free path for a pipe"
-        for k in L:
+        arriba, toda = self._red_arriba(item, a, dest)
+        for k, cerca in [(k, v) for k in L for v in ((True, False) if arriba else (False,))]:      # primero, el tubo más cercano de la red; si no, hasta la entrada
             f = self.F[k]; s_it = (f.get("salidas") or {}).get(item)
             ori = {tuple(s_it["c"])} if s_it else {(math.floor(p[1]), math.floor(p[2])) for p in f["piezas"] if p[0] == "pipe"} or {tuple(f["sale"]["c"])}
             bajos = set() if s_it else {(math.floor(p[1]), math.floor(p[2])) for p in f["piezas"] if p[0] == "pipe-to-ground"}
-            M = self.mapa(self._caja(*ori, *dest, m=35)); M.lleno |= M.puertos - set(M.tubos)
-            for q in ori | dest: M.tubos[q] = item
+            meta = arriba - ori if cerca else dest
+            if not meta: continue
+            if cerca: q0 = min(meta, key=lambda q: min(abs(q[0] - o[0]) + abs(q[1] - o[1]) for o in ori)); M = self.mapa(self._caja(*ori, q0, m=35)); meta = {q for q in meta if M.dentro(q)}
+            else: M = self.mapa(self._caja(*ori, *dest, m=35))
+            M.lleno |= M.puertos - set(M.tubos)
+            for q in ori | meta: M.tubos[q] = item
             for q in bajos:
                 if M.tubos.get(q) == "?": M.tubos[q] = item
             lleno0, tubos0 = set(M.lleno), dict(M.tubos)
-            try: M.tubo(item, ori, dest, item)
+            try: M.tubo(item, ori, meta, item)
             except NoSeUne: continue
-            src = M.trazo[0][0] if M.trazo else next(iter(ori)); dst = M.trazo[-1][1] if M.trazo else next(iter(dest))
+            src = M.trazo[0][0] if M.trazo else next(iter(ori)); dst = M.trazo[-1][1] if M.trazo else next(iter(meta))
             try: ents, nb = self._corta_tubo(M, M.trazo, item, lleno0, tubos0, self._caja_red(src), self._caja_red(dst), tope)
             except NoSePuede as e:
                 if "not researched" in str(e): raise
                 ult = str(e); continue
+            bom = [(e["x"], e["y"]) for e in ents if e["name"] == "pump"]; en_b = [min(range(len(M.trazo)), key=lambda s: abs(M.trazo[s][0][0] + .5 - x) + abs(M.trazo[s][0][1] + .5 - y)) for x, y in bom]
+            # lo de antes de la última bomba no puede tocar la red vieja, ni lo de después de la primera los pozos: la bomba quedaría puenteada
+            if nb and any((u[0] + ax, u[1] + ay) in (toda if s <= max(en_b) else set()) - ori or s > min(en_b) and (u[0] + ax, u[1] + ay) in ori for s, (u, _, _) in enumerate(M.trazo) if s for ax, ay in PASO.values()): ult = "the only free way touches the old pipe half way, which would leave its pumps useless"; continue
             g = Counter(self.construye(ents, de=k)); f["destino"] = a; self.guarda()
             luz = self._luz_bombas(k, nb, g); pb = f" ({nb} pump{'s' * (nb != 1)})" if nb else ""
             return f"CONNECTED: {item} from {k} now joins the pipe network of {a}, with {len(ents)} pieces{pb}.{luz}" + self.espera(k), dict(g)

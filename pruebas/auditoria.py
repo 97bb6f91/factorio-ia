@@ -701,9 +701,25 @@ def con_juego(J, mira):
         red_ = lambda: W.J(S + 'local m,mal,n=0,0,0 for _,e in pairs(s.find_entities_filtered{name={"pipe","pipe-to-ground"},area={{%d,%d},{%d,%d}}}) do n=n+1 local b=e.get_fluid_segment_extent_bounding_box(1) if b then m=math.max(m,b.right_bottom.x-b.left_top.x) end if e.status==defines.entity_status.pipeline_overextended then mal=mal+1 end end local t=s.find_entities_filtered{name="storage-tank",position={%d+278.5,%d+2.5},radius=1}[1] local st="" for a,b in pairs(defines.entity_status) do if t and t.status==b then st=a end end rcon.print(helpers.table_to_json{largo=m,cortados=mal,tubos=n,bombas=s.count_entities_filtered{name="pump",area={{%d,%d},{%d,%d}}},tanque=st})' % (lx - 10, ly - 18, lx + 385, ly + 18, lx, ly, lx - 10, ly - 18, lx + 385, ly + 18))
         an_ = red_(); re_ = J.ejecuta({"action": "connect", "item": "crude-oil", "to": "F982"}); J.corre(.1); de_ = red_()
         mira(f"refuerzo: un segundo campo hasta {fin_} se une sin cortar la red", re_.startswith("CONNECTED") and de_["bombas"] == bombas_n and de_["largo"] <= 322 and not de_["cortados"] and de_["tanque"] != "pipeline_overextended" and W.F["F983"].get("destino") == "F982", (re_, an_, de_))
+        if bombas_n:      # un tercer pozo, pasada la bomba: se une a lo que tiene al lado, sin volver hasta la entrada
+            W.F["F984"] = {**base, "clase": "mine", "item": "crude-oil", "por_min": 600, "conectado": [], "sale": {"c": [lx + fin_ + 8, ly], "tipo": "pipe"}, "caja": [lx + fin_ + 7, ly - 2, lx + fin_ + 11, ly + 2], "piezas": [["pipe", lx + fin_ + 8.5, ly + .5]]}
+            W.L(S + 'rcon.print(s.create_entity{name="pipe",position={%d.5,%d.5},force=f} and 1 or 0)' % (lx + fin_ + 8, ly)); W.guarda(); J.corre(.1)
+            re_ = J.ejecuta({"action": "connect", "item": "crude-oil", "to": "F982"}); J.corre(.1); d3_ = red_()
+            mira("refuerzo: un pozo al otro lado de la bomba se une al tubo de al lado", re_.startswith("CONNECTED") and d3_["bombas"] == de_["bombas"] and 0 < d3_["tubos"] - de_["tubos"] <= 15 and not d3_["cortados"] and W.F["F984"].get("destino") == "F982", (re_, de_, d3_)); W.F.pop("F984", None)
+            mira("red larga: con la red bien no avisa", "F982" not in W.tubos_largos(), W.tubos_largos())
+            W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="pump",area={{%d,%d},{%d,%d}}}) do local p,d=e.position,e.direction e.destroy() local h=(d==4 or d==12) for q=-1,1,2 do s.create_entity{name="pipe",position={p.x+(h and q*.5 or 0),p.y+(h and 0 or q*.5)},force=f} end end rcon.print(1)' % (lx - 10, ly - 18, lx + 385, ly + 18)); J.corre(.1)
+            mira("red larga: si pasa del límite, dice cuál y qué hacer", "over the game's limit" in W.tubos_largos().get("F982", "") and "dismantle F983" in W.tubos_largos().get("F982", ""), W.tubos_largos())
         for k in ("F981", "F982", "F983"): W.F.pop(k, None)
         W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % (lx - 20, ly - 20, lx + 390, ly + 20))
     W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("pump", "pipe", "pipe-to-ground", "storage-tank")}); lx, ly = lxy_
+    # ACANTILADOS: su caja viene sin girar; el mapa tiene que cerrar justo lo que cierra el juego
+    ax_, ay_ = int(x) - 200, int(y) + 780
+    W.L(S + 'local X,Y=%d,%d for i=-1,3 do s.request_to_generate_chunks({X+i*32,Y},1) end s.force_generate_chunk_requests() for _,e in pairs(s.find_entities{{X-12,Y-12},{X+72,Y+12}}) do if e.valid and e.type~="character" then e.destroy() end end local t={} for i=-12,72 do for j=-12,12 do t[#t+1]={name="grass-1",position={X+i,Y+j}} end end s.set_tiles(t) for _,e in pairs(s.find_entities{{X-12,Y-12},{X+72,Y+12}}) do if e.valid and e.type~="character" then e.destroy() end end for i,o in pairs{"none-to-south","east-to-south","north-to-west","north-to-south","west-to-east"} do s.create_entity{name="cliff",position={X+(i-1)*14,Y},cliff_orientation=o} end rcon.print(1)' % (ax_, ay_))
+    M_ = W.mapa((ax_ - 8, ay_ - 8, ax_ + 66, ay_ + 8))
+    no_ = W.J(S + 'local o={} for i=-8,66 do for j=-8,8 do if not s.can_place_entity{name="transport-belt",position={%d+i+.5,%d+j+.5},force=f,build_check_type=defines.build_check_type.manual} then o[#o+1]={%d+i,%d+j} end end end rcon.print(helpers.table_to_json(o))' % (ax_, ay_, ax_, ay_))
+    fal_ = [q for q in no_ if tuple(q) not in M_.lleno]
+    mira("acantilados: el mapa no da por libre ninguna casilla que el juego rechace", len(no_) > 15 and not fal_, (len(no_), fal_[:10]))
+    W.L(S + 'for _,e in pairs(s.find_entities_filtered{type="cliff",area={{%d,%d},{%d,%d}}}) do e.destroy() end rcon.print(1)' % (ax_ - 12, ay_ - 12, ax_ + 72, ay_ + 12))
     # REFUERZO 2 (segundo caso de Dot): una red que ya mide casi el máximo también admite otro campo, con la bomba en el hueco que queda
     lxy_ = lx, ly; lx, ly = int(x) - 200, int(y) + 700
     for fin_, bombas_n in ((309, 1), (20, 1)):

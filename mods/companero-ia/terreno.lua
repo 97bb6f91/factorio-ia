@@ -14,6 +14,19 @@ local function lee(s, f, cx, cy, r, todo)
   for i = 0, n * n - 1 do g[i] = 0 end
   local function pon(x, y, v) local a, b = x - x0, y - y0 if a >= 0 and b >= 0 and a < n and b < n and g[b * n + a] < v then g[b * n + a] = v end end
   local function caja(b, v) for y = math.floor(b.left_top.y + .01), math.ceil(b.right_bottom.y - .01) - 1 do for x = math.floor(b.left_top.x + .01), math.ceil(b.right_bottom.x - .01) - 1 do pon(x, y, v) end end end
+  -- La caja de un acantilado viene sin girar, con su giro aparte: se marcan las casillas que toca ya girada (ejes separadores).
+  local function girada(b, v)
+    local w = (b.orientation or 0) * 2 * math.pi
+    if w == 0 then return caja(b, v) end
+    local mx, my, hx, hy = (b.left_top.x + b.right_bottom.x) / 2, (b.left_top.y + b.right_bottom.y) / 2, (b.right_bottom.x - b.left_top.x) / 2, (b.right_bottom.y - b.left_top.y) / 2
+    local c, z, m = math.cos(w), math.sin(w), .4     -- m: medio lado de una cinta, la pieza de una casilla que más ocupa
+    local ac, az = math.abs(c), math.abs(z)
+    local ex, ey = hx * ac + hy * az, hx * az + hy * ac
+    for y = math.floor(my - ey) - 1, math.ceil(my + ey) do for x = math.floor(mx - ex) - 1, math.ceil(mx + ex) do
+      local dx, dy = x + .5 - mx, y + .5 - my
+      if math.abs(dx) < ex + m and math.abs(dy) < ey + m and math.abs(dx * c + dy * z) < hx + m * (ac + az) and math.abs(dy * c - dx * z) < hy + m * (ac + az) then pon(x, y, v) end
+    end end
+  end
   local area = { { x0, y0 }, { x0 + n, y0 + n } }
   local o = { x0 = x0, y0 = y0, n = n, g = g, sin_explorar = 0, agua = 0, arboles = {}, rocas = {}, acantilados = 0, minerales = {}, enemigos = {}, propios = {}, nombres = {}, nidos = {} }
   for y = math.floor(y0 / 32), math.floor((y0 + n - 1) / 32) do for x = math.floor(x0 / 32), math.floor((x0 + n - 1) / 32) do
@@ -34,7 +47,7 @@ local function lee(s, f, cx, cy, r, todo)
           local q = "ghost of " .. e.ghost_name
           caja(e.bounding_box, 2); o.nombres[#o.nombres + 1] = { n = q, b = e.bounding_box }; o.propios[q] = (o.propios[q] or 0) + 1
         end
-      elseif t == "cliff" then o.acantilados = o.acantilados + 1; caja(e.bounding_box, 2)
+      elseif t == "cliff" then o.acantilados = o.acantilados + 1; girada(e.bounding_box, 2)
       elseif t == "resource" then
         local m = o.minerales[e.name] or { cantidad = 0, casillas = 0, x1 = p.x, x2 = p.x, y1 = p.y, y2 = p.y }
         m.cantidad = m.cantidad + e.amount; if e.prototype.infinite_resource then m.rinde = (m.rinde or 0) + 100 * e.amount / e.prototype.normal_resource_amount end; m.casillas = m.casillas + 1

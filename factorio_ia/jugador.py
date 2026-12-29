@@ -70,7 +70,7 @@ class Partida:
         return bool(flu and flu in cerradas and d_(v["otros"]) and set(d_(v["otros"])) <= {"fluid_ingredient_shortage", "no_ingredients"} and set(d_(v["falta"])) <= {flu})
     def fallos(self, dentro=None, refs=None):
         """Construcciones nuestras que no funcionan, y por qué."""
-        dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); pel_c = self.W.peligro_caidos(rotas) if rotas and hasattr(self.W, "peligro_caidos") else {}; cortes = self.W.sin_cinta(); solas = Counter(q[4] for q in self.W.sin_poste())
+        dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); pel_c = self.W.peligro_caidos(rotas) if rotas and hasattr(self.W, "peligro_caidos") else {}; cortes = self.W.sin_cinta(); solas = Counter(q[4] for q in self.W.sin_poste()); largos = self.W.tubos_largos() if hasattr(self.W, "tubos_largos") else {}
         for n, f in self.W.F.items():
             D = dentro[n]; fal = [i for i in self.W.entradas(f) if i not in f["conectado"]]
             for i in [i for i in fal if self.W.alimenta(n, i)]: fal.remove(i); f["conectado"].append(i)      # lo apuntaron mal partidas de versiones anteriores
@@ -92,6 +92,7 @@ class Partida:
             elif fal and not (f["clase"] == "power" and any(m["w"] for m in D.values())): r[n] = "not connected: " + ", ".join(fal)
             elif any(p[0] == "pump" for p in f.get("piezas", ())) and (zb := self.W.sin_luz(n, {"pump"})):
                 r[n] = f"{len(zb)} pump{'s' * (len(zb) != 1)} of its pipeline, around ({zb[0][0]:.0f},{zb[0][1]:.0f}), {'have' if len(zb) != 1 else 'has'} no electricity: " + (f"use power on {n} again, it puts the missing poles" if solas[n] else f"use power on {n} again, or check the poles along the line")
+            elif n in largos: r[n] = largos[n]
             elif f["clase"] == "factory":
                 m = D.get(self._rec_de(f)) or D.get(f["item"])
                 if not m or not m["hecho"]: r[n] = f"it has made no {f['item']} yet"
