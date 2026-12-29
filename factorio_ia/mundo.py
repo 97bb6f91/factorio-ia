@@ -1219,16 +1219,42 @@ class Mundo(Planoteca, Trenes):
         if not C: raise NoSePuede("nothing is missing: enemies have destroyed none of your pieces, or they are already back")
         def usa_horno(L): g, h, _, _ = self.cuentas(self._cuesta(L), fundir=True, forzar=False); return g.get("stone-furnace", 0) + h.get("stone-furnace", 0) - self.sobra.get("stone-furnace", 0) + g.get("steel-furnace", 0) > 0
         orden = {n: usa_horno(L) for n, L in C.items()} if len(C) > 1 and any(self.cuentas(self._cuesta(L))[3] for L in C.values()) else {}      # si algo necesita fundir, lo que gasta hornos va después
-        bien, mal, gasto, faltan = [], [], Counter(), []
+        bien, mal, gasto, faltan, torr = [], [], Counter(), [], []
         for n, L in sorted(C.items(), key=lambda q: (q[0] is None, orden.get(q[0], False), len(q[1]))):
             q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
-            try: gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L])); bien.append(q)
+            try:
+                gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L]))
+                if (T := [[e["x"], e["y"]] for e in L if e.get("tipo") == "ammo-turret" or e["name"] == "gun-turret"]): torr.append((len(bien), n, T))
+                bien.append(q)
             except NoSePuede as e:
                 mal.append(f"{q}: {e}")
                 if "not enough materials" in str(e): faltan.append(self._cuesta(L))
+        avisos = []
+        if torr:      # las torretas repuestas se cargan con 10 cargadores cada una, como al ponerlas con defend; si no alcanza, se avisa
+            bala = "firearm-magazine"; carg = [(i, n, T, v["caben"], min(10 * v["caben"], v["hueco"])) for i, n, T in torr if (v := self.mod("mete", objeto=bala, cantidad=10 * len(T), tipos=["ammo-turret"], en=T, mira=True))["caben"]]
+            meta = sum(m for *_, m in carg); lo = 0
+            if meta and not self.debe:
+                try: g, cobra = self.paga({bala: meta}); lo = meta
+                except NoSePuede:
+                    a, b = 0, meta - 1
+                    while a < b:
+                        m = (a + b + 1) // 2
+                        if self.cuentas({bala: m}, fundir=True, forzar=False)[3]: b = m - 1
+                        else: a = m
+                    if a: g, cobra = self.paga({bala: a}); lo = a
+                if lo: cobra(); gasto.update(g)
+            queda, por = lo, meta
+            for i, n, T, k, m in carg:
+                c = min(queda, math.ceil(queda * m / por)) if por else 0; queda -= c; por -= m
+                p = self.mod("mete", objeto=bala, cantidad=c, tipos=["ammo-turret"], en=T, pagado=True)["n"] if c else 0
+                nota = f"loaded {p // k} {bala}{' each' if k > 1 else ''}" if p >= m and p % k == 0 else f"loaded {p} {bala}" if p >= m else f"loaded only {p} {bala}" if p else "0 magazines"
+                bien[i] = bien[i][:-1] + f", {nota})"
+                if p < m:
+                    es_def = n in self.F and self.F[n]["clase"] == "defence"
+                    avisos.append(f"rebuilt turrets of {n or 'the rest of the base'} " + (f"got only {p} of {m} {bala}" if p else f"have 0 magazines (not enough materials for {bala})") + (f": feed {bala} to {n}" if es_def else ""))
         tot = self.a_mano(sum(faltan, Counter()), "all of them together") if len(faltan) > 1 else ""
         if not bien: raise NoSePuede("; ".join(mal) + tot)
-        return "REPAIRED: " + "; ".join(bien) + "." + (" Still missing: " + "; ".join(mal) + tot + "." if mal else ""), gasto
+        return "REPAIRED: " + "; ".join(bien) + "." + (" WARNING: " + "; ".join(avisos) + "." if avisos else "") + (" Still missing: " + "; ".join(mal) + tot + "." if mal else ""), gasto
     def alimenta(self, n, item):
         """Las construcciones nuestras que le llevan ese material."""
         return [k for k, q in self.F.items() if q["item"] == item and (q.get("destino") == n or n in q.get("ramas", ()))]

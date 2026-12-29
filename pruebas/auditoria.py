@@ -360,6 +360,23 @@ def con_juego(J, mira):
     p3_, t3_ = hay().get("iron-plate", 0), int(W.L("rcon.print(game.tick)"))
     W.F.pop("F979", None); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx - 3, ly - 3, lx + 6, ly + 3)); W.caidos(); J._rotas = set(W.caidos())
     mira("feed: en defensa destruida o llena no fabrica ni gasta tiempo y pide repair", rf1_.startswith("NOT DONE") and "no standing turrets" in rf1_ and "2 gun-turret" in rf1_ and "repair" in rf1_ and "hand work" not in rf1_ and p1_ == p0_ and m1_ == m0_ and t1_ == t0_ and rr1_.startswith("REPAIRED") and "WARNING:" in rn1_ and "F979" in rn1_ and rf2_.startswith("NOT DONE") and "already full" in rf2_ and "hand work" not in rf2_ and p3_ == p2_ and t3_ == t2_, (rf1_, p0_, p1_, m0_, m1_, t0_, t1_, rr1_, rn1_, rf2_, p2_, p3_, t2_, t3_))
+    # reparar torretas las carga con 10 cargadores cada una (y avisa si falta material para cargarlas)
+    ip0_, io0_ = hay().get("iron-plate", 0), hay().get("iron-ore", 0)
+    for i in ("firearm-magazine", "iron-plate", "iron-ore"):
+        if (k := hay().get(i, 0)): W.mod("cobra", q={i: k})
+    W.L(S + 'local c=s.find_entities_filtered{name="steel-chest"}[1] c.insert{name="iron-plate",count=100} c.insert{name="gun-turret",count=2} for _,x in pairs{%d,%d} do s.create_entity{name="gun-turret",position={x,%d},force=f}.die("enemy") end rcon.print(1)' % (lx, lx + 3, ly)); J.corre(.01)
+    W.F["F982"] = {**base, "clase": "defence", "item": "firearm-magazine", "por_min": 2, "conectado": ["power"], "caja": [lx - 2, ly - 2, lx + 5, ly + 2], "piezas": [["gun-turret", lx, ly], ["gun-turret", lx + 3, ly]]}; W.guarda()
+    rt1_ = J.ejecuta({"action": "repair"}); qt1_ = W.torretas("F982"); ft1_ = J.fallos()
+    for i in ("firearm-magazine", "iron-plate", "iron-ore"):
+        if (k := hay().get(i, 0)): W.mod("cobra", q={i: k})
+    W.L(S + 'local c=s.find_entities_filtered{name="steel-chest"}[1] c.insert{name="iron-plate",count=20} c.insert{name="gun-turret",count=2} for _,x in pairs{%d,%d} do s.find_entity("gun-turret",{x,%d}).die("enemy") end rcon.print(1)' % (lx, lx + 3, ly)); J.corre(.01)
+    rt2_ = J.ejecuta({"action": "repair"}); qt2_ = W.torretas("F982")
+    for i in ("firearm-magazine", "iron-plate", "iron-ore"):
+        if (k := hay().get(i, 0)): W.mod("cobra", q={i: k})
+    W.L(S + 'local c=s.find_entities_filtered{name="steel-chest"}[1] c.insert{name="gun-turret",count=2} for _,x in pairs{%d,%d} do s.find_entity("gun-turret",{x,%d}).die("enemy") end rcon.print(1)' % (lx, lx + 3, ly)); J.corre(.01)
+    rt3_ = J.ejecuta({"action": "repair"}); qt3_ = W.torretas("F982")
+    W.F.pop("F982", None); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}}}) do if e.type~="character" then e.destroy() end end local c=s.find_entities_filtered{name="steel-chest"}[1] if %d>0 then c.insert{name="iron-plate",count=%d} end if %d>0 then c.insert{name="iron-ore",count=%d} end rcon.print(1)' % (lx - 3, ly - 3, lx + 6, ly + 3, max(ip0_, 100), max(ip0_, 100), io0_, io0_)); W.caidos(); J._rotas = set(W.caidos())
+    mira("reparar: carga 10 cargadores por torreta repuesta y avisa si no alcanza", rt1_.startswith("REPAIRED") and "loaded 10 firearm-magazine each" in rt1_ and "80 iron-plate" in rt1_ and qt1_["n"] == 2 and qt1_["balas"] == 20 and not qt1_["vacias"] and "F982" not in ft1_ and rt2_.startswith("REPAIRED") and "loaded only 5 firearm-magazine" in rt2_ and "WARNING:" in rt2_ and "feed firearm-magazine to F982" in rt2_ and qt2_["balas"] == 5 and rt3_.startswith("REPAIRED") and "0 magazines" in rt3_ and "WARNING:" in rt3_ and "feed firearm-magazine to F982" in rt3_ and qt3_["n"] == 2 and qt3_["balas"] == 0, (rt1_, qt1_, ft1_.get("F982"), rt2_, qt2_, rt3_, qt3_))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
