@@ -520,6 +520,23 @@ def con_juego(J, mira):
         W.F.pop("F939", None); W.guarda()
         W.L(S + 'local X,Y=%d,%d for _,e in pairs(s.find_entities_filtered{area={{X-26,Y-16},{X+126,Y+16}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx, ly))
     mira("power: un tren sin corriente no finge brazos sin poste y también pone los que falten lejos", sp1_ == [] and rp1_.startswith("CONNECTED") and "WARNING:" not in rp1_ and sl1_ == [] and len(sp2_) == 1 and rp2_.startswith("CONNECTED") and "WARNING:" not in rp2_ and sl2_ == [], (sp1_, rp1_, sl1_, sp2_, rp2_, sl2_))
+    # defensas solapadas: torretas, inspect y feed solo cuentan y cargan las piezas de esa defensa, no las ajenas en su caja
+    try:
+        W.L(S + 'local X,Y=%d,%d local c=s.find_entities_filtered{name="steel-chest"}[1] c.insert{name="firearm-magazine",count=20} s.create_entity{name="gun-turret",position={X-4,Y},force=f}.insert{name="firearm-magazine",count=10} s.create_entity{name="gun-turret",position={X,Y},force=f}.insert{name="firearm-magazine",count=20} s.create_entity{name="gun-turret",position={X,Y+8},force=f}.insert{name="firearm-magazine",count=5} for _,y in pairs{1,4,8} do s.create_entity{name="gun-turret",position={X+8,Y+y},force=f}.die("enemy") end rcon.print(1)' % (lx, ly)); J.corre(.01)
+        W.F["F937"] = {**base, "clase": "defence", "item": "firearm-magazine", "por_min": 2, "conectado": ["power"], "caja": [lx - 5, ly - 1, lx + 1, ly + 1], "piezas": [["gun-turret", lx - 4, ly], ["gun-turret", lx, ly]]}
+        W.F["F938"] = {**base, "clase": "defence", "item": "firearm-magazine", "por_min": 4, "conectado": ["power"], "destino": "F937", "caja": [lx - 1, ly, lx + 9, ly + 9], "piezas": [["gun-turret", lx, ly + 8], ["gun-turret", lx + 8, ly + 1], ["gun-turret", lx + 8, ly + 4], ["gun-turret", lx + 8, ly + 8]]}; W.guarda()
+        qt_a = W.torretas("F938"); ins_d = J.ejecuta({"action": "inspect", "item": "F938"})
+        W.L(S + 's.find_entity("gun-turret",{%d,%d}).get_inventory(defines.inventory.turret_ammo).clear() rcon.print(1)' % (lx, ly))
+        qt_b = W.torretas("F938"); qt_c = W.torretas("F937")
+        rfd_1 = J.ejecuta({"action": "feed", "item": "firearm-magazine", "count": 6, "to": "F938"})
+        ba_ = W.J(S + 'rcon.print(helpers.table_to_json{s.find_entity("gun-turret",{%d,%d}).get_item_count("firearm-magazine"),s.find_entity("gun-turret",{%d,%d}).get_item_count("firearm-magazine")})' % (lx, ly, lx, ly + 8))
+        W.L(S + 's.find_entity("gun-turret",{%d,%d}).die("enemy") rcon.print(1)' % (lx, ly + 8)); J.corre(.01)
+        rfd_2 = J.ejecuta({"action": "feed", "item": "firearm-magazine", "count": 5, "to": "F938"})
+    finally:
+        for k in ("F937", "F938"):
+            if k in W.F: W.desmonta(k)
+        W.L(S + 'local X,Y=%d,%d for _,e in pairs(s.find_entities_filtered{area={{X-6,Y-2},{X+10,Y+10}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx, ly)); W.caidos(); J._rotas = set(W.caidos())
+    mira("defensa: torretas, inspect y feed ignoran torretas de otra defensa dentro de su caja", qt_a["n"] == 1 and qt_a["balas"] == 5 and "1 standing, 5 magazines" in ins_d and "enemies destroyed 3 gun-turret" in ins_d and qt_b["vacias"] == 0 and qt_c["vacias"] == 1 and "FED 6 firearm-magazine by hand into 1 machine." in rfd_1 and ba_ == [0, 11] and rfd_2.startswith("NOT DONE") and "no standing turrets" in rfd_2 and "4 gun-turret" in rfd_2, (qt_a, ins_d, qt_b, qt_c, rfd_1, ba_, rfd_2))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

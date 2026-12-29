@@ -356,7 +356,7 @@ class Partida:
             if labs and not it.endswith("science-pack"): raise NoSePuede("labs only take science packs")
             if f and (f["clase"] == "defence") != it.endswith("-magazine"): raise NoSePuede("turrets take magazines, and nothing else does")
             tipos = ["lab"] if labs else ["ammo-turret"] if f["clase"] == "defence" else ["boiler", "furnace"]
-            donde = {"parada": f["parada"], "nombre": nom, "carbon": f.get("carbon")} if f and f["clase"] == "train" else {} if todos else {"area": [f["caja"][:2], f["caja"][2:]]}
+            donde = {"parada": f["parada"], "nombre": nom, "carbon": f.get("carbon")} if f and f["clase"] == "train" else {} if todos else {"en": en} if f["clase"] == "defence" and (en := [p[1:3] for p in f.get("piezas", ()) if "turret" in p[0]]) else {"area": [f["caja"][:2], f["caja"][2:]]}
             v = W.mod("mete", objeto=it, cantidad=a["count"], tipos=tipos, mira=True, **donde)
             que = "labs" if labs else {"defence": "turrets", "power": "boilers", "train": "fuel chests or locomotives"}.get(f["clase"], "machines")
             if not v["sitios"]:

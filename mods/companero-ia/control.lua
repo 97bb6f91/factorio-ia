@@ -275,8 +275,10 @@ local function caidos(s, f, d)
 end
 
 local function torretas(s, f, d)
-  local n, m, v, k = 0, 0, 0, 0
-  for _, e in pairs(s.find_entities_filtered{ force = f, type = "ammo-turret", area = d.area }) do local c = e.get_inventory(defines.inventory.turret_ammo).get_item_count(); n = n + 1; m = m + c; k = k + (e.kills or 0); if c < 3 then v = v + 1 end end
+  local l, vis, n, m, v, k = {}, {}, 0, 0, 0, 0
+  if d.en then for _, p in pairs(d.en) do for _, e in pairs(s.find_entities_filtered{ force = f, type = "ammo-turret", position = p, radius = .3 }) do if not vis[e.unit_number or e] then vis[e.unit_number or e] = true; l[#l + 1] = e end end end
+  else l = s.find_entities_filtered{ force = f, type = "ammo-turret", area = d.area } end
+  for _, e in pairs(l) do local c = e.get_inventory(defines.inventory.turret_ammo).get_item_count(); n = n + 1; m = m + c; k = k + (e.kills or 0); if c < 3 then v = v + 1 end end
   return { n = n, balas = m, vacias = v, muertos = k }
 end
 

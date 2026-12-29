@@ -1279,7 +1279,7 @@ class Mundo(Planoteca, Trenes):
             (r if v[0].get("ok") and not fl else otras).append((a, f"{k[0]}, {c} wells around ({x},{y})" if fl else f"{v[0]['n']} {a / 1000:.0f}k{f' (needs {req})' if req else ''} around ({x},{y})", math.dist((x, y), (cx, cy))))
         fmt = lambda L: [f"{t}, {d:.0f} tiles away" for _, t, d in sorted(L, key=lambda q: q[2])[:10]]
         return (fmt(r), fmt(otras)) if separa else fmt(r + otras)
-    def torretas(self, n): c = self.F[n]["caja"]; return self.mod("torretas", area=[c[:2], c[2:]])
+    def torretas(self, n): f = self.F[n]; en = [p[1:3] for p in f.get("piezas", ()) if "turret" in p[0]]; return self.mod("torretas", **({"en": en} if en else {"area": [f["caja"][:2], f["caja"][2:]]}))
     agotados = {}; usa_plano = None      # usa_plano: el que se está conectando, que sí puede usar sus casillas reservadas
     def caidos(self):
         """Lo que han destruido los enemigos y sigue faltando: {construcción o None: piezas}."""
