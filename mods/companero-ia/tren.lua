@@ -199,8 +199,15 @@ function M.revisa(s, f, d)
   if not a then return { mal = "its loading station is gone" } end
   if not t then return { mal = "its train is gone" .. (R and roto ~= "" and " (" .. roto .. "), so the program stopped the other trains of the network" or "") } end
   local e; for k, v in pairs(defines.train_state) do if v == t.state then e = k end end
-  local fuel, poco = 0, false
-  for _, t in pairs(suyos) do for _, l in pairs(t.carriages) do if l.type == "locomotive" then local c = l.get_fuel_inventory().get_item_count(); fuel = fuel + c; if c < 8 then poco = true end end end end
+  local function energia(v) local u = 0; for _, i in pairs(v.get_contents()) do local p = prototypes.item[i.name]; if p and p.fuel_value then u = u + p.fuel_value * i.count end end return u end
+  local fp = prototypes.item[d.fuel or "coal"]; local pila = fp and fp.stack_size or 50; local min_c = (not d.fuel or d.fuel == "coal" or d.fuel == "wood") and 10 or 2
+  local fuel, ef, cap, locos, poco, seca = 0, 0, 0, 0, false, false
+  for _, t in pairs(suyos) do for _, l in pairs(t.carriages) do if l.type == "locomotive" then
+    local v = l.get_fuel_inventory(); local c = v.get_item_count(); local b = l.burner and l.burner.remaining_burning_fuel or 0; local ct = v.get_contents()
+    locos = locos + 1; fuel = fuel + c; ef = ef + energia(v) + b; cap = cap + #v * (ct[1] and prototypes.item[ct[1].name] and prototypes.item[ct[1].name].stack_size or pila)
+    if c < min_c then poco = true end
+    if c == 0 and b <= 0 then seca = true end
+  end end end
   local lleva, otros, espera = 0, 0, 0
   for _, t in pairs(suyos) do for _, r in pairs(t.get_contents()) do if not d.item or r.name == d.item then lleva = lleva + r.count else otros = otros + r.count end end end
   if d.cofres then for _, p in pairs(d.cofres) do for _, c in pairs(s.find_entities_filtered{ type = "container", force = f, position = p, radius = .3 }) do espera = espera + c.get_item_count(d.item) end end
@@ -208,8 +215,10 @@ function M.revisa(s, f, d)
     local p = t.schedule and t.schedule.records[2] and game.train_manager.get_train_stops{ station_name = t.schedule.records[2].station }[1]
     if p then for _, c in pairs(s.find_entities_filtered{ type = "container", force = f, position = p.position, radius = 30 }) do if c.get_inventory(defines.inventory.chest).get_bar() == 5 then espera = espera + c.get_item_count() end end end
   end
-  local reserva = 0; for _, e in pairs(M.carbon(s, d.parada, d.carbon)) do reserva = reserva + e.get_item_count() end
-  return { estado = e, trenes = n, ajenas = ajenas, lleva = lleva, otros = otros, fuel = fuel, poco = poco, reserva = reserva, roto = roto, descargado = espera }
+  local cofres = M.carbon(s, d.parada, d.carbon); local reserva, er, res_min = 0, 0, nil
+  for _, e in pairs(cofres) do local c = e.get_item_count(); reserva = reserva + c; er = er + energia(e.get_inventory(defines.inventory.chest)); res_min = res_min and math.min(res_min, c) or c end
+  if #cofres < 2 then res_min = 0 end
+  return { estado = e, trenes = n, ajenas = ajenas, lleva = lleva, otros = otros, fuel = fuel, cap = cap, poco = poco, seca = seca, bajo = ef + er < 160e6 * locos, min = min_c, reserva = reserva, res_min = res_min or 0, roto = roto, descargado = espera }
 end
 function M.locomotoras(s, xy) local a, l = parada(s, xy), {}; for _, t in pairs(a and a.get_train_stop_trains() or {}) do for _, c in pairs(t.carriages) do if c.type == "locomotive" then l[#l + 1] = c end end end return l end
 -- Quita solo los trenes de esa línea. mira: si hay otro en su vía no se toca nada, porque se quedaría sin ella.

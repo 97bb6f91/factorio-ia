@@ -286,7 +286,7 @@ end
 local function mete(s, f, d)
   local l, n = {}, 0
   if d.en then for _, p in pairs(d.en) do for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, position = p, radius = .3 }) do l[#l + 1] = e end end
-  elseif d.parada then l = tren.carbon(s, d.parada, d.carbon); if #l == 0 then l = tren.locomotoras(s, d.parada) end else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
+  elseif d.parada then l = tren.carbon(s, d.parada, d.carbon); if #l == 0 then l = tren.locomotoras(s, d.parada) else for _, e in pairs(tren.locomotoras(s, d.parada)) do if e.get_fuel_inventory().is_empty() then l[#l + 1] = e end end end else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
   local g, hueco, llena, comb = {}, 0, false, (prototypes.item[d.objeto] and prototypes.item[d.objeto].fuel_value or 0) > 0
   for _, e in pairs(l) do
     if e.can_insert{ name = d.objeto, count = 1 } then
