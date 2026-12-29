@@ -283,16 +283,19 @@ local function plan_reparar(s, f, d, R, n, grupos, coches)
   elseif cruces > 0 then roto = "the track crosses another one" end
   if roto ~= "" then return mal(roto .. "; restore the original track and signals, then use repair again") end
   for _, t in pairs(restos) do if #t.passengers > 0 then return mal("someone is riding in its remaining carriages; have them get off and use repair again") end end
-  local quita_antes = false
-  for i, p in ipairs{ a, b } do if i <= cantidad then
+  -- Un tren que sigue entero puede estar parado en una de las dos: vale la que quede libre.
+  local quita_antes, plazas, ocupada = false, {}, nil
+  for i, p in ipairs{ a, b } do if #plazas < cantidad then
+    local libre, resto = true, false
     local x, y = p.position.x, p.position.y; local sgn = p.direction == 12 and 1 or -1
     local x2, yy = x + sgn * 32, y + sgn * 2
     for _, e in pairs(s.find_entities_filtered{ type = COCHES, area = { { math.min(x, x2) - 2, yy - 1 }, { math.max(x, x2) + 2, yy + 1 } } }) do
-      if not (e.train and restos[e.train.id]) then return mal((i == 1 and "the loading" or "the unloading") .. " station is occupied; clear it and use repair again") end
-      quita_antes = true
+      if e.train and restos[e.train.id] then resto = true else libre = false end
     end
+    if libre then plazas[#plazas + 1] = i; quita_antes = quita_antes or resto else ocupada = ocupada or (i == 1 and "the loading" or "the unloading") end
   end end
-  return { cantidad = cantidad, faltan = faltan, dirs = { a.direction, b.direction } }, a, b, vistas, bien, restos, quita_antes
+  if #plazas < cantidad then return mal((ocupada or "a") .. " station is occupied; clear it and use repair again") end
+  return { cantidad = cantidad, faltan = faltan, plazas = plazas, dirs = { a.direction, b.direction } }, a, b, vistas, bien, restos, quita_antes
 end
 
 function M.repara(s, f, d, bolsa)
@@ -341,14 +344,14 @@ function M.repara(s, f, d, bolsa)
   end
   if quita_antes then for _, e in pairs(viejos) do e.destroy{ raise_destroy = true } end end
   for i = 1, p.cantidad do
-    local t, mal = coloca_coches(s, f, d.coches[i], puestos); if not t then return falla(mal) end; nuevos[i] = t
+    local t, mal = coloca_coches(s, f, d.coches[p.plazas[i]], puestos); if not t then return falla(mal) end; nuevos[i] = t
   end
   if not quita_antes then for _, e in pairs(viejos) do e.destroy{ raise_destroy = true } end end
   if copia then for i, k in pairs(recuperados) do copia.remove{ name = i, count = k } end end
   guarda_carga()
   for i, t in ipairs(nuevos) do
     for _, e in pairs(t.carriages) do if e.type == "locomotive" then e.insert{ name = l.fuel, count = d.fuel / 2 / p.cantidad } end end
-    t.schedule = horario(l, a, b, i); t.manual_mode = false; bien[t.id] = t
+    t.schedule = horario(l, a, b, p.plazas[i]); t.manual_mode = false; bien[t.id] = t
   end
   apunta_coches(n, bien); vigila(vistas, bien)
   if R then M.revisa(s, f, { parada = l.parada, nombre = n, red = R, item = l.item, fuel = l.fuel, cantidad = l.cantidad, vagon = l.vagon, vagones = l.vagones, cofres = {} }) end

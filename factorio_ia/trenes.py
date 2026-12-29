@@ -144,8 +144,16 @@ class Trenes(Redes):
                 if r["mal"]: llenas |= {(math.floor(i) + u, math.floor(j) + v) for i, j in r["mal"] for u in (-1, 0) for v in (-1, 0)}; ult = "the game refuses some pieces of the track"; continue
                 t, g = self._pon_tren(des, total, item, pa, pb, ents, cables, casillas, largo, cinta, mueve, fuel, E, muro); return t + red, g
         if ult.startswith("no free way") and (p := mejor or (B[0] if not metas else L[0])):
-            if (que := self._que_tapa(p[0], p[1])): ult = f"no free way for the track between the two places: blocked around ({p[0]},{p[1]}) by {', '.join(que)}"
+            if (que := self._que_tapa(p[0], p[1])): ult = f"no free way for the track between the two places: blocked around ({p[0]},{p[1]}) by {', '.join(que)}" + (self._nido_en_medio(p[0], p[1], cerca) if "enemy nests" in que else "")
         raise NoSePuede(ult)
+
+    def _nido_en_medio(self, x, y, cerca=None):
+        """Qué nido cierra el paso a la vía y qué se puede hacer: la vía no pasa a menos de unas 40 casillas de ninguno."""
+        N = sorted((math.dist((x, y), e[:2]), *e[:2]) for e in self._enemigos())
+        if not N: return ""
+        _, a, b = N[0]; F = sorted((math.dist((a, b), (min(max(a, q[0]), q[2]), min(max(b, q[1]), q[3]))), n) for n, f in self.F.items() if (q := f.get("caja")))
+        haz = f"clear_nests near {F[0][1]} attacks it" if F and F[0][0] <= 150 else "it is too far from your constructions for clear_nests"
+        return f". Tracks keep about 40 tiles away from nests and worms, and the nearest one is around ({a:.0f},{b:.0f}): {haz}" + ('; or try another destination, such as "near":"base"' if cerca else "")
 
     def _pon_tren(self, des, total, item, pa, pb, ents, cables, casillas, largo, cinta, mueve, fuel, E, muro=()):
         from .mundo import NoSePuede

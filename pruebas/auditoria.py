@@ -1096,10 +1096,66 @@ def con_juego(J, mira):
             mata_(('e.type=="locomotive"', "true")); J.corre(.05); mal_ = W.revisa_tren(tc_)[1]; h0_ = W.mod("materiales"); rt_ = J.ejecuta({"action": "repair"}); h1_ = W.mod("materiales")
             mira("retren: con una sola locomotora perdida lo dice y repone solo esa", "repair" in mal_ and (cuenta_("locomotive"), cuenta_("fluid-wagon")) == (2, 2) and h0_.get("locomotive", 0) - h1_.get("locomotive", 0) == 1 and h0_.get("fluid-wagon", 0) == h1_.get("fluid-wagon", 0), (mal_, rt_, h0_.get("locomotive"), h1_.get("locomotive"), h0_.get("fluid-wagon"), h1_.get("fluid-wagon")))
             J.corre(3); mira("retren: y vuelve a funcionar", not W.revisa_tren(tc_)[1], W.revisa_tren(tc_)); rt_ = J.ejecuta({"action": "repair"}); mira("retren: sin nada roto no hace nada", rt_.startswith("NOT DONE"), rt_)
+            # retren, aviso de Dot: con dos trenes y el que queda parado en la carga, el otro se repone en la descarga
+            mata_(("true", "false")); ft_["trenes"] = 2; W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="steel-chest",area={{%d,%d},{%d,%d}}}) do e.insert{name="locomotive",count=6} e.insert{name="fluid-wagon",count=6} end rcon.print(1)' % (caja_c[0], cy_ - 86, caja_c[2], cy_ - 83))
+            rt_ = J.ejecuta({"action": "repair"}); mira("retren: dos trenes perdidos, uno en cada estación", (cuenta_("locomotive"), cuenta_("fluid-wagon")) == (4, 4), rt_)
+            px_, py_ = ft_["parada"]; vivo_ = lambda: W.J(S + 'local o={} for _,e in pairs(s.find_entities_filtered{type="locomotive",position={%s,%s},radius=34}) do o[#o+1]=e.unit_number end table.sort(o) rcon.print(helpers.table_to_json(o))' % (px_, py_))
+            W.L(S + 'for _,e in pairs(s.find_entities_filtered{type={"locomotive","fluid-wagon"},area={{%d,%d},{%d,%d}}}) do if math.abs(e.position.x-(%s))>34 or math.abs(e.position.y-(%s))>8 then e.die("enemy") end end rcon.print(1)' % (*caja_c, px_, py_)); v0_ = vivo_()
+            rt_ = J.ejecuta({"action": "repair"}); mira("retren: el que falta va a la descarga y el otro ni se toca", "REPAIRED" in rt_ and (cuenta_("locomotive"), cuenta_("fluid-wagon")) == (4, 4) and len(v0_) == 2 and vivo_() == v0_, (rt_, v0_, vivo_(), cuenta_("locomotive")))
             rd_ = J.ejecuta({"action": "dismantle", "factory": tc_}); mira("cisterna: se desmonta entera", rd_.startswith("DISMANTLED") and not cuenta_("fluid-wagon") and not cuenta_("locomotive") and not cuenta_("train-stop") and cuenta_("storage-tank") == 1 and not W.F[pozo_].get("destino"), (rd_, [(n, cuenta_(n)) for n in ("fluid-wagon", "locomotive", "train-stop", "storage-tank", "pump")]))
     finally:
         W.F.clear(); W.F.update(Fc_); W.guarda()
         W.L(S + 'f.recipes["fluid-wagon"].enabled=true for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_c); W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("pipe", "pipe-to-ground", "pump", "storage-tank", "rail", "locomotive", "fluid-wagon", "cargo-wagon", "train-stop", "rail-signal", "rail-chain-signal", "fast-inserter", "inserter", "steel-chest", "medium-electric-pole", "big-electric-pole", "small-electric-pole")}); J.C.refresca(); W.caidos()
+    # SEIS CIENCIAS: un bloque de laboratorios que recibe las seis, cada una por su carril
+    l6x, l6y = int(x) - 200, int(y) + 1000; F6_ = dict(W.F); C6_ = ["automation", "logistic", "military", "chemical", "production", "utility"]; caja6 = (l6x - 60, l6y - 70, l6x + 160, l6y + 70)
+    W.L(S + 'for i=-3,6 do for j=-3,3 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() f.chart(s,{{%d,%d},{%d,%d}}) for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) end for _,l in pairs(s.find_entities_filtered{type="lab",force=f}) do l.force="neutral" end rcon.print(1)' % (l6x, l6y, *caja6, *caja6, caja6[0], caja6[2], caja6[1], caja6[3]))
+    W.L(S + 'local c=0 for n,q in pairs{lab=30,inserter=80,["long-handed-inserter"]=80,["fast-inserter"]=40,["transport-belt"]=3000,["underground-belt"]=200,splitter=20,["small-electric-pole"]=100,["medium-electric-pole"]=100} do while q>0 do local e=s.create_entity{name="steel-chest",position={%d+c,%d},force=f} c=c+1 local k=e.insert{name=n,count=q} q=q-k if k==0 then break end end end rcon.print(c)' % (l6x - 55, l6y - 65))
+    fab6 = {}
+    for i_, q_ in enumerate(C6_):      # seis fábricas de mentira: un cofre sin fondo y un brazo que echa la ciencia a su cinta
+        X_, Y_ = l6x - 50, l6y - 40 + i_ * 9
+        W.L(S + 'local X,Y=%d,%d local c=s.create_entity{name="infinity-chest",position={X+.5,Y+.5},force=f} c.set_infinity_container_filter(1,{name="%s-science-pack",count=200}) s.create_entity{name="fast-inserter",position={X+1.5,Y+.5},direction=12,force=f} for i=2,6 do s.create_entity{name="transport-belt",position={X+i+.5,Y+.5},direction=4,force=f} end s.create_entity{name="medium-electric-pole",position={X+1.5,Y+1.5},force=f} local e=s.create_entity{name="electric-energy-interface",position={X,Y+4},force=f} e.electric_buffer_size=1e9 e.power_production=1e7 e.energy=1e9 rcon.print(1)' % (X_, Y_, q_))
+        fab6[q_] = W.nueva(clase="factory", item=q_ + "-science-pack", por_min=60, conectado=["power"], sale={"c": [X_ + 6, Y_], "d": 4, "tipo": "transport-belt"}, caja=[X_, Y_, X_ + 6, Y_ + 1], piezas=[["fast-inserter", X_ + 1.5, Y_ + .5], ["medium-electric-pole", X_ + 1.5, Y_ + 1.5]] + [["transport-belt", X_ + i + .5, Y_ + .5] for i in range(2, 7)])
+    W.guarda(); J.C.refresca(); J.corre(.3); centro_ = W.centro
+    luz6 = lambda: W.L(S + 'for _,p in pairs(s.find_entities_filtered{type="electric-pole",area={{%d,%d},{%d,%d}}}) do if s.count_entities_filtered{name="electric-energy-interface",position=p.position,radius=6}==0 then local q=s.find_non_colliding_position("electric-energy-interface",p.position,4,.5) if q then local e=s.create_entity{name="electric-energy-interface",position=q,force=f} e.electric_buffer_size=1e9 e.power_production=1e7 e.energy=1e9 end end end rcon.print(1)' % caja6)
+    llevan_ = lambda: W.J(S + 'local o={} for _,l in pairs(s.find_entities_filtered{type="lab",force=f}) do local n=0 for _,i in pairs(l.get_inventory(defines.inventory.lab_input).get_contents()) do if i.count>0 then n=n+1 end end o[#o+1]=n end rcon.print(helpers.table_to_json(o))')
+    try:
+        W.centro = lambda: (l6x + 40, l6y)
+        r6_ = J.ejecuta({"action": "labs", "count": 8}); b6_ = [n for n, q in W.F.items() if q["clase"] == "labs" and n not in F6_]
+        mira("seis ciencias: pone el bloque", r6_.startswith("PLACED") and len(b6_) == 1 and len(llevan_()) == 8, r6_)
+        if b6_:
+            J.ejecuta({"action": "power", "factory": b6_[0]}); luz6(); R6_ = {q_: J.ejecuta({"action": "connect", "item": q_ + "-science-pack", "to": "labs"}) for q_ in C6_}
+            mira("seis ciencias: las seis se conectan", all(r.startswith("CONNECTED") for r in R6_.values()), {k: r[:160] for k, r in R6_.items() if not r.startswith("CONNECTED")})
+            J.corre(6); n6_ = llevan_(); mira("seis ciencias: cada laboratorio tiene las seis", len(n6_) == 8 and all(n >= 6 for n in n6_), n6_)
+            mez_ = W.J(S + 'local o=0 for _,b in pairs(s.find_entities_filtered{type="transport-belt",force=f,area={{%d,%d},{%d,%d}}}) do for l=1,2 do local c=b.get_transport_line(l).get_contents() if #c>1 then o=o+1 end end end rcon.print(helpers.table_to_json{o})' % caja6)
+            mira("seis ciencias: ningún carril lleva dos ciencias", mez_ == [0], mez_)
+            rm_ = J.ejecuta({"action": "labs", "count": 6}); luz6(); J.corre(8); n6_ = llevan_(); mira("seis ciencias: los que se añaden también las reciben todas", len(n6_) == 14 and all(n >= 6 for n in n6_), (rm_, n6_))
+            rd_ = J.ejecuta({"action": "dismantle", "factory": b6_[0]}); mira("seis ciencias: el bloque se desmonta", rd_.startswith("DISMANTLED"), rd_)
+    finally:
+        W.centro = centro_; W.F.clear(); W.F.update(F6_); W.guarda()
+        W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end for _,l in pairs(s.find_entities_filtered{type="lab",force="neutral"}) do l.force=f end rcon.print(1)' % caja6)
+        W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("lab", "inserter", "long-handed-inserter", "fast-inserter", "transport-belt", "underground-belt", "splitter", "small-electric-pole", "medium-electric-pole")}); J.C.refresca(); W.caidos()
+    # Cinco ciencias desbloqueadas y ninguna en uso bastan para un bloque ancho. Si ya tiene luz, power la confirma sin construir.
+    from types import SimpleNamespace
+    from factorio_ia.mundo import Mundo, NoSePuede, PASO
+    Wa_ = Mundo.__new__(Mundo); Ea_ = []; Wa_.F = {}; Wa_.C = SimpleNamespace(d={"recetas": {"lab": {"ok": True}, "long-handed-inserter": {"ok": True}}})
+    Wa_.J = lambda _: []; Wa_.guarda = lambda: None; Wa_.poste = lambda: ("small-electric-pole", 7.5, 2.5)
+    Wa_.sitios = lambda *a, **k: [(0, 0)]; Wa_._enemigos = lambda: []; Wa_._mapa_labs = lambda c, e: SimpleNamespace(limites=c, lleno=set())
+    Wa_._ciencias_labs = lambda: (set(), {q + "-science-pack" for q in C6_[:5]}, set())
+    Wa_.construye = lambda ents, **k: Ea_.extend(ents) or {}
+    ra_, _ = Wa_.laboratorios(2); na_, fa_ = next(iter(Wa_.F.items())); fa_["conectado"].append("power")
+    Ba_ = {(e["x"], e["y"]) for e in Ea_ if e["name"] == "transport-belt"}
+    La_ = {(e["x"], e["y"]): set() for e in Ea_ if e["name"] == "lab"}
+    for e in Ea_:
+        if e["name"] in ("inserter", "long-handed-inserter"):
+            dx, dy = PASO[e["dir"]]; k = 1 if e["name"] == "inserter" else 2
+            xa_, ya_ = e["x"] + k * dx, e["y"] + k * dy
+            for lx_, ly_ in La_:
+                if (xa_, ya_) in Ba_ and abs(e["x"] - k * dx - lx_) <= 1 and abs(e["y"] - k * dy - ly_) <= 1: La_[lx_, ly_].add(ya_)
+    pa_ = len(Ea_); p_a = next(e for e in Ea_ if e["name"] == "small-electric-pole")
+    Wa_.sin_poste = lambda _: []; Wa_.postes = lambda c, **k: [[fa_["caja"][0] - 1, p_a["y"], 1, 7.5, 2.5, 1], [p_a["x"], p_a["y"], 1, 7.5, 2.5, 1]]
+    try: luz_a, gasto_a = Wa_.luz(na_)
+    except NoSePuede as e: luz_a, gasto_a = str(e), {}
+    mira("laboratorios: cinco ciencias desbloqueadas tienen carriles propios y power confirma la luz existente", ra_.startswith("PLACED") and len(La_) == 2 and all(len(cintas) >= 3 for cintas in La_.values()) and len(fa_["reserva"]) >= 6 and luz_a.startswith("CONNECTED") and not gasto_a and len(Ea_) == pa_, (ra_, La_, fa_["reserva"], luz_a))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

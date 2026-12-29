@@ -143,14 +143,19 @@ class Partida:
         sin = set(l_(d.get("sin_sitio")))
         mal += [f"{f'only {q} of {tot} labs have' if q else 'no lab has'} {k} science, which {n} needs in about {m:.0f} min, so the other labs will stand still then: take {k} to more labs ({'their belts have both lanes busy with other sciences, so use labs to add labs with room or feed' if k in sin else 'connect a factory of yours that makes it, or feed'}), or queue first technologies that do not need it" for k, (n, m, q) in pocos.items() if m < PREVISION and q < .8 * tot]
         return s, mal, t
-    def _sin_sitio(self, d):
+    def _sin_sitio(self, d, tapadas=None):
         """Ciencias de la cola que faltan en laboratorios cuyas cintas ya tienen los dos carriles ocupados."""
         tot = sum(d_(d.get("labs")).values()); packs = d_(d.get("packs")); r = []
         for k in d_(d.get("gasta")):
             if packs.get(k, 0) >= tot: continue
             it = k + "-science-pack"; t = self.W._cintas_labs(it); pobres = [g for g in t["g"] or [] if g.get("sin")]
             con = {tuple(c) for q in self.W.F.values() for z in q.get("carriles", []) if z["item"] == it for c in z["c"]}
-            if pobres and not any(g.get("tiene") or con & {tuple(c[:2]) for c in g["cinta"]} or self.W._carriles(g, it) for g in pobres): r.append(k)
+            libres = [g for g in pobres if g.get("bloque") and not g.get("boca") or g.get("tiene") or con & {tuple(c[:2]) for c in g["cinta"]} or self.W._carriles(g, it)]
+            if pobres and not libres: r.append(k)
+            if tapadas is not None:
+                falta = {u for g in pobres for u in l_(g.get("faltan"))}
+                libre = {u for g in libres for u in l_(g.get("faltan"))}
+                if 2 * len(falta - libre) > tot: tapadas.append(k)
         return r
     @staticmethod
     def limite(d):
@@ -180,6 +185,8 @@ class Partida:
         else:
             f = min((P[k] / C[k][0] for k in ya), default=1); mas = int(tot * f) - tot; f2 = min((P[k] / C[k][1] for k in C if C[k][1]), default=1); luego = "" if f2 >= f * .95 else f" with the current technology, but later ones in the queue use more science per lab, and for them it is enough for only {int(tot * f2)} labs in all" if int(tot * f2) else " with the current technology, but almost none of a science that later ones in the queue need is made"
             s += f"THE LABS. All {tot} work, and enough science is made for them: more science alone changes nothing. " + (f"The science made is enough for about {mas} more labs" + luego + "." if mas > 0 else "To go faster you need more labs and also more science, both.")
+        if any(k in faltan and (P[k] > 0 or k + "-science-pack" in l_(d.get("ciencias_hechas"))) for k in l_(d.get("mayoria_sin_sitio"))):
+            s += f" A new labs block with {min(tot, 20)} labs has a lane for every science, and dismantling the old groups returns their labs."
         l.append(s + " A science that no lab receives blocks every technology that needs it.")
         if C: l.append("Science per minute, each technology uses it at its own speed: " + "; ".join(f"{k}: {hecho.get(k + '-science-pack', 0):.0f} made" + (f" (up to {P[k]:.0f} if there is room, some machines only wait for it)" if P[k] > hecho.get(k + "-science-pack", 0) else "") + f", the current technology uses {a:.0f} with all labs working" + (f", a later one {b:.0f}" if b > a else "") for k, (a, b) in C.items()) + ".")
         return l
@@ -192,7 +199,9 @@ class Partida:
         self.C.refresca(); d = self.W.J(ESTADO); self.ini = self.ini or self.ritmo(d); l = [f"Game time {d['hora']} h."]
         l.append(f"Research: {d['inv'][0]} at {d['inv'][1]}%; queue: {', '.join(l_(d['cola'])) or 'empty'}." if d.get("inv") else "Research: NOTHING is being researched; the queue is empty.")
         labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else "Labs: none.")
-        if tot and d_(d.get("gasta")): d["sin_sitio"] = self._sin_sitio(d)
+        if tot and d_(d.get("gasta")):
+            d["mayoria_sin_sitio"] = []; d["sin_sitio"] = self._sin_sitio(d, d["mayoria_sin_sitio"])
+            if d["mayoria_sin_sitio"]: d["ciencias_hechas"] = list(self.W._ciencias_labs()[0])
         if d.get("inv") and tot: l += self.limite(d)
         if d.get("inv"): l.append(f"Sciences that the queued research uses: {', '.join(d_(d['gasta']))}.")
         if tot and (pre := self.prevision(d)[0]): l += pre.split("\n")
