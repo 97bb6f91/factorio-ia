@@ -282,7 +282,7 @@ class Partida:
         S = self.W.sitios(w, h, self.W.fuentes(sorted({v for e in ents for v in (e.get("source") or {}).values()})))
         if not S: return f"NOT PLACED: no free spot of {w + 26}x{h + 8} near the base."
         for x, y in S[:6]:
-            try: n, g = self.W.fabrica(it, q, E_, x - x1, y - y1); break
+            try: n, g = self.W.fabrica(it, q, E_, x - x1, y - y1, (u or H.ultimo).get("conseguido")); break
             except NoSePuede as e: ult = e
         else: return f"NOT PLACED: {ult}"
         maq = self.maquinas(E_)

@@ -132,7 +132,7 @@ class Mundo(Planoteca, Trenes):
         self.F[n] = {"clase": "factory", "item": None, "por_min": 0, "entra": [], "fluidos": [], "sale": None, "conectado": [], "piezas": [], **f}; self.guarda(); return n
     @staticmethod
     def _caja_de(ents): X, Y = [e["x"] for e in ents], [e["y"] for e in ents]; return [math.floor(min(X)) - 2, math.floor(min(Y)) - 2, math.ceil(max(X)) + 2, math.ceil(max(Y)) + 2]
-    def fabrica(self, item, por_min, ents, dx, dy):
+    def fabrica(self, item, por_min, ents, dx, dy, tope=None):
         """Pone en el mapa una fábrica ya probada en el simulador, sin generador ni suministros de prueba. Devuelve (nombre, resultado de pagar)."""
         R, entra, flu, sale = [], [], [], None
         for e in ents:
@@ -143,7 +143,7 @@ class Mundo(Planoteca, Trenes):
             if e.get("source"): entra.append({"c": c, "tipo": e["name"], "lados": e["source"], "mezcla": None})
             if e.get("fuente"): flu.append({"c": c, "fluido": e["fuente"]})
             if e.get("sink") or e.get("sumidero"): sale = {"c": c, "tipo": q["name"]}
-        g = self.construye(R); return self.nueva(item=item, por_min=por_min, entra=entra, fluidos=flu, sale=sale, caja=self._caja_de(R), piezas=self._lista(R)), g
+        g = self.construye(R); return self.nueva(item=item, por_min=por_min, **({"tope": tope} if tope else {}), entra=entra, fluidos=flu, sale=sale, caja=self._caja_de(R), piezas=self._lista(R)), g
     @staticmethod
     def _lista(ents): return [[e["name"], e["x"], e["y"], *([e["dir"]] if e["name"] == "straight-rail" else [])] for e in ents if not e.get("cambia")]
 
@@ -632,17 +632,23 @@ class Mundo(Planoteca, Trenes):
         """El centro de una construcción, dicho siempre igual."""
         c = self.F[n]["caja"]; return f"around ({(c[0] + c[2]) // 2},{(c[1] + c[3]) // 2})"
     def gasta(self, item, a):
-        """Lo que consume por minuto una construcción nuestra con su producto final a pleno ritmo: las máquinas intermedias solo trabajan lo que ese producto les pide."""
+        """Lo que consume por minuto una construcción nuestra con su producto final a pleno ritmo: cuentan los cuellos de botella de la cadena, los brazos y el límite medido en el simulador."""
         x0, y0, x1, y1 = self.F[a]["caja"]
-        t = self.J('''local o={} for _,m in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",type={"assembling-machine","furnace"},area={{%d,%d},{%d,%d}}}) do local q=m.get_recipe() if q then local z=o[q.name] or {n=0,e={},p={}} z.n=z.n+60*m.crafting_speed/q.energy for _,i in pairs(q.ingredients) do z.e[i.name]=i.amount end for _,i in pairs(q.products) do z.p[i.name]=(i.amount or ((i.amount_min or 0)+(i.amount_max or 0))/2)*(i.probability or 1) end o[q.name]=z end end rcon.print(helpers.table_to_json(o))''' % (x0, y0, x1 + 1, y1 + 1))
-        R = [(z["n"], dict(z["e"] or {}), dict(z["p"] or {})) for z in t.values()] if isinstance(t, dict) else []; todo = sum(n * e.get(item, 0) for n, e, _ in R)
-        def pide(n, e, pila):
-            r = n * e.get(item, 0)
-            for i, c in e.items():
-                if i != item and i not in pila and (q := next((q for q in R if q[2].get(i)), None)): r += pide(n * c / q[2][i], q[1], pila + (i,))
+        d = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local ci,co={},{} for _,e in pairs(s.find_entities_filtered{force=f,type="inserter",area={{%d,%d},{%d,%d}}}) do local r=e.prototype.get_inserter_rotation_speed(e.quality)*3600*e.inserter_target_pickup_count local d,p=e.drop_target,e.pickup_target if d and d.unit_number then ci[d.unit_number]=(ci[d.unit_number] or 0)+r end if p and p.unit_number then co[p.unit_number]=(co[p.unit_number] or 0)+r end end local o={} for _,m in pairs(s.find_entities_filtered{force=f,type={"assembling-machine","furnace"},area={{%d,%d},{%d,%d}}}) do local q=m.get_recipe() or (m.type=="furnace" and m.previous_recipe and prototypes.recipe[type(m.previous_recipe.name)=="string" and m.previous_recipe.name or m.previous_recipe.name.name]) if q then local z=o[q.name] or {n=0,e={},p={}} local c,ni,no=60*m.crafting_speed/q.energy,0,0 for _,i in pairs(q.ingredients) do z.e[i.name]=i.amount if i.type=="item" then ni=ni+i.amount end end for _,i in pairs(q.products) do local k=(i.amount or ((i.amount_min or 0)+(i.amount_max or 0))/2)*(i.probability or 1) z.p[i.name]=k if i.type=="item" then no=no+k end end local x,y=ci[m.unit_number],co[m.unit_number] if x and ni>0 then c=math.min(c,x/ni) end if y and no>0 then c=math.min(c,y/no) end z.n=z.n+c o[q.name]=z end end rcon.print(helpers.table_to_json{o=o,b=f.inserter_stack_size_bonus})''' % (x0 - 2, y0 - 2, x1 + 3, y1 + 3, x0, y0, x1 + 1, y1 + 1))
+        t = d.get("o") if isinstance(d, dict) else {}; R = [(z["n"], dict(z["e"] or {}), dict(z["p"] or {})) for z in t.values()] if isinstance(t, dict) else []; todo = sum(n * e.get(item, 0) for n, e, _ in R)
+        final = self.F[a]["item"]; F = [j for j, q in enumerate(R) if q[2].get(final)]
+        if not F: return todo
+        def cadena(j, cant, pila, uso):
+            uso[j] = uso.get(j, 0) + cant; r = cant * R[j][1].get(item, 0)
+            for i, c in R[j][1].items():
+                if i != item and i not in pila and (k := next((k for k, q in enumerate(R) if q[2].get(i)), None)) is not None: r += cadena(k, cant * c / R[k][2][i], pila + (i,), uso)
             return r
-        final = self.F[a]["item"]; F = [q for q in R if q[2].get(final)]
-        return min(todo, sum(pide(n, e, (final,)) for n, e, _ in F)) if F else todo
+        res = []
+        for j in F:
+            uso = {}; u = cadena(j, 1 / R[j][2][final], (final,), uso); res.append((min(R[k][0] / v for k, v in uso.items()), u))
+        sal = sum(c for c, _ in res); tope = self.F[a].get("tope")
+        k = min(1, tope / sal) if tope and sal and not d.get("b") else 1
+        return min(todo, sum(c * u for c, u in res) * k)
     def _flujo(self, p, item, a, pide=0):
         r, cofre = self.caudal(p, item)
         if r: return f" What feeds that belt can make up to {r:.0f}/min, shared with whatever already uses it." + (f" {a} at full speed uses up to {pide:.0f}/min, so this belt is not enough for that, and no better one was found: to give it more, {self.otra(item)} and connect it to {a} too." if r < pide else "")

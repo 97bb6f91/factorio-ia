@@ -460,6 +460,21 @@ def con_juego(J, mira):
     for k in list(set(W.F) - f0_): W.desmonta(k)
     W.F.pop("F946", None); W.guarda(); W.L(S + 'for _,e in pairs(_ia_te or {}) do if e.valid then e.destroy() end end _ia_te=nil local del={} for c in s.get_chunks() do if not _ia_ch0[c.x..","..c.y] then del[#del+1]={c.x,c.y} end end for _,c in pairs(del) do s.delete_chunk(c) end _ia_ch0=nil rcon.print(1)'); J.corre(.02)
     mira("radar: en terreno ya explorado rehúsa sin cobrar, inspect dice que acabó y _reparto no pide radar", rr_.startswith("NOT DONE") and "already explored" in rr_ and "841 of 841" in rr_ and r1_ == r0_ and nf1_ == nf0_ and "finished exploring" in er_ and "is exploring" not in er_ and "841 of the 841" in er_ and "finished exploring" in ir_ and "is exploring" not in ir_ and "a radar uncovers it" not in rep_ and "already explored" in rep_, (rr_, r0_, r1_, nf0_, nf1_, er_, ir_, rep_))
+    # gasto en cadena: respeta el cuello de botella intermedio, el límite de los brazos y el tope medido en el simulador
+    b0_ = int(W.L(S + 'rcon.print(f.inserter_stack_size_bonus)')); ca0_ = W.caudal
+    try:
+        W.L(S + 'local X,Y=%d,%d f.inserter_stack_size_bonus=0 for _,e in pairs(s.find_entities_filtered{area={{X-12,Y-8},{X+10,Y+6}}}) do if e.type~="character" then e.destroy() end end for _,q in pairs{{-6.5,"iron-gear-wheel"},{-1.5,"transport-belt"},{3.5,"underground-belt"}} do s.create_entity{name="assembling-machine-2",position={X+q[1],Y-2.5},force=f,recipe=q[2]} end rcon.print(1)' % (lx, ly))
+        W.F["F945"] = {**base, "clase": "factory", "item": "underground-belt", "por_min": 12, "caja": caj(-9, -6, 6, 1)}
+        g1_ = round(W.gasta("iron-plate", "F945"), 1)
+        W.L(S + 'local X,Y=%d,%d for _,q in pairs{{-6.5,-4.5,"inserter"},{-6.5,-.5,"inserter"},{-1.5,-4.5,"inserter"},{-1.5,-.5,"inserter"},{3.5,-4.5,"fast-inserter"},{3.5,-.5,"inserter"}} do s.create_entity{name=q[3],position={X+q[1],Y+q[2]},direction=0,force=f} end rcon.print(1)' % (lx, ly)); J.corre(.02)
+        g2_ = round(W.gasta("iron-plate", "F945"), 1); W.F["F945"]["tope"] = 19.0; g3_ = round(W.gasta("iron-plate", "F945"), 2)
+        W.caudal = lambda p, it: (506, 0); fl1_ = W._flujo((lx, ly), "iron-plate", "F945", g3_)
+        W.caudal = lambda p, it: (100, 0); fl2_ = W._flujo((lx, ly), "iron-plate", "F945", g3_)
+        W.L(S + 'f.inserter_stack_size_bonus=%d rcon.print(1)' % b0_); J.corre(.02); g4_ = round(W.gasta("iron-plate", "F945"), 1)
+    finally:
+        W.caudal = ca0_; W.F.pop("F945", None)
+        W.L(S + 'f.inserter_stack_size_bonus=%d for _,e in pairs(s.find_entities_filtered{area={{%d-12,%d-8},{%d+10,%d+6}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (b0_, lx, ly, lx, ly))
+    mira("gasto: cuenta el cuello de botella intermedio, los brazos y el tope del simulador sin falsos avisos", g1_ == 630.0 and g2_ == 168.0 and g3_ == 166.25 and "not enough" not in fl1_ and "uses up to 166/min" in fl2_ and "not enough" in fl2_ and g4_ == min(630.0, round(168.0 * (1 + b0_), 1)), (g1_, g2_, g3_, fl1_, fl2_, g4_, b0_))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
