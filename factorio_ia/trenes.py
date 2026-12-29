@@ -16,7 +16,7 @@ class Trenes(Redes):
     def _minas(self, des, item, pa):
         """Las cintas de las minas a sus entradas de la estación, pensadas a la vez y sin construir nada. Se prueban los dos repartos si las cintas son iguales."""
         from .mundo import E, NoSePuede
-        va = lambda d, p, extra=(): self.lleva(item, [(p, E)], (tuple(self.F[d]["sale"]["c"]), E), self.F[d]["sale"]["tipo"], extra=extra)[0]
+        va = lambda d, p, extra=(): self.lleva(item, [(p, E)], (tuple(self.F[d]["sale"]["c"]), self.F[d]["sale"].get("d", E)), self.F[d]["sale"]["tipo"], extra=extra)[0]
         if len(des) == 1: return [va(des[0], pa["puerta"])]
         a, b = self._orden(des, pa["sale"][2]); p, q = pa["puerta"], pa["puerta2"]; mal = None; igual = self.F[a]["sale"]["tipo"] == self.F[b]["sale"]["tipo"]
         for d, x, e, y in [(a, p, b, q), (b, q, a, p)] + ([(b, p, a, q), (a, q, b, p)] if igual else []):
