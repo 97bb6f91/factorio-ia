@@ -188,6 +188,8 @@ def pasa(mira):
     W._bloqueado = lambda i: ""
     try: W.paga({"gear": 100}); mira("a mano: dice todo lo que falta", False)
     except NoSePuede as e: mira("a mano: dice todo lo que falta", "Everything still to gather" in str(e) and "150 iron-ore" in str(e), e)
+    try: W.paga({"gear": 2000}); mira("a mano: si tarda demasiado, dice qué es lo que tarda y qué hacer", False)
+    except NoSePuede as e: mira("a mano: si tarda demasiado, dice qué es lo que tarda y qué hacer", "what takes longest is 4000 iron-plate (213 min), 2000 gear (33 min): craft some of it first" in str(e), e)
     bolsa.pop("stone-furnace"); bolsa["stone"] = 5; W.C.d["recetas"]["stone-furnace"] = R_({"stone": 5}, {"stone-furnace": 1})
     try: W.paga({"gear": 5}); mira("a mano: sin horno, dice que haga uno", False)
     except NoSePuede as e: mira("a mano: sin horno, dice que haga uno", "ore for it is in stock" in str(e) and "craft 1 stone-furnace" in str(e), e)

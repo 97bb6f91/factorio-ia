@@ -242,11 +242,13 @@ class Mundo(Planoteca, Trenes):
         if (b := [i for i in self.cuentas(cuenta, fundir=True, forzar=False)[3] if self._bloqueado(i)]): return f". {', '.join(b)} cannot be made until that research is done, whatever you gather"
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; _, h_, s_, f_ = self.cuentas(cuenta, fundir=True, forzar=False, todo=True)
         funde = list(dict.fromkeys(i for i in (*h_, *f_) if "smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"])); horno = not funde or any(T.get(h) for h in ("stone-furnace", "steel-furnace"))      # sin nada que fundir no hace falta horno
-        if not horno: _, _, s_, f_ = self.cuentas({**cuenta, "stone-furnace": cuenta.get("stone-furnace", 0) + 1}, fundir=True, forzar=False, todo=True)      # hace falta uno más, para fundir
+        if not horno: _, h_, s_, f_ = self.cuentas({**cuenta, "stone-furnace": cuenta.get("stone-furnace", 0) + 1}, fundir=True, forzar=False, todo=True)      # hace falta uno más, para fundir
         falta = {i: n for i, n in f_.items() if n > 0}
         if any(i != "wood" and (i not in self.C.d["crudos"] or i in self.C.d["fluidos"]) for i in falta) or not falta and horno: return ""
         qu = ", ".join(funde); pl = len(funde) != 1; hornos = min(8, sum(T.get(h, 0) for h in ("stone-furnace", "steel-furnace"))) if horno else 1
-        tarde = f"; however, making it by hand would take {s_ / 60:.0f} minutes (over the {TOPE_MANO // 60}-minute limit per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" if s_ > TOPE_MANO else ""
+        R = self.C.d["recetas"]; lento = Counter({i: n / R[r]["p"][i] * R[r]["s"] / (hornos if i in funde else 1) / 60 for i, n in h_.items() if (r := self.C.receta(i))})
+        largo = "; what takes longest is " + ", ".join(f"{h_[i]:g} {i} ({m:.0f} min)" for i, m in lento.most_common(3) if m >= .5) + ": craft some of it first in separate actions, or take it from a factory"
+        tarde = f"; however, making it by hand would take {s_ / 60:.0f} minutes (over the {TOPE_MANO // 60}-minute limit per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" + largo if s_ > TOPE_MANO else ""
         return (f". Everything still to gather by hand for {para}: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ((f"; there is no furnace left to smelt {qu}: craft 1 stone-furnace, and then try this again" + tarde) if not horno else tarde if tarde else "" if not funde else f"; {qu} {'are' if pl else 'is'} then smelted on the spot, no need to craft {'them' if pl else 'it'}")
     def construye(self, ents, quita=(), de=None, extra=None, ataque=False, antes=None):
         """Fabrica a mano lo que falte (dejando pasar el tiempo), pone las piezas, o ninguna, y las cobra. 'de': la fábrica a la que pertenecen, para poder desmontarlas."""
