@@ -228,9 +228,12 @@ class Trenes(Redes):
             if not mejor or mejor[5] <= i and math.dist(mejor[1], b) >= math.dist(act, b) - .5: return None, None
             _, c, n, la, k, i, (x, y) = mejor; W.append([*act, *c]); P.append({"name": n, "x": c[0], "y": c[1], "dir": 0}); usadas |= {(x + p, y + q) for p in range(k) for q in range(k)}; act, al = c, la
         return None, None
+    def _datos_tren(self, n):
+        f = self.F[n]; fuel = f.get("fuel", "coal")
+        return self.mod("revisa_tren", parada=f["parada"], nombre=n, item=f["item"], fuel=fuel, **{k: f[k] for k in ("carbon", "cofres") if f.get(k)}, **({"red": self._previsto(self._raiz(n))} if f.get("red") else {}))
     def revisa_tren(self, n):
         """Cómo va la línea: (texto para el estado, problema o "")."""
-        f = self.F[n]; fuel = f.get("fuel", "coal"); r = self.mod("revisa_tren", parada=f["parada"], nombre=n, item=f["item"], fuel=fuel, **{k: f[k] for k in ("carbon", "cofres") if f.get(k)}, **({"red": self._previsto(self._raiz(n))} if f.get("red") else {})); o = f.get("origen")
+        f = self.F[n]; fuel = f.get("fuel", "coal"); r = self._datos_tren(n); o = f.get("origen")
         if r.get("mal"): return r["mal"], r["mal"]
         t = f"train {r['estado']}, carrying {r['lleva']} {f['item']}{f" and {r['otros']} other things that block its wagons" if r['otros'] else ''}; {r['descargado']} waiting in the unloading chests; fuel left: {r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in the two chests that refill them"
         if f.get("red") and r["roto"]: return t, f"DANGER of collision: the shared network is not as the program built it ({r['roto']}). The program stopped its trains; put it back or dismantle this line"

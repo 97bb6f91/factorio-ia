@@ -13,12 +13,14 @@ TOPE_MANO = 900      # segundos máximos de trabajo a mano en una sola acción (
 class NoCabe(Exception): pass      # no hay sitio en esa cinta, pero puede haberlo en otra
 class NoSePuede(Exception): pass
 
-LEE = '''local fl0=math.floor local s=game.surfaces.nauvis local A={{%d,%d},{%d,%d}} local o={b={},t={},u={},q={},f={},m={}}
+LEE = '''local fl0=math.floor local s=game.surfaces.nauvis local A={{%d,%d},{%d,%d}} local o={b={},r={},t={},u={},q={},f={},m={}}
 for _,e in pairs(s.find_entities_filtered{type="resource",area=A}) do o.m[#o.m+1]={fl0(e.position.x),fl0(e.position.y)} end
 local libre={resource=1,character=1,unit=1,corpse=1,["item-entity"]=1,fish=1,tree=1,["simple-entity"]=1,["character-corpse"]=1,["highlight-box"]=1,["flying-text"]=1,["item-request-proxy"]=1,smoke=1,["smoke-with-trigger"]=1,fire=1,sticker=1,projectile=1,stream=1,explosion=1,["particle-source"]=1,["spider-leg"]=1,["logistic-robot"]=1,["construction-robot"]=1,["rail-remnants"]=1,["optimized-decorative"]=1,["deconstructible-tile-proxy"]=1,["tile-ghost"]=1}
+local curva={["curved-rail-a"]=1,["curved-rail-b"]=1,["half-diagonal-rail"]=1}
 local V={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local fl=math.floor
 for _,e in pairs(s.find_entities(A)) do if not libre[e.type] then local b=e.bounding_box
- o.b[#o.b+1]={fl(b.left_top.x+.05),fl(b.left_top.y+.05),fl(b.right_bottom.x-.05),fl(b.right_bottom.y-.05)}
+ if curva[e.type] then for _,q in pairs{b,e.secondary_bounding_box} do o.r[#o.r+1]={q.left_top.x,q.left_top.y,q.right_bottom.x,q.right_bottom.y,q.orientation or 0} end
+ else o.b[#o.b+1]={fl(b.left_top.x+.05),fl(b.left_top.y+.05),fl(b.right_bottom.x-.05),fl(b.right_bottom.y-.05)} end
  local v=V[e.direction]
  if (e.type=="transport-belt" or e.type=="loader" or e.type=="loader-1x1" or e.type=="splitter" or (e.type=="underground-belt" and e.belt_to_ground_type=="output")) and v then o.q[#o.q+1]={fl(e.position.x+v[1]),fl(e.position.y+v[2])} end
  if e.type=="inserter" then o.q[#o.q+1]={fl(e.drop_position.x),fl(e.drop_position.y)} end
@@ -37,6 +39,13 @@ class Mapa(Plano):
         if not t.startswith("{"): raise RuntimeError(t[:400])
         d = json.loads(t); l = lambda k: d.get(k) or []
         for a, b, c, e in l("b"): self.lleno.update((x, y) for x in range(a, c + 1) for y in range(b, e + 1))
+        for x1, y1, x2, y2, ori in l("r"):
+            cx, cy, hx, hy = (x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) / 2, (y2 - y1) / 2
+            ang = ori * 2 * math.pi; ca, sa = math.cos(ang), math.sin(ang); rx, ry = abs(ca) * hx + abs(sa) * hy, abs(sa) * hx + abs(ca) * hy; th = .4; p = th * (abs(ca) + abs(sa))
+            for x in range(math.floor(cx - rx - th), math.ceil(cx + rx + th)):
+                for y in range(math.floor(cy - ry - th), math.ceil(cy + ry + th)):
+                    dx, dy = x + .5 - cx, y + .5 - cy
+                    if abs(dx) < rx + th and abs(dy) < ry + th and abs(dx * ca + dy * sa) < hx + p and abs(-dx * sa + dy * ca) < hy + p: self.lleno.add((x, y))
         self.fijo = set(self.lleno); self.delante = {tuple(c) for c in l("q")}; self.lleno |= self.delante
         for x, y, f in l("t"): self.tubos[x, y] = f
         self.puertos = {tuple(c) for c in l("f")}; self.mineral = {tuple(c) for c in l("m")}
@@ -257,7 +266,10 @@ class Mundo(Planoteca, Trenes):
              else cofre=cofre+p.get_item_count(it) end end end end end end
           if #cola==antes then break end end
          rcon.print(helpers.table_to_json{ritmo=ritmo,cofre=cofre})''' % (item, t[0], t[1]))
-        return round(r.get("ritmo") or 0, 1), round(r.get("cofre") or 0)
+        ritmo, cofre = r.get("ritmo") or 0, r.get("cofre") or 0
+        if cofre and any(f["clase"] == "train" and f["item"] == item for f in self.F.values()):
+            ritmo += sum(self.F[k]["por_min"] for k in self._duenos(t, item) if self.F[k]["clase"] == "train")
+        return round(ritmo, 1), round(cofre)
 
     @staticmethod
     def _misma(t, u):
@@ -570,7 +582,14 @@ class Mundo(Planoteca, Trenes):
     def otra(self, item): return f"place pumpjacks on more {item} wells with mine" if item in self.C.d["crudos"] and item in self.C.d["fluidos"] and item != "water" else f"place another mine of {item} with mine" if item not in self.C.d["recetas"] and item not in self.C.d["fluidos"] and item not in (self.C.d.get("con_fluido") or {}) else f"build another factory of {item}"
     def _ociosa(self, n):
         """¿Está parada, porque nadie se lleva lo que hace, al menos la mitad de una construcción nuestra?"""
-        P = [q[1:3] for q in self.F[n].get("piezas", ()) if any(k in q[0] for k in ("mining-drill", "furnace", "assembling-machine", "chemical-plant", "centrifuge"))]
+        f = self.F[n]
+        if f["clase"] == "train":
+            if "power" not in f["conectado"]: return False
+            r = self._datos_tren(n)
+            if r.get("mal") or r.get("roto") or r.get("seca") or r.get("estado") == "no_path" or not f.get("red") and (r.get("trenes", 0) > 1 or r.get("ajenas")): return False
+            pila = r.get("pila") or 50
+            return (r.get("descargado") or 0) >= min(16 * pila, max(2 * f["por_min"], 4 * pila))
+        P = [q[1:3] for q in f.get("piezas", ()) if any(k in q[0] for k in ("mining-drill", "furnace", "assembling-machine", "chemical-plant", "centrifuge"))]
         r = self.J('''local s,e=game.surfaces.nauvis,defines.entity_status local n,k=0,0 for _,p in pairs{%s} do local m=s.find_entities_filtered{position=p,radius=.3,force="player",type={"mining-drill","furnace","assembling-machine"}}[1] if m then n=n+1 if m.status==e.waiting_for_space_in_destination or m.status==e.full_output then k=k+1 end end end rcon.print(helpers.table_to_json{n=n,k=k})''' % ",".join(f"{{{x},{y}}}" for x, y in P)) if P else {"n": 0, "k": 0}
         return r["n"] > 0 and r["k"] * 2 >= r["n"]
     def _reparte(self, item, a):
@@ -581,7 +600,7 @@ class Mundo(Planoteca, Trenes):
         if not D: raise NoSePuede(f"{item} is already connected to {a}, and none of your other constructions has {item} to spare. If it gets too little, {self.otra(item)}, give it power and send this same connect again: it joins the line that {a} already has")
         ult = ""
         for n in D:
-            f = self.F[n]; X = {(q[0], q[1]) for k in (f.get("destino"), *f.get("ramas", ())) if k in self.F for q in self.F[k].get("lineas", {}).get(item) or ()}
+            f = self.F[n]; X = {(q[0], q[1]) for k in (f.get("destino"), *f.get("ramas", ())) if k in self.F for q in self.F[k].get("lineas", {}).get(item) or ()} | {(math.floor(p[1]), math.floor(p[2])) for p in f.get("piezas", ()) if p[0] in SALTO}
             T = [t for t in self.tomas(item, f["sale"]["c"]) if (t[0], t[1]) in X and n in self._duenos(t, item)] if X else []
             if not T: ult = f"the belt of {n} has no straight stretch with room beside it for a splitter"; continue
             try: return self._refuerza(item, a, n, T)
@@ -978,6 +997,13 @@ class Mundo(Planoteca, Trenes):
         if not P: return []
         r = self.J('local s,e=game.surfaces.nauvis,defines.entity_status local o={} for _,q in pairs(helpers.json_to_table(%s)) do local m=s.find_entity(q[1],{q[2],q[3]}) if m and m.prototype.electric_energy_source_prototype and (not m.is_connected_to_electric_network() or m.type~="solar-panel" and m.type~="accumulator" and m.status==e.no_power) then o[#o+1]={q[2],q[3]} end end rcon.print(helpers.table_to_json(o))' % texto_lua(P))
         return r if isinstance(r, list) else []
+    def _ya_con_luz(self, n):
+        """¿Tiene ya electricidad toda esta construcción recién puesta, por postes vecinos?"""
+        P = [p[:3] for p in self.F[n]["piezas"] if not any(z in p[0] for z in ("belt", "splitter", "pipe", "rail", "pole", "chest", "wall", "gate"))]
+        if not P: return False
+        self.instante()
+        if not self.sin_luz(n): return True
+        return self.L('local s=game.surfaces.nauvis local g={} for _,e in pairs(s.find_entities_filtered{force="player",type={"generator","solar-panel","burner-generator","reactor","fusion-generator","electric-energy-interface"}}) do local r=e.electric_network_id if r then g[r]=true end end local ok=false for _,q in pairs(helpers.json_to_table(%s)) do local m=s.find_entity(q[1],{q[2],q[3]}) if m and m.prototype.electric_energy_source_prototype then ok=true if not (m.electric_network_id and g[m.electric_network_id]) then rcon.print(0) return end end end rcon.print(ok and 1 or 0)' % texto_lua(P)) == "1"
 
     def luz(self, n):
         """Engancha una construcción a la red eléctrica de la base."""
@@ -1231,10 +1257,12 @@ class Mundo(Planoteca, Trenes):
                 ents = [{"name": T, "x": wx, "y": wy, "dir": dr} for wx, wy, _, dr, _ in puestos] + tubos + M.ents
                 g = self.construye(ents); r = sum(q[2] for q in puestos); sal = list(min(red, key=lambda q: abs(q[0] - cx) + abs(q[1] - cy)))
                 n = self.nueva(clase="mine", item=item, por_min=round(r), sale={"c": sal, "tipo": "pipe"}, caja=self._caja_de(ents), piezas=self._lista(ents)); k = len(puestos)
+                ya_luz = self._ya_con_luz(n)
+                if ya_luz: self.F[n]["conectado"].append("power"); self.guarda()
                 c = self.F[n]["caja"]; dist = math.dist(((c[0] + c[2]) / 2, (c[1] + c[3]) / 2), (cx, cy)); lejos = f" ({dist:.0f} tiles from the base)" if dist > 150 else ""
                 menos = f" (fewer than the {por_min:g}/min you asked: that is all the usable wells in this field)" if r < por_min * .98 else ""
                 fuera = f" Left out {len(omitidos)} well{'s' * (len(omitidos) != 1)} that could not be joined by pipe." if omitidos else ""
-                return f"PLACED: {n} puts {k} {T}{'s' * (k != 1)} on {item} wells {self.donde(n)}{lejos}, joined by pipe: up to {r:.0f}/min once powered{menos}.{fuera} Its pipe is at ({sal[0]},{sal[1]}); give it power and use connect to take {item} to a factory.", g
+                return f"PLACED: {n} puts {k} {T}{'s' * (k != 1)} on {item} wells {self.donde(n)}{lejos}, joined by pipe: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once powered'}{menos}.{fuera} Its pipe is at ({sal[0]},{sal[1]}); {'use connect' if ya_luz else 'give it power and use connect'} to take {item} to a factory.", g
             if rad == 450 and V: mal_cerca = "nido" if not seguros else "sitio"
         mal = mal_cerca or ("nada" if not V else "nido" if not seguros else "sitio")
         if mal == "nada": raise NoSePuede(f"no free {item} wells seen in the explored map")
@@ -1313,8 +1341,10 @@ class Mundo(Planoteca, Trenes):
             for e in ents: e["x"], e["y"] = e["y"], e["x"]; e["dir"] = {S: E, N: O, E: S}[e["dir"]] if e["name"] != "small-electric-pole" else 0
             sal = [y, fin]; next(e for e in ents if e["name"] == cinta and (e["x"], e["y"]) == (y + .5, fin + .5))["dir"] = E
         g = self.construye(ents); r = sum(min(tope / 2, sum(q[2] == k for q in D) * d["r"]) for k in (S, N)); n = self.nueva(clase="mine", item=item, por_min=round(r), sale={"c": sal, "tipo": cinta}, caja=self._caja_de(ents), piezas=self._lista(ents))
+        ya_luz = self._ya_con_luz(n)
+        if ya_luz: self.F[n]["conectado"].append("power"); self.guarda()
         c = self.F[n]["caja"]; dist = math.dist(((c[0] + c[2]) / 2, (c[1] + c[3]) / 2), (cx, cy)); lejos = f" ({dist:.0f} tiles from the base)" if dist > 150 else ""
-        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n)}{lejos}: up to {r:.0f}/min once it has power" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + ("" if r >= por_min * .98 else "." + self._reparto(item, V)[:-1]) + f". Its belt ends at ({sal[0]},{sal[1]}); use connect to take the {item} to a factory.", g
+        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n)}{lejos}: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once it has power'}" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + ("" if r >= por_min * .98 else "." + self._reparto(item, V)[:-1]) + f". Its belt ends at ({sal[0]},{sal[1]}); use connect to take the {item} to a factory.", g
 
     def _bombas(self, cerca):
         """Orillas donde cabe una bomba: [x, y, dirección, casilla del tubo], de cerca a lejos."""
