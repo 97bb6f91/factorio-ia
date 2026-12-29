@@ -756,7 +756,7 @@ class Mundo(Planoteca, Trenes):
                     despues, td = [ptg_e(T[k + 2], (d + 8) % 16), ptg_e(b_, d)], (T[k + 2], b_)
                 ops.append({"paso": s, "nodos": (), "bomba": bomba_e(t1, t2, d), "antes": antes, "despues": despues, "ta": ta, "td": td})
             if ops: c_salto[s] = ops
-        tramo_max = max(20, tope - 20); cortes = []; prev = None
+        tramo_max = max(20, tope - 20); cortes = []; prev = None      # con margen si se puede; si no hay sitio (una red vieja que ya casi mide el máximo), hasta el límite del juego
         while True:
             if prev is None: B, s0, n0 = bbox_ori, 0, 1
             elif prev["nodos"]: B, s0, n0 = None, prev["paso"] + 1, prev["paso"] + 2
@@ -769,6 +769,7 @@ class Mundo(Planoteca, Trenes):
                     if self._ext_caja(caja_t(B, c["ta"])) <= tramo_max: mejor = c
                 if trazo[s][2]: B = caja_t(B, trazo[s][2][:2])
             if self._ext_caja(self._une_cajas(B, bbox_dest)) <= tramo_max: break
+            if mejor is None and tramo_max < tope: tramo_max, cortes, prev = tope, [], None; continue
             if mejor is None: raise NoSePuede(f"this {item} pipe is longer than {tope} tiles, and there is no free straight spot along its route for a pump")
             cortes.append(mejor); prev = mejor
         if not R_p.get("ok") and mat.get("pump", 0) < len(cortes): raise NoSePuede(f"this {item} pipe needs {len(cortes)} pumps (only {mat.get('pump', 0)} in stock), and pump is not researched yet" + self._bloqueado("pump"))
