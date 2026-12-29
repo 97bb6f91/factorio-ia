@@ -813,7 +813,7 @@ class Mundo(Planoteca, Trenes):
         return P if isinstance(P, list) else []
     def sin_poste(self, n=None):
         """Máquinas a las que no llega la zona de ningún poste: [x, y, medio ancho, medio alto, construcción]. Sin n, de todas las que ya tienen luz."""
-        r = self.J('local s=game.surfaces.nauvis local o={} for _,q in pairs(helpers.json_to_table([=[%s]=])) do local e=s.find_entity(q[1],{q[2],q[3]}) if e and e.prototype.electric_energy_source_prototype and not e.electric_network_id then local b=e.bounding_box o[#o+1]={e.position.x,e.position.y,(b.right_bottom.x-b.left_top.x)/2,(b.right_bottom.y-b.left_top.y)/2,q[4]} end end rcon.print(helpers.table_to_json(o))' % json.dumps([[*p[:3], k] for k, f in self.F.items() if (k == n if n else "power" in f["conectado"]) for p in f["piezas"] if not any(z in p[0] for z in ("belt", "splitter", "pipe", "rail", "pole", "chest", "wall", "gate"))]))
+        r = self.J('local s=game.surfaces.nauvis local o={} for _,q in pairs(helpers.json_to_table(%s)) do local e=s.find_entity(q[1],{q[2],q[3]}) if e and e.prototype.electric_energy_source_prototype and not e.electric_network_id then local b=e.bounding_box o[#o+1]={e.position.x,e.position.y,(b.right_bottom.x-b.left_top.x)/2,(b.right_bottom.y-b.left_top.y)/2,q[4]} end end rcon.print(helpers.table_to_json(o))' % texto_lua([[*p[:3], k] for k, f in self.F.items() if (k == n if n else "power" in f["conectado"]) for p in f["piezas"] if not any(z in p[0] for z in ("belt", "splitter", "pipe", "rail", "pole", "chest", "wall", "gate"))]))
         return r if isinstance(r, list) else []
     def poste(self):
         """El mejor poste que se puede poner: (nombre, cable, zona)."""
@@ -825,7 +825,7 @@ class Mundo(Planoteca, Trenes):
         return self.L('''local s=game.surfaces.nauvis local id=defines.wire_connector_id.pole_copper local mal=0 for _,c in pairs(helpers.json_to_table(%s)) do local function p(x,y) return s.find_entities_filtered{position={x,y},radius=0.3,type="electric-pole",force="player"}[1] end local a,b=p(c[1],c[2]),p(c[3],c[4]) if not a or not b then mal=mal+1 else local u,v=a.get_wire_connector(id,true),b.get_wire_connector(id,true) if not u.is_connected_to(v) and not u.connect_to(v) then mal=mal+1 end end end rcon.print(mal)''' % texto_lua(cables))
     def sin_luz(self, n):
         """Máquinas y brazos de esa construcción a los que no llega corriente, también los que están lejos de ella: [[x, y]...]."""
-        r = self.J('local s,e=game.surfaces.nauvis,defines.entity_status local o={} for _,q in pairs(helpers.json_to_table([=[%s]=])) do local m=s.find_entity(q[1],{q[2],q[3]}) if m and m.prototype.electric_energy_source_prototype and (m.status==e.no_power or not m.is_connected_to_electric_network()) then o[#o+1]={q[2],q[3]} end end rcon.print(helpers.table_to_json(o))' % json.dumps([p[:3] for p in self.F[n]["piezas"] if not any(z in p[0] for z in ("belt", "splitter", "pipe", "rail", "pole", "chest", "wall", "gate"))]))
+        r = self.J('local s,e=game.surfaces.nauvis,defines.entity_status local o={} for _,q in pairs(helpers.json_to_table(%s)) do local m=s.find_entity(q[1],{q[2],q[3]}) if m and m.prototype.electric_energy_source_prototype and (m.status==e.no_power or not m.is_connected_to_electric_network()) then o[#o+1]={q[2],q[3]} end end rcon.print(helpers.table_to_json(o))' % texto_lua([p[:3] for p in self.F[n]["piezas"] if not any(z in p[0] for z in ("belt", "splitter", "pipe", "rail", "pole", "chest", "wall", "gate"))]))
         return r if isinstance(r, list) else []
 
     def luz(self, n):
@@ -1247,7 +1247,7 @@ class Mundo(Planoteca, Trenes):
         """{(cx, cy): cuántos de los 841 bloques (29x29) alrededor de cada bloque ya son conocidos}."""
         L = sorted(set(chunks))
         if not L: return {}
-        r = self.J('local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local m,o={},{} local function ok(a,b) local k=a*100000+b local z=m[k] if z==nil then local c={a,b} z=f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) or false m[k]=z end return z end for _,q in pairs(helpers.json_to_table([=[%s]=])) do local a,b,v=q[1],q[2],0 for i=-14,14 do for j=-14,14 do if ok(a+i,b+j) then v=v+1 end end end o[#o+1]=v end rcon.print(helpers.table_to_json(o))' % json.dumps([list(c) for c in L]))
+        r = self.J('local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local m,o={},{} local function ok(a,b) local k=a*100000+b local z=m[k] if z==nil then local c={a,b} z=f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) or false m[k]=z end return z end for _,q in pairs(helpers.json_to_table(%s)) do local a,b,v=q[1],q[2],0 for i=-14,14 do for j=-14,14 do if ok(a+i,b+j) then v=v+1 end end end o[#o+1]=v end rcon.print(helpers.table_to_json(o))' % texto_lua([list(c) for c in L]))
         return dict(zip(L, r)) if isinstance(r, list) else {}
     def radar(self, hacia):
         """Un radar con luz en el borde de la base que mira hacia ese lado."""
@@ -1321,7 +1321,7 @@ class Mundo(Planoteca, Trenes):
         """{construcción: cintas suyas que ya no están y de las que no consta ningún ataque}: rotas antes de que el mod mirara, o quitadas por el jugador. Con su dirección, si se sabe."""
         P = [(n, q) for n, f in self.F.items() for q in f["piezas"] if q[0].endswith(("transport-belt", "underground-belt"))]; r = {}
         if not P: return r
-        V = self.J('local s=game.surfaces.nauvis local o={} for i,p in pairs(helpers.json_to_table([=[%s]=])) do if s.count_entities_filtered{position=p,radius=.6,type={"transport-belt","underground-belt","splitter"},limit=1}==0 then o[#o+1]=i end end rcon.print(helpers.table_to_json(o))' % json.dumps([q[1:3] for _, q in P]))
+        V = self.J('local s=game.surfaces.nauvis local o={} for i,p in pairs(helpers.json_to_table(%s)) do if s.count_entities_filtered{position=p,radius=.6,type={"transport-belt","underground-belt","splitter"},limit=1}==0 then o[#o+1]=i end end rcon.print(helpers.table_to_json(o))' % texto_lua([q[1:3] for _, q in P]))
         if not isinstance(V, list) or not V: return r
         m = self.mod("caidos"); ya = set(); bajo = {k: {(w[1], w[2]) for w in f.get("muro", ())} for k, f in self.F.items() if f.get("muro")}
         for k in ("l", "inutiles"):
@@ -1397,13 +1397,13 @@ class Mundo(Planoteca, Trenes):
         """De los postes que se van a quitar, los que hay que dejar: sin ellos se partiría la red o se quedaría sin luz algo que no se quita."""
         mios = [p for p in piezas if "pole" in p[0] or p[0] == "substation"]
         if not mios: return []
-        r = self.J("""local s=game.surfaces.nauvis local W=defines.wire_connector_id.pole_copper local suyas,fuera={},{} for _,p in pairs(helpers.json_to_table([=[%s]=])) do for _,e in pairs(s.find_entities_filtered{name=p[1],position={p[2],p[3]},radius=.3,force="player"}) do fuera[e.unit_number or 0]=true if e.type=="electric-pole" then suyas[#suyas+1]=e end end end
+        r = self.J("""local s=game.surfaces.nauvis local W=defines.wire_connector_id.pole_copper local suyas,fuera={},{} for _,p in pairs(helpers.json_to_table(%s)) do for _,e in pairs(s.find_entities_filtered{name=p[1],position={p[2],p[3]},radius=.3,force="player"}) do fuera[e.unit_number or 0]=true if e.type=="electric-pole" then suyas[#suyas+1]=e end end end
          local vis,cola,i={},{},1 for _,e in pairs(suyas) do if not vis[e.unit_number] then vis[e.unit_number]=true cola[#cola+1]=e end end local R={}
          while cola[i] do local e=cola[i] i=i+1 local v={} local c=e.get_wire_connector(W,false) for _,q in pairs(c and c.connections or {}) do local t=q.target.owner if t.valid and t.type=="electric-pole" then v[#v+1]=t.unit_number if not vis[t.unit_number] then vis[t.unit_number]=true cola[#cola+1]=t end end end R[#R+1]={e.unit_number,v} end
          local U,ya={},{} for _,p in pairs(suyas) do local d=p.prototype.get_supply_area_distance(p.quality) local P=p.position
           for _,e in pairs(s.find_entities_filtered{area={{P.x-d,P.y-d},{P.x+d,P.y+d}},force="player"}) do if e.unit_number and not fuera[e.unit_number] and not ya[e.unit_number] and e.type~="electric-pole" and e.prototype.electric_energy_source_prototype then ya[e.unit_number]=true local b=e.bounding_box local c={}
            for _,q in pairs(s.find_entities_filtered{type="electric-pole",area={{b.left_top.x-10,b.left_top.y-10},{b.right_bottom.x+10,b.right_bottom.y+10}},force="player"}) do local k=q.prototype.get_supply_area_distance(q.quality) local z=q.position if z.x+k>b.left_top.x and z.x-k<b.right_bottom.x and z.y+k>b.left_top.y and z.y-k<b.right_bottom.y then c[#c+1]=q.unit_number end end U[#U+1]=c end end end
-         local M={} for _,e in pairs(suyas) do M[#M+1]={e.unit_number,e.name,e.position.x,e.position.y} end rcon.print(helpers.table_to_json{R=R,U=U,M=M})""" % json.dumps([p[:3] for p in piezas]))
+         local M={} for _,e in pairs(suyas) do M[#M+1]={e.unit_number,e.name,e.position.x,e.position.y} end rcon.print(helpers.table_to_json{R=R,U=U,M=M})""" % texto_lua([p[:3] for p in piezas]))
         V = {k: set(v) for k, v in (r["R"] or [])}; U = [set(c) for c in r["U"] or []]; M = {q[0]: q[1:] for q in r["M"] or []}; ajenos = set(V) - set(M)
         def trozos(V, de):      # en cuántas redes quedan repartidos
             falta, k = set(de), 0

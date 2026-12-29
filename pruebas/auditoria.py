@@ -609,6 +609,12 @@ def con_juego(J, mira):
             if k in W.F: W.desmonta(k)
         W.L(S + 'local X,Y=%d,%d f.technologies["oil-processing"].researched=true for _,e in pairs(s.find_entities_filtered{force="enemy"}) do e.destroy() end for _,e in pairs(s.find_entities_filtered{area={{X-32,Y-36},{X+28,Y+26}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx, ly)); W.caidos(); J._rotas = set(W.caidos())
     mira("defensa/reparar/estado: avisa y frena en alcance de gusano, nombra oil-processing y cuadra piezas de connect", rd_w.startswith("NOT DONE") and "enemy nest or worm" in rd_w and "small-worm-turret" in rd_w and not nd_w and "small-worm-turret" in fl_w and "dismantle F932" in fl_w and "small-worm-turret" in ins_w and "small-worm-turret" in st_w and "repair skips it" in st_w and "oil-processing (mine-entity 1 crude-oil)" in st_w and rr_w1.startswith("REPAIRED: F931") and "Still missing: F932" in rr_w1 and "enemy nest or worm" in rr_w1 and rr_w2.startswith("NOT DONE") and "enemy nest or worm" in rr_w2 and tr_m > 0 and m_p and m_g and m_p[1] == m_g[1], (rd_w, nd_w, fl_w, ins_w, st_w[-900:], rr_w1, rr_w2, rc_m, tr_m))
+    # seguridad: un nombre preparado para salirse del texto no puede ejecutar nada en el juego
+    MALO_ = 'x"]]]=]]==]) game.forces.player.friendly_fire=false --'
+    W.L(S + 'f.friendly_fire=true rcon.print(1)'); mz_ = []
+    for g_ in range(5): mz_.append(J.ejecuta({"action": "research", "names": ["x]" + "=" * g_ + ']) or {}) do end game.forces.player.friendly_fire=false --']}))
+    for a_ in ({"action": "inspect", "item": MALO_}, {"action": "craft", "item": MALO_, "count": 1}, {"action": "power", "factory": MALO_}, {"action": "place_blueprint", "name": MALO_, "near": "base"}, {"action": "radar", "toward": MALO_}, {"action": "connect", "item": MALO_, "to": MALO_}): mz_.append(J.ejecuta(a_))
+    mira("seguridad: ningún texto de la IA se ejecuta como orden del juego", W.L(S + 'rcon.print(tostring(f.friendly_fire))') == "true" and all("does not exist" in q for q in mz_[:5]), mz_)
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

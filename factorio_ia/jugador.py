@@ -4,6 +4,7 @@ from collections import Counter
 from . import config
 from .consulta import Consulta
 from .herramientas import Herramientas
+from .sandbox import texto_lua
 from .mundo import Mundo, NoSePuede, TOPE_MANO
 from .sandbox import CINTAS, MAQUINAS, compilar
 from .terreno import Terreno
@@ -387,7 +388,7 @@ class Partida:
             fin = (f" You asked for {a['count']}: " + ((f"they are full, {q} {it} stay in stock." if q else "they are full now, 0 left in stock.") if r.get("llena") else f"there was no more in stock{f' ({q} {it} in stock now)' if q else ''}.")) if r["n"] < a["count"] else f" {q} left in stock."
             return f"{antes}FED {r['n']} {it} by hand into {r['sitios']} machine{'s' * (r['sitios'] != 1)}." + fin + tiempo
         if k == "research":
-            r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table([==[%s]==])) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then o[#o+1]=n..": it is not researched with science, it is unlocked by doing something" elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % json.dumps(a["names"])); return "Research: " + r
+            r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table(%s)) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then o[#o+1]=n..": it is not researched with science, it is unlocked by doing something" elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % texto_lua(a["names"])); return "Research: " + r
         if k == "answer":
             mal, m = self.comprueba(); d = self.W.J(ESTADO); d["sin_sitio"] = self._sin_sitio(d) if d_(d.get("labs")) and d_(d.get("gasta")) else []; cola = self.prevision(d)[1] if d_(d.get("labs")) else []
             v0, w0, n0 = self.ini or (0, 0, 0); v, w, n = self.ritmo(d); igual = v0 > 0 and v < 1.02 * v0
