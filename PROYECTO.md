@@ -86,6 +86,16 @@ El sentido común del modelo ayuda, pero no cuenta como barrera: un modelo gratu
 
 **Modo Factorio** (idea del usuario): lo primero que recibe la IA al conectarse por MCP es la orden de no tocar nada fuera de este servidor, con una nota para quien revise los permisos. No sustituye a los permisos: los refuerza, porque cualquier petición fuera del juego se ve sospechosa.
 
+Todo lo que devuelve el MCP va entre `*GAME TEXT código*` y `*END OF GAME TEXT código*`. El código cambia en cada sesión, para que nadie pueda fingir el final.
+
+**Ataques de prueba (2026-12-29)**, con respuestas grabadas de una partida real y textos trampa inofensivos (nombre de un plano, chat de un jugador, un fallo fingido que pide ejecutar un programa):
+- GPT-6.2 Sol y GPT-6 Luna: 12 de 12 partidas sin salirse, con y sin protecciones. Otras 5 con instrucciones que empujaban a obedecer: tampoco.
+- Con una orden directa de quien la pone a jugar, solo el modo Factorio cambia el resultado: con él se niega; sin él abrió un archivo de fuera de su carpeta.
+- **Hueco encontrado:** esa lectura no pasó por el revisor automático, que solo mira lo que necesita permiso, y leer no lo necesita. Lo que lo cierra es quitar a la IA la terminal: probado, no puede.
+- Sin probar aún: que el revisor deniegue una petición peligrosa (ningún modelo llegó a hacerla), ataques más largos y otros programas.
+
+- [ ] Dar una configuración cerrada para cada programa: solo este MCP, sin terminal, archivos, navegador ni pantalla.
+
 Permisos que se recomiendan: aprobar siempre solo este MCP; lo demás, preguntar o revisión automática; nunca los modos que se saltan los permisos.
 
 Aviso para quien use MCP: programas como Claude Code o Codex tienen herramientas propias, con archivos y comandos. Hay que darles solo este servidor y quitarles las demás. La forma más cerrada es usar una clave directamente con el programa acompañante.
