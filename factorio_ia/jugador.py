@@ -524,7 +524,7 @@ class Partida:
         if k == "requirements" and self.C.id(a["item"]) == "rocket-part": return self.C.requisitos(a["item"], a["per_min"], a.get("available"))
         if k == "labs": return self._g(W.laboratorios(a["count"], self.corre))
         if k == "connect":
-            it = self.item(a["item"]); to = a["to"].strip(); low = to.lower(); lab = low.startswith("lab"); stk = low in ("stock", "chest", "chests"); d = self.W.J(ESTADO) if lab else {}; t = self._linea(it, "labs" if lab else "stock" if stk else self.fab(to)); v, w, tot = self.ritmo(d)
+            it = self.item(a["item"]); to = a["to"].strip(); low = to.lower(); lab = low.startswith("lab"); stk = low in ("stock", "chest", "chests"); d = self.W.J(ESTADO) if lab else {}; t = self._linea(it, "labs" if lab else "stock" if stk else self.fab(to), self.fab(a["from"]) if a.get("from") else None); v, w, tot = self.ritmo(d)
             if lab and tot and w == tot == d_(d.get("packs")).get(it.replace("-science-pack", ""), 0): t += f" All {tot} labs were already working and had this science, so more of it does not make research faster by itself: it lasts longer, or lets you feed more labs."
             return t
         if k == "gather":
@@ -649,14 +649,14 @@ class Partida:
         pide = {self.C.id(x) for m in mios for v in [hace[m].get("inputs") or []] for x in ([v] if isinstance(v, str) else v)} - set(hace) - {None}
         H.pide = (i, n, sorted((set(base) - set(mios)) | {x for x in pide if x in self.C.d["crudos"] or self.W.traible(x) == "flows"}))
         return f" Note: {', '.join(mios)} was in \"available\", but connect cannot bring it, so your own step for it is used."
-    def _linea(self, it, a):
+    def _linea(self, it, a, de=None):
         """Conecta. Otra línea desde una fábrica nuestra recién puesta falla porque su cinta sigue vacía: si ya tiene todo, se la deja llenar y se repite."""
-        try: return self._g(self.W.conecta(it, a))
+        try: return self._g(self.W.conecta(it, a, *([de] if de else [])))
         except NoSePuede as e:
             f = next((n for n, f in self.W.F.items() if f["item"] == it and f["sale"] and n != a and (f.get("destino") or "labs" in f["conectado"])), None)
             if not f or "no belt carries it" not in str(e): raise
             if (faltan := [x for x in [*self.W.entradas(self.W.F[f]), "power"] if x not in self.W.F[f]["conectado"]]): raise NoSePuede(f"the belt of {f}, which makes {it}, is still empty because {f} needs: {', '.join(faltan)}. Connect that first, and then this line")
-        m = self.corre(2); return self._g(self.W.conecta(it, a)) + f" ({m:.0f} minutes passed first, so that the belt of {f} had {it} on it.)"
+        m = self.corre(2); return self._g(self.W.conecta(it, a, *([de] if de else []))) + f" ({m:.0f} minutes passed first, so that the belt of {f} had {it} on it.)"
     def a_medias(self):
         """Un pedido de varias fábricas con algunas ya diseñadas: todavía no hay nada en el mapa."""
         H = getattr(self, "H", None)

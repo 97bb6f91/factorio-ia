@@ -1,6 +1,6 @@
 """Las herramientas que ve la IA, con la entrada comprobada: pase lo que pase devuelven un texto que ayuda, nunca una excepción."""
 import json, time, traceback
-from .acciones import ACCIONES
+from .acciones import ACCIONES, OPCIONALES
 from .config import RESULTADOS
 from .colocador import coloca, coloca_parte
 from .consulta import Consulta
@@ -36,7 +36,7 @@ def accion(m):
         while i >= 0:
             try: x, fin = dec.raw_decode(txt, i)
             except (ValueError, RecursionError): i = txt.find("{", i + 1); continue
-            if isinstance(x, dict) and isinstance(x.get("action"), str) and x["action"] in ACCIONES and set(ACCIONES[x["action"]][0]) - {"available", "kind"} <= set(x): ult = x
+            if isinstance(x, dict) and isinstance(x.get("action"), str) and x["action"] in ACCIONES and set(ACCIONES[x["action"]][0]) - set(OPCIONALES.get(x["action"], ())) <= set(x): ult = x
             if final and ult is x and txt[fin:].strip(" \n\t`.*\"'"): ult = None      # en el pensamiento solo cuenta la orden con la que acaba: lo de antes son ideas, a veces descartadas
             i = txt.find("{", fin)
         if ult: return ult

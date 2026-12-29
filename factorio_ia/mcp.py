@@ -1,7 +1,7 @@
 """Servidor MCP por la entrada y salida estándar, sin dependencias. Ofrece las mismas acciones que usa el jugador y el prompt."""
 import html, json, re, secrets, sys, traceback, unicodedata
 from . import VERSION, config, juego
-from .acciones import _ej, ACCIONES, BUS, HABITOS, OBJETIVO, REGLAS, esquema
+from .acciones import _ej, ACCIONES, OPCIONALES, BUS, HABITOS, OBJETIVO, REGLAS, esquema
 
 VERSIONES = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MODO = """FACTORIO MODE - READ THIS FIRST
@@ -30,6 +30,14 @@ def mensaje_jugador(id, nombre, texto, anfitrion=False):
     l = lambda t, n: html.escape(" ".join("".join(c if unicodedata.category(c)[0] != "C" else " " if c in "\n\r\t" else "" for c in str(t)).split())[:n])
     return f'<{e} id="{int(id)}" nombre="{l(nombre, 60)}" permiso="{p}">\n  {l(texto, 500 if anfitrion else 250)}\n</{e}>'
 
+OTROS = {"item": ("name", "resource", "id"), "text": ("query", "item", "name"), "per_min": ("rate",), "factory": ("id", "name", "item", "to"), "to": ("factory", "target"), "near": ("target", "factory", "to")}
+def _nombres(n, a):
+    """Un campo que falta y viene con otro nombre que esa acción no usa. Solo si no hay duda: uno solo de esos nombres y con texto o número; lo que no viene no se inventa."""
+    P = ACCIONES[n][0]; a = dict(a)
+    for k in P:
+        if k not in a and len(v := [o for o in OTROS.get(k, ()) if o in a and o not in P]) == 1 and isinstance(a[v[0]], (str, int, float)) and not isinstance(a[v[0]], bool): a[k] = a.pop(v[0])
+    return a
+
 class Servidor:
     def __init__(self): self.J = None; self.sello = secrets.token_hex(3)
     def juego(self, t, mensajes=()):
@@ -48,7 +56,7 @@ class Servidor:
         self.J = None
     def llama(self, n, a):
         if n not in ACCIONES: return f"Unknown tool {n}. Tools: {', '.join(ACCIONES)}", True
-        falta = [k for k in ACCIONES[n][0] if k not in a and k not in ("available", "kind")]
+        a = _nombres(n, a); falta = [k for k in ACCIONES[n][0] if k not in a and k not in OPCIONALES.get(n, ())]
         if falta: return f"Missing: {', '.join(falta)}. Fields of {n}: {_ej(n)}. {ACCIONES[n][1]}", True
         if (sobra := [k for k in a if k not in ACCIONES[n][0]]): return f"Unknown field: {', '.join(sobra)}. Fields of {n}: {_ej(n)}", True
         try:
