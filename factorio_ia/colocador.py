@@ -308,7 +308,7 @@ def coloca(plan, objetivo, por_min, materias, limite=20, ajustes=(), cintas=("tr
             cabe = None if mirar else next((q for q in (por_min / 2, por_min / 4) if coloca(plan, objetivo, q, materias, 3, ajustes, cintas, True)[0]["ok"]), None)
             mejor["informe"] = t + (f"It does fit at {poco(cabe)}/min: build {math.ceil(por_min / cabe)} smaller factories like that" if cabe else "Make one of the ingredients in a separate factory first, then it comes from outside")
     mas = [f"{s['n']} x{s['k']}" for s in S if s["k"] != antes[s["id"]]]
-    if mejor.get("subproductos"): avisos.append("it also gives " + ", ".join(f"{v:g}/min {k}" for k, v in mejor["subproductos"].items()) + ": use or store it, or the machines stop")
+    if mejor.get("subproductos"): avisos.append("it also gives " + ", ".join(f"{v:g}/min {k}" for k, v in mejor["subproductos"].items()) + ": use or store it, or the machines stop" + (" (for advanced-oil-processing without stalling, use the refinery action)" if any(s["r"] == "advanced-oil-processing" for s in S) else ""))
     mejor["avisos"] = avisos + (["more machines were used so that enough arms fit: " + ", ".join(mas)] if mas and mejor["ok"] else [])
     return mejor, info
 

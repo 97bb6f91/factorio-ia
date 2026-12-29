@@ -191,5 +191,5 @@ class Consulta:
         def precio(t): T = self.d["tec"][t]; return f"{t} ({T['n']} x {'+'.join(c.replace('-science-pack', '') for c in T['c'] or []) or 'no science'})"
         s = (" ".join(avisos) + "\n" if avisos else "") + f"{item} ({self.nom.get(item, item)}) at {por_min:g}/min. From the final product down:\n" + "\n".join(l)
         s += "\nComes from outside: " + ", ".join(f"{pide.get(b, 0):.4g}/min {b}" + (" (already available)" if b in hay else "") for b in sorted(base)) + (f", {carbon:.3g}/min coal for furnaces" if carbon else "")
-        if sobra: s += "\nBy-products that must be used or stored, or production stops: " + ", ".join(f"{k:.4g}/min {g}" for g, k in sobra.items())
+        if sobra: s += "\nBy-products that must be used or stored, or production stops: " + ", ".join(f"{k:.4g}/min {g}" for g, k in sobra.items()) + (" (for advanced-oil-processing without stalling, use the refinery action instead of build)" if any(self.receta(i) == "advanced-oil-processing" for i in orden) else "")
         return s + ("\nTechnologies missing, in order: " + ", ".join(map(precio, falta)) if falta else "\nAll technologies researched")

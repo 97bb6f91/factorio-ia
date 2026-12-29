@@ -972,6 +972,70 @@ def con_juego(J, mira):
     cl_ = W.J(S + 'local n=s.count_entities_filtered{name="transport-belt",area={{%d,%d},{%d,%d}}} rcon.print(helpers.table_to_json{n=n})' % caja_)["n"]
     mira("sin material para cinta rápida, la línea se hace con la normal y se dice por qué", rl_.startswith("CONNECTED") and "laid with transport-belt" in rl_ and cl_ > 60, (rl_, cl_))
     W.F.clear(); W.F.update(F0_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % caja_); W.caidos()
+    # dos fábricas dan lo mismo: si el camino de la primera no se puede pagar, se prueba la otra (aviso de Dot)
+    from factorio_ia.mundo import NoSePuede as NSP_
+    F0_ = dict(W.F); caja_ = (lx - 10, ly - 45, lx + 60, ly + 45); W.L(S + 's.request_to_generate_chunks({%d,%d},4) s.force_generate_chunk_requests() for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end local X,Y=%d,%d local t={} for i=-10,60 do for j=-45,45 do t[#t+1]={name=(i>=15 and i<=24 and math.abs(j)<=20) and "water" or "grass-1",position={X+i,Y+j}} end end s.set_tiles(t) for _,q in pairs{{10,0},{36,34},{40,0}} do s.create_entity{name="transport-belt",position={X+q[1]+.5,Y+q[2]+.5},direction=4,force=f} end rcon.print(1)' % (lx, ly, *caja_, lx, ly)); W.instante()
+    def fuente_(dx, dy): return W.nueva(clase="factory", item="iron-gear-wheel", por_min=60, sale={"c": [lx + dx, ly + dy], "d": 4, "tipo": "transport-belt"}, caja=[lx + dx - 1, ly + dy - 1, lx + dx + 1, ly + dy + 2], piezas=[["transport-belt", lx + dx + .5, ly + dy + .5]])
+    a_, a2_ = fuente_(10, 0), fuente_(36, 34); b_ = W.nueva(clase="factory", item="pipe", por_min=60, bocas=[{"c": [lx + 39, ly], "d": 4, "items": ["?"]}], caja=[lx + 40, ly - 1, lx + 42, ly + 2], piezas=[["transport-belt", lx + 40.5, ly + .5]]); vp_ = W._paga
+    def cara_(tope_):
+        def p_(c, *a, **k):
+            if c.get("transport-belt", 0) > tope_: raise NSP_("not enough materials: missing 90 iron-plate")
+            return vp_(c, *a, **k)
+        return p_
+    try:
+        W._paga = cara_(5); rn_ = J.ejecuta({"action": "connect", "item": "iron-gear-wheel", "to": b_})
+        mira("si no se puede pagar ningún camino, no se apunta nada", rn_.startswith("NOT DONE") and "not enough materials" in rn_ and W.F[b_]["bocas"][0]["items"] == ["?"] and not W.F[a_].get("destino") and not W.F[a2_].get("destino"), (rn_, W.F[b_]))
+        W._paga = cara_(55); rl_ = J.ejecuta({"action": "connect", "item": "iron-gear-wheel", "to": b_})
+    finally: W._paga = vp_
+    mira("si el camino de la primera fábrica no se puede pagar, se prueba la otra", rl_.startswith("CONNECTED") and W.F[a2_].get("destino") == b_ and not W.F[a_].get("destino"), (rl_, W.F[a_].get("destino")))
+    W.F.clear(); W.F.update(F0_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % caja_); W.caidos()
+    # REFINA (written by Claude): advanced refinery with cracking, tanks and pumps that open by level
+    lxy_ = lx, ly; cen_ = W.centro; F0_ = dict(W.F); lx, ly = int(cen_()[0]) - 700, int(cen_()[1]) + 500; BO_ = (lx - 110, ly - 110, lx + 110, ly + 110)
+    def ref_(): return W.J(S + 'local o={ref=0,pes=0,lig=0,tan=0,bom=0,cond=0,cic=0,para=0} for _,e in pairs(s.find_entities_filtered{force=f,area={{%d,%d},{%d,%d}}}) do if e.type=="assembling-machine" then local r=e.get_recipe() r=r and r.name or "-" if r=="advanced-oil-processing" then o.ref=o.ref+1 o.cic=o.cic+e.products_finished if e.status~=defines.entity_status.working then o.para=o.para+1 end elseif r=="heavy-oil-cracking" then o.pes=o.pes+1 elseif r=="light-oil-cracking" then o.lig=o.lig+1 end elseif e.type=="storage-tank" then o.tan=o.tan+1 local q=e.get_fluid(1) if q then o[q.name]=math.floor(q.amount) end elseif e.name=="pump" then o.bom=o.bom+1 local c=e.get_control_behavior() local k=c and c.circuit_enable_disable and c.circuit_condition if k and k.constant==10000 and k.first_signal and e.get_circuit_network(defines.wire_connector_id.circuit_red) then o.cond=o.cond+1 end end end rcon.print(helpers.table_to_json(o))' % BO_)
+    def grifo_(c, flu, pct, modo): W.L(S + 'for _,e in pairs(s.find_entities_filtered{name={"pipe","infinity-pipe"},position={%s,%s},radius=.3}) do e.destroy() end local p=s.create_entity{name="infinity-pipe",position={%s,%s},force=f} p.set_infinity_pipe_filter{name="%s",percentage=%s,mode="%s"} rcon.print(1)' % (c[0] + .5, c[1] + .5, c[0] + .5, c[1] + .5, flu, pct, modo))
+    def llena_(**q): W.L(S + 'for _,t in pairs(s.find_entities_filtered{name="storage-tank",area={{%d,%d},{%d,%d}}}) do local z=t.get_fluid(1) local k=z and helpers.json_to_table([==[%s]==])[z.name] if k then t.clear_fluid_segment_fluid(1) t.add_fluid_segment_fluid(1,{name=z.name,amount=k}) end end rcon.print(1)' % (*BO_, json.dumps({k.replace("_", "-"): v for k, v in q.items()})))
+    try:
+        W.L(S + 'local X,Y=%d,%d s.request_to_generate_chunks({X,Y},5) s.force_generate_chunk_requests() for v=1,2 do for _,e in pairs(s.find_entities{{X-110,Y-110},{X+110,Y+110}}) do if e.valid and e.type~="character" then e.destroy() end end local t={} for i=-110,110 do for j=-110,110 do t[#t+1]={name="grass-1",position={X+i,Y+j}} end end s.set_tiles(t) end f.chart(s,{{X-110,Y-110},{X+110,Y+110}}) local c0=s.find_entities_filtered{name="steel-chest"}[1] for v=1,2 do local c=s.create_entity{name="steel-chest",position=s.find_non_colliding_position("steel-chest",c0.position,30,1),force=f} for k,n in pairs{["oil-refinery"]=2,["chemical-plant"]=3,["storage-tank"]=2,pump=2,pipe=200,["pipe-to-ground"]=100,["medium-electric-pole"]=30,substation=6,["copper-cable"]=50,["electronic-circuit"]=50} do c.insert{name=k,count=n} end end rcon.print(1)' % (lx, ly))
+        W.centro = lambda: (lx, ly)
+        for m_ in (0, 9): mira(f"refina: {m_} refinerías no vale", not J.ejecuta({"action": "refinery", "refineries": m_}).startswith("PLACED") and not ref_()["ref"])
+        vp_ = W._paga      # el trazado de tuberías sale con todos los tamaños: se llega a la cuenta de materiales
+        def para_(c, *b, **k): raise NSP_("trial stop")
+        try:
+            W._paga = para_; rs_ = {}
+            for m_ in range(1, 7):
+                try: rs_[m_] = J.ejecuta({"action": "refinery", "refineries": m_})
+                except Exception as e: rs_[m_] = repr(e)
+        finally: W._paga = vp_
+        mira("refina: hay trazado para los seis tamaños", all("trial stop" in r for r in rs_.values()), rs_)
+        rr_ = J.ejecuta({"action": "refinery", "refineries": 2}); n_ = next((n for n in W.F if n not in F0_), None); q_ = ref_()
+        mira("refina: pone 2 refinerías, 1 craqueo de pesado, 2 de ligero, 3 tanques y 2 bombas con su condición", rr_.startswith("PLACED") and [q_[k] for k in ("ref", "pes", "lig", "tan", "bom", "cond")] == [2, 1, 2, 3, 2, 2], (rr_[:500], q_))
+        if n_:
+            f_ = W.F[n_]; sa_ = f_.get("salidas") or {}; en_ = {x["fluido"]: x["c"] for x in f_["fluidos"]}
+            mira("refina: una sola construcción con dos entradas y tres salidas", len([n for n in W.F if n not in F0_]) == 1 and set(en_) == {"water", "crude-oil"} and set(sa_) == {"heavy-oil", "light-oil", "petroleum-gas"} and f_["item"] == "petroleum-gas", f_.get("salidas"))
+            W.L(S + 'local a=nil for _,e in pairs(s.find_entities_filtered{type="electric-pole",force=f,area={{%d,%d},{%d,%d}}}) do if not a or e.position.y>a.position.y then a=e end end local p=s.find_non_colliding_position("electric-energy-interface",{a.position.x,a.position.y+14},6,1) s.create_entity{name="electric-energy-interface",position=p,force=f} local b=s.create_entity{name="substation",position=s.find_non_colliding_position("substation",{p.x+3,p.y},4,1),force=f} local w=defines.wire_connector_id.pole_copper b.get_wire_connector(w,true).connect_to(a.get_wire_connector(w,true),false) rcon.print(1)' % BO_)
+            J.corre(.1); grifo_(en_["water"], "water", 1, "at-least"); grifo_(en_["crude-oil"], "crude-oil", 1, "at-least"); J.corre(1); q1_ = ref_()
+            mira("refina: los tres líquidos llegan a su tanque y no se mezclan", all(q1_.get(k, 0) > 0 for k in ("heavy-oil", "light-oil", "petroleum-gas")), q1_)
+            # lubricante: una planta química de verdad que pide pesado
+            W.L(S + 'local e=s.create_entity{name="chemical-plant",position={%d,%d},direction=0,force=f} e.set_recipe("lubricant") rcon.print(1)' % (lx + 80, ly + 80))
+            bo_ = W.J(S + 'local e=s.find_entities_filtered{name="chemical-plant",position={%d,%d},radius=1}[1] local o={} for i=1,3 do pcall(function() for _,c in pairs(e.get_fluid_box_pipe_connections(i)) do if c.flow_direction=="input" then o[#o+1]={math.floor(c.target_position.x),math.floor(c.target_position.y)} end end end) end rcon.print(helpers.table_to_json(o))' % (lx + 80, ly + 80))
+            W.L(S + 's.create_entity{name="pipe",position={%s,%s},force=f} rcon.print(1)' % (bo_[0][0] + .5, bo_[0][1] + .5)); nl_ = W.nueva(clase="factory", item="lubricant", por_min=60, fluidos=[{"c": bo_[0], "fluido": "heavy-oil"}], caja=[lx + 77, ly + 77, lx + 84, ly + 84], piezas=[["chemical-plant", lx + 80.5, ly + 80.5]]); W.instante()
+            rc_ = J.ejecuta({"action": "connect", "item": "heavy-oil", "to": nl_}); J.corre(1)
+            hl_ = W.L(S + 'local e=s.find_entities_filtered{name="chemical-plant",position={%d,%d},radius=1}[1] local n=0 for i=1,3 do pcall(function() local q=e.get_fluid(i) if q and q.name=="heavy-oil" then n=q.amount end end) end rcon.print(math.floor(n))' % (lx + 80, ly + 80))
+            mira("refina: connect lleva el pesado a una fábrica", rc_.startswith("CONNECTED") and int(float(hl_)) > 0, (rc_[:400], hl_))
+            # solo se gasta gas: no se para
+            grifo_(sa_["petroleum-gas"]["c"], "petroleum-gas", 0, "exactly"); llena_(heavy_oil=24000, light_oil=24000, petroleum_gas=0); J.corre(.5); a_ = ref_(); J.corre(2); b_ = ref_()
+            mira("refina: gastando solo gas no se para, y guarda pesado y ligero", b_["cic"] - a_["cic"] >= 40 and b_.get("heavy-oil", 0) > 8000 and b_.get("light-oil", 0) > 8000, (a_, b_))
+            es_ = J.estado(); ls_ = es_.split("\n"); i_ = next((i for i, l in enumerate(ls_) if l.startswith(f"- {n_}")), 0); li_ = "\n".join(ls_[i_:i_ + 1] + [l for l in ls_[i_ + 1:i_ + 6] if l.startswith("  ")]); mira("refina: el estado enseña los tres niveles y no da falsa alarma", all(k in li_ for k in ("heavy", "light", "gas")) and "somewhere to go" not in li_, li_[:900])
+            # gas lleno y falta pesado: avisa
+            W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="infinity-pipe",position={%s,%s},radius=.3}) do e.destroy() end s.create_entity{name="pipe",position={%s,%s},force=f} rcon.print(1)' % ((sa_["petroleum-gas"]["c"][0] + .5, sa_["petroleum-gas"]["c"][1] + .5) * 2)); J.corre(.05); llena_(heavy_oil=1, light_oil=24900, petroleum_gas=60000); J.corre(1); es_ = J.estado()
+            mira("refina: con el gas lleno y sin pesado, el estado dice que el gas necesita salida", "somewhere to go" in es_, es_[-1500:])
+            # rota y reparada: vuelven el cable, la condición y la receta
+            W.L(S + 'for _,k in pairs{"pump","oil-refinery","storage-tank"} do local e=s.find_entities_filtered{name=k,force=f,area={{%d,%d},{%d,%d}}}[1] e.die("enemy") end rcon.print(1)' % BO_); J.corre(.05); rp_ = J.ejecuta({"action": "repair"}); J.corre(.1); q3_ = ref_()
+            mira("refina: repair devuelve recetas, cables y condiciones", [q3_[k] for k in ("ref", "pes", "lig", "tan", "bom", "cond")] == [2, 1, 2, 3, 2, 2], (rp_[:400], q3_))
+            rd_ = J.ejecuta({"action": "dismantle", "factory": n_}); q4_ = ref_(); mira("refina: dismantle la quita entera", n_ not in W.F and not q4_["ref"] and not q4_["tan"] and not q4_["bom"], (rd_[:300], q4_))
+    finally:
+        W.centro = cen_; W.F.clear(); W.F.update(F0_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % BO_); W.caidos(); lx, ly = lxy_
+        W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("pipe", "pipe-to-ground")})      # lo que devolvió dismantle no se queda a medias en la bolsa
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

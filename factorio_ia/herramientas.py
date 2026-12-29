@@ -92,7 +92,7 @@ class Herramientas:
         self.union = u = une([{"sale": f["sale"], "diseno": self.disenos[f["sale"]]} for f in self.lista], fin["sale"], fin["por_min"])
         if not u["ents"]: return solas + "the program found no path for the belts and pipes between them. Tell the user."
         if not u["ok"]: return solas + f"the program joined them, but together they deliver only {u['conseguido']:g}/min of {fin['sale']} instead of {fin['por_min']:g}. Tell the user."
-        sobra = f" Unused by-products were drained in the test and need storage: {', '.join(f'{v:g}/min {k}' for k, v in u['subproductos'].items())}." if u.get("subproductos") else ""
+        sobra = f" Unused by-products were drained in the test and need storage: {', '.join(f'{v:g}/min {k}' for k, v in u['subproductos'].items())}." + (" For advanced-oil-processing without stalling, use the refinery action." if {"heavy-oil", "light-oil", "petroleum-gas"} & set(u["subproductos"]) else "") if u.get("subproductos") else ""
         return f" The program JOINED the {len(self.lista)} factories with belts and pipes and tested them together in the simulator, fed only with {', '.join(sorted(u['crudos']))}: {u['conseguido']:g}/min of {fin['sale']}, in {u['ancho']}x{u['alto']} tiles.{sobra}"
 
     def _toca(self):

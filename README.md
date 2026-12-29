@@ -41,7 +41,7 @@ In the long test game, started from nothing and without gameplay mods, Gemini pl
 
 **This is not one uninterrupted game, nor an exam.** It goes in parts: when the AI finds a bug in the tools it reports it, the bug is fixed and the game goes on. The game is also paused while the AI thinks.
 
-**Still missing for the rocket:** an advanced refinery that does not get stuck, trains for fluids, purple and yellow science, more power, and the silo with its launch.
+**Still missing for the rocket:** trains for fluids, purple and yellow science, more power, and the silo with its launch.
 
 ## What you need
 
@@ -153,7 +153,8 @@ In round 6 the tools had no internal errors; they did refuse some actions, expla
 - **Your blueprints.** Leave them on the "Planos de la partida" (game blueprints) shelf, or as text (`.txt`) in the `planos` folder. The AI sees what they make and what they need, pays for them, places them and connects their inputs and outputs. It does not use your personal blueprints, or blueprints with rails or with higher-quality pieces; it does not insert modules. If a belt carries two mixed materials, you have to connect that input yourself.
 - **Basic defence.** What enemies destroy is left as a ghost, except drills with no ore under them. The status says so, a wait is cut short if there is a new attack, `repair` puts it back and `defend` places turrets with ammunition where they attacked. Ammunition is topped up by hand. It does not build walls or use robots, and it avoids building within 40 tiles of a nest.
 - **Clearing nests.** Only those already explored, within 150 tiles of one of its constructions. Turrets are lost, above all against big worms. It does not use tanks or artillery.
-- **Refinery.** The basic one works. The advanced one gives three fluids and stops if one of them fills up; the tool warns about it, but does not solve it yet. It cannot use the rocket silo either.
+- **Refinery.** The advanced one (`refinery`, 1 to 6 refineries) has cracking, a tank for each oil and pumps that open by level, so it does not stop while gas is being used. If nobody uses the gas, it fills up and everything stops; the status says so.
+- **Rocket silo.** It cannot use it yet.
 - **It only connects from belts with a single material.** If everything in your base is mixed, in chests or in trains, it will not see it.
 - **One belt per input.** It does not balance lanes or expand factories already placed: it builds another one.
 - **It does not use modules, beacons or quality.**
