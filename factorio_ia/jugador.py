@@ -216,8 +216,8 @@ class Partida:
                 if not suelta: breves[n] = corto
         fin = [*filas.values(), len(l)][1:]; self.detalle = {n: "\n".join(l[a:b]) for (n, a), b in zip(filas.items(), fin)}
         vetas, otras = self.W.vetas_libres(True)
-        if vetas: l.append("Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas) + ". mine uses the nearest one with room.")
-        if otras: l.append("Other free resources known within 450 tiles (mine places pumpjacks on fluid wells; no tool sets up fluid-mined ores, so the player has to set those up): " + "; ".join(otras) + ".")
+        if vetas: l.append("Free ore patches known in the explored map (no drills of yours on them): " + "; ".join(vetas) + ". mine uses the nearest one with room.")
+        if otras: l.append("Other free resources known in the explored map (mine places pumpjacks on fluid wells; no tool sets up fluid-mined ores, so the player has to set those up): " + "; ".join(otras) + ".")
         largo = lambda: sum(map(len, l)) + len(l) > TOPE_ESTADO      # una base grande se pliega por partes, sin ocultar ningún problema: algunos programas no dejan leer a la IA un texto más largo
         ver = ' inspect with the name of one, for example "F1", shows all about it.'
         def cambia(pref, txt):
@@ -254,8 +254,8 @@ class Partida:
         if plego and not breves and not medias: l.append(ver.strip())
         if largo() and medias: cambia("These work, but not with all their machines:", "These work, but not with all their machines: " + "; ".join(cortos[n] for n in medias) + "." + ("" if breves else ver))
         if largo() and breves: cambia("These others work, with everything connected and nothing stopped:", "These others work, with everything connected and nothing stopped: " + "; ".join(f"{n} {self.W.F[n]['item'] if self.W.F[n]['clase'] in ('factory', 'mine', 'train') else self.W.F[n]['clase']}" for n in breves) + "." + ver)
-        if largo() and len(vetas) > 6: cambia("Free ore patches known", "Free ore patches known within 450 tiles of the base (no drills of yours on them): " + "; ".join(vetas[:6]) + f"; and {len(vetas) - 6} more. mine uses the nearest one with room.")
-        if largo() and len(otras) > 4: cambia("Other free resources known", "Other free resources known within 450 tiles (mine places pumpjacks on fluid wells; no tool sets up fluid-mined ores, so the player has to set those up): " + "; ".join(otras[:4]) + f"; and {len(otras) - 4} more.")
+        if largo() and len(vetas) > 6: cambia("Free ore patches known", "Free ore patches known in the explored map (no drills of yours on them): " + "; ".join(vetas[:6]) + f"; and {len(vetas) - 6} more. mine uses the nearest one with room.")
+        if largo() and len(otras) > 4: cambia("Other free resources known", "Other free resources known in the explored map (mine places pumpjacks on fluid wells; no tool sets up fluid-mined ores, so the player has to set those up): " + "; ".join(otras[:4]) + f"; and {len(otras) - 4} more.")
         if largo() and len(l_(d["flujo"])) > 15: cambia("Production ", f"Production (made / used per minute, last 10 min), top 15 of {len(l_(d['flujo']))}: " + "; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:15]))
         if largo() and len(M) > 15: cambia("Stock", f"Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts), the 15 largest of {len(M)} kinds: " + ", ".join(f"{a} {b}" for a, b in M[:15]))
         if largo() and d_(d["tec"]):
