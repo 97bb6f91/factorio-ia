@@ -44,6 +44,8 @@ class Planoteca:
                 l.append("mine places pumpjacks on free fluid wells (such as crude-oil) and joins them with pipes.")
             elif e["tipo"] == "mining-drill" and e["n"] != "electric-mining-drill":
                 l.append("mine places electric-mining-drill on dry ores and pumpjack on fluid wells; no tool places this extractor on resource patches (the player has to place it).")
+            elif e["n"] in ("solar-panel", "accumulator"):
+                l.append('power_plant with kind "solar" places solar panels (and accumulators when available).')
         return "\n".join(l)
 
     # --- planos

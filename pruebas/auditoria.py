@@ -721,6 +721,77 @@ def con_juego(J, mira):
     for n in (nc_, nl_):
         if n: J.ejecuta({"action": "dismantle", "factory": n})
     W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="coal"}) do e.destroy() end for _,p in pairs(helpers.json_to_table(%s)) do s.create_entity{name="coal",position={p[1],p[2]},amount=p[3]} end for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % ("[==[" + json.dumps(guarda_ if isinstance(guarda_, list) else []) + "]==]", lx - 410, ly - 60, lx + 60, ly + 60)); W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("electric-mining-drill",)}); lx, ly = lxy_
+    # SOLAR (prueba de aceptación del encargo, escrita por Claude): power_plant con kind=solar pone paneles, y acumuladores si los hay
+    lxy_ = lx, ly; lx, ly = (int(v) for v in W.centro()); ly -= 60
+    n0_ = {k: n for k, n in W.mod("materiales").items() if k in ("solar-panel", "accumulator")}
+    if n0_: W.mod("cobra", q=n0_)
+    W.L(S + 'for _,t in pairs{"solar-energy","electric-energy-accumulators"} do f.technologies[t].researched=false end rcon.print(1)'); J.C.refresca(); an_ = set(W.F)
+    r = J.ejecuta({"action": "power_plant", "mw": .42, "kind": "solar"})
+    mira("solar: sin investigar lo dice y no pone nada", r.startswith("NOT DONE") and "solar-energy" in r and set(W.F) == an_, r)
+    W.L(S + 'for _,t in pairs{"solar-energy","electric-energy-accumulators"} do f.technologies[t].researched=true end local X,Y=%d,%d for v=1,2 do for _,e in pairs(s.find_entities_filtered{area={{X-45,Y-30},{X+45,Y+30}},force="player",invert=true}) do if e.valid and e.type~="character" and e.type~="resource" then e.destroy() end end local t={} for i=-45,45 do for j=-30,30 do if s.get_tile(X+i,Y+j).collides_with("water_tile") then t[#t+1]={name="grass-1",position={X+i,Y+j}} end end end s.set_tiles(t) end local c0=s.find_entities_filtered{name="steel-chest"}[1] local c=s.create_entity{name="steel-chest",position=s.find_non_colliding_position("steel-chest",c0.position,30,1),force=f} for k,n in pairs{["solar-panel"]=60,accumulator=40,["medium-electric-pole"]=60} do c.insert{name=k,count=n} end rcon.print(1)' % (lx, ly)); J.C.refresca()
+    solar_ = lambda n: W.J(S + 'local o={p=0,a=0,m=0,redes={},choca=0,cubre=0} for _,q in pairs(helpers.json_to_table(%s)) do local e=s.find_entity(q[1],{q[2],q[3]}) if e and (e.type=="solar-panel" or e.type=="accumulator") then if e.type=="accumulator" then o.a=o.a+1 o.m=o.m+e.energy/1e6 else o.p=o.p+1 end o.redes[tostring(e.electric_network_id or 0)]=true end end local k=0 for _ in pairs(o.redes) do k=k+1 end o.redes=k rcon.print(helpers.table_to_json(o))' % ("[==[" + json.dumps([p[:3] for p in W.F[n]["piezas"]]) + "]==]"))
+    nueva_ = lambda an: next(iter(set(W.F) - an), None)
+    an_ = set(W.F); r = J.ejecuta({"action": "power_plant", "mw": .42, "kind": "solar"}); s1_ = nueva_(an_); J.corre(.05); v_ = solar_(s1_) if s1_ else {}
+    mira("solar: 0,42 MW de media son 10 paneles o alguno más, con acumuladores para la noche y todo en una red", r.startswith("PLACED") and s1_ and 10 <= v_["p"] <= 14 and 8 <= v_["a"] <= 14 and v_["redes"] == 1 and "accumulator" in r and W.F[s1_]["clase"] == "power", (r, v_))
+    if s1_:
+        x0_, y0_, x1_, y1_ = W.F[s1_]["caja"]
+        r2_ = J.ejecuta({"action": "power", "factory": s1_}) if "power" not in W.F[s1_]["conectado"] else "CONNECTED"
+        W.L(S + 's.daytime=.8 rcon.print(1)'); J.corre(1.5); lleno_ = solar_(s1_)["m"]; ff_ = J.fallos().get(s1_, ""); es_ = J.estado()
+        mira("solar: de día carga los acumuladores y no sale como estropeada", (r2_.startswith("CONNECTED") or "first power plant" in r2_) and lleno_ > 10 and not ff_ and re.search(r"solar", es_) is not None, (r2_, lleno_, ff_, [l for l in es_.splitlines() if "Power" in l or l.startswith(f"- {s1_}:")]))
+        in_ = J.ejecuta({"action": "inspect", "item": s1_}); mira("solar: inspect la describe sin pedir carbón", "solar" in in_ and "coal" not in in_ and "PROBLEM" not in in_, in_)
+        g_ = {k: W.mod("materiales").get(k, 0) for k in ("solar-panel", "accumulator")}; rd_ = J.ejecuta({"action": "dismantle", "factory": s1_}); h_ = {k: W.mod("materiales").get(k, 0) for k in g_}
+        mira("solar: desmontar devuelve paneles y acumuladores", h_["solar-panel"] - g_["solar-panel"] == v_["p"] and h_["accumulator"] - g_["accumulator"] == v_["a"], (rd_, g_, h_))
+    W.mod("cobra", q={"accumulator": W.mod("materiales").get("accumulator", 0)}) if W.mod("materiales").get("accumulator", 0) else None
+    W.L(S + 'f.technologies["electric-energy-accumulators"].researched=false rcon.print(1)'); J.C.refresca(); an_ = set(W.F)
+    r = J.ejecuta({"action": "power_plant", "mw": .42, "kind": "solar"}); s2_ = nueva_(an_); v_ = solar_(s2_) if s2_ else {}
+    mira("solar: sin acumuladores pone los paneles y avisa de que de noche no da nada", r.startswith("PLACED") and v_.get("a") == 0 and v_.get("p", 0) >= 10 and "night" in r, (r, v_))
+    pn_ = W.mod("materiales").get("solar-panel", 0); an_ = set(W.F); W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k == "steel-plate"}) if W.mod("materiales").get("steel-plate", 0) else None
+    r = J.ejecuta({"action": "power_plant", "mw": 8, "kind": "solar"})
+    mira("solar: si faltan paneles dice cuántos y no pone ninguno", r.startswith("NOT DONE") and set(W.F) == an_ and W.mod("materiales").get("solar-panel", 0) == pn_, (r, pn_))
+    r = J.ejecuta({"action": "power_plant", "mw": 0, "kind": "solar"}); mira("solar: cero megavatios se rechaza", r.startswith("NOT DONE") and set(W.F) == an_, r)
+    if s2_: J.ejecuta({"action": "dismantle", "factory": s2_})
+    W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("solar-panel", "accumulator")}); W.L(S + 'f.technologies["electric-energy-accumulators"].researched=true rcon.print(1)'); J.C.refresca(); lx, ly = lxy_
+    # solar extra: noche, línea Power en MJ, reparar y sin paneles, poste pequeño y varios rectángulos
+    tz0_ = W.T.zona; mp0_ = hay().get("medium-electric-pole", 0); ns_ = []
+    try:
+        W.L(S + 'local c=s.find_entities_filtered{name="steel-chest"}[1] for k,n in pairs{["solar-panel"]=30,accumulator=30,["medium-electric-pole"]=30,["small-electric-pole"]=30} do c.insert{name=k,count=n} end rcon.print(1)')
+        an_ = set(W.F); r = J.ejecuta({"action": "power_plant", "mw": .42, "kind": "solar"}); ns1_ = nueva_(an_)
+        if ns1_:
+            ns_.append(ns1_); J.ejecuta({"action": "power", "factory": ns1_}) if "power" not in W.F[ns1_]["conectado"] else None
+            W.L(S + 's.daytime=.8 rcon.print(1)'); J.corre(1); pw1_ = next((l for l in J.estado().splitlines() if l.startswith("Power:")), "")
+            W.L(S + 's.daytime=.5 rcon.print(1)'); J.corre(.15); fn_ = J.fallos().get(ns1_, "")
+            p0_s = next(p for p in W.F[ns1_]["piezas"] if p[0] == "solar-panel"); a0_s = next(p for p in W.F[ns1_]["piezas"] if p[0] == "accumulator")
+            W.L(S + 's.find_entity("solar-panel",{%s,%s}).die("enemy") s.find_entity("accumulator",{%s,%s}).die("enemy") rcon.print(1)' % (p0_s[1], p0_s[2], a0_s[1], a0_s[2])); J.corre(.05)
+            fr_s = J.fallos().get(ns1_, ""); rr_s = J.ejecuta({"action": "repair"}); vr_s = solar_(ns1_)
+            W.L(S + 'for _,q in pairs(helpers.json_to_table(%s)) do local e=s.find_entity(q[1],{q[2],q[3]}) if e then e.destroy() end end rcon.print(1)' % ("[==[" + json.dumps([p[:3] for p in W.F[ns1_]["piezas"] if p[0] == "solar-panel"]) + "]==]"))
+            fp_s = J.fallos().get(ns1_, ""); J.ejecuta({"action": "dismantle", "factory": ns1_}); ns_.remove(ns1_)
+        else: pw1_ = fn_ = fr_s = rr_s = fp_s = ""; vr_s = {}
+        mira("solar: noche, Power en MJ, reparar y sin paneles como fallo", "MJ)" in pw1_ and "nothing at night" not in pw1_ and not fn_ and "solar-panel" in fr_s and rr_s.startswith("REPAIRED") and vr_s.get("p") == 10 and vr_s.get("a") == 9 and "no solar panels left" in fp_s, (pw1_, fn_, fr_s, rr_s, vr_s, fp_s))
+        mp_k = hay().get("medium-electric-pole", 0)
+        if mp_k: W.mod("cobra", q={"medium-electric-pole": mp_k})
+        W.L(S + 'f.recipes["medium-electric-pole"].enabled=false rcon.print(1)'); J.C.refresca(); an_ = set(W.F)
+        rs_ = J.ejecuta({"action": "power_plant", "mw": .42, "kind": "solar"}); ns2_ = nueva_(an_); J.corre(.05)
+        vs2_ = solar_(ns2_) if ns2_ else {}; sp2_ = W.sin_poste(ns2_) if ns2_ else [1]
+        if ns2_: ns_.append(ns2_); J.ejecuta({"action": "dismantle", "factory": ns2_}); ns_.remove(ns2_)
+        W.L(S + 'f.recipes["medium-electric-pole"].enabled=true local c=s.find_entities_filtered{name="steel-chest"}[1] c.insert{name="medium-electric-pole",count=30} rcon.print(1)'); J.C.refresca()
+        mira("solar: sin poste mediano usa poste pequeño cubriendo todo en una red", rs_.startswith("PLACED") and "small-electric-pole" in rs_ and vs2_.get("p") == 10 and vs2_.get("a") == 9 and vs2_.get("redes") == 1 and not sp2_, (rs_, vs2_, sp2_))
+        cx_s, cy_s = W.centro(); h_s = next((h for px, py in ((cx_s, cy_s), (cx_s, cy_s - 120), (cx_s + 120, cy_s), (cx_s - 120, cy_s), (cx_s, cy_s + 120)) for h in (tz0_(px, py, 80)[1]["huecos"] or []) if h["ancho"] >= 48 and h["alto"] >= 22), None)
+        if h_s:
+            sub_ = [{"x": h_s["x"], "y": h_s["y"], "ancho": 23, "alto": 22, "arboles": 0, "rocas": 0}, {"x": h_s["x"] + 25, "y": h_s["y"], "ancho": 23, "alto": 22, "arboles": 0, "rocas": 0}]
+            W.T.zona = lambda *a, **kw: ("", {"huecos": sub_}); an_ = set(W.F)
+            rm_ = J.ejecuta({"action": "power_plant", "mw": .42, "kind": "solar"}); ns3_ = nueva_(an_); W.T.zona = tz0_
+            if ns3_:
+                ns_.append(ns3_); rpm_ = J.ejecuta({"action": "power", "factory": ns3_}) if "power" not in W.F[ns3_]["conectado"] else "CONNECTED"; J.corre(.05)
+                vm3_ = solar_(ns3_); fm3_ = J.fallos().get(ns3_, ""); J.ejecuta({"action": "dismantle", "factory": ns3_}); ns_.remove(ns3_)
+            else: rpm_ = fm3_ = ""; vm3_ = {}
+            mira("solar: en varios rectángulos es una sola construcción y power une todos", rm_.startswith("PLACED") and "separate blocks" in rm_ and (rpm_.startswith("CONNECTED") or "first power plant" in rpm_) and vm3_.get("p") == 10 and vm3_.get("a") == 9 and vm3_.get("redes") == 1 and not fm3_, (rm_, rpm_, vm3_, fm3_))
+    finally:
+        W.T.zona = tz0_
+        for k in list(ns_):
+            if k in W.F: J.ejecuta({"action": "dismantle", "factory": k})
+        W.L(S + 'f.recipes["medium-electric-pole"].enabled=true s.daytime=0 rcon.print(1)'); J.C.refresca()
+        W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("solar-panel", "accumulator")})
+        if (dm_ := hay().get("medium-electric-pole", 0) - mp0_) > 0: W.mod("cobra", q={"medium-electric-pole": dm_})
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

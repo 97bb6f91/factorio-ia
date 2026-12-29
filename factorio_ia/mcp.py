@@ -48,7 +48,7 @@ class Servidor:
         self.J = None
     def llama(self, n, a):
         if n not in ACCIONES: return f"Unknown tool {n}. Tools: {', '.join(ACCIONES)}", True
-        falta = [k for k in ACCIONES[n][0] if k not in a and k != "available"]
+        falta = [k for k in ACCIONES[n][0] if k not in a and k not in ("available", "kind")]
         if falta: return f"Missing: {', '.join(falta)}. Fields of {n}: {_ej(n)}. {ACCIONES[n][1]}", True
         if (sobra := [k for k in a if k not in ACCIONES[n][0]]): return f"Unknown field: {', '.join(sobra)}. Fields of {n}: {_ej(n)}", True
         try:
