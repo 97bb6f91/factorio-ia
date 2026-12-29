@@ -31,7 +31,7 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 ## Where it stands
 
-The goal is for the AI to complete Nauvis: start from nothing and launch a rocket. **It has not done it yet.** The roadmap is in [PROYECTO.md](PROYECTO.md) (in Spanish).
+The goal is for the AI to complete Nauvis: start from nothing and launch a rocket. **It has not done it yet.** The roadmap is in [PROYECTO.md](PROYECTO.md).
 
 In the long test game, started from nothing and without gameplay mods, Gemini plays through MCP. As of 29 December 2026 it is about 19.5 game hours in:
 
