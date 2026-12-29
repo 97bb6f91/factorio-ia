@@ -53,6 +53,7 @@ class Partida:
         def ajenas(n, c):      # las máquinas de otra construcción pegada a esta no son suyas
             return [q[1:3] for k, g in self.W.F.items() if k != n for q in g.get("piezas", ()) if c[0] - 3 < q[1] < c[2] + 3 and c[1] - 3 < q[2] < c[3] + 3 and not re.search("belt|pole|inserter|pipe|splitter|rail|chest", q[0])]
         def uno(n, f):
+            if f.get("silo"): return {}
             if self._es_solar(f):
                 P = [p[:3] for p in f.get("piezas", ()) if p[0] in ("solar-panel", "accumulator")]
                 return d_(self.W.J(DENTRO_SOLAR % texto_lua(P))) if P else {}
@@ -72,7 +73,7 @@ class Partida:
     def _cr_espera(k, v, cerradas):
         flu = {"heavy-oil-cracking": "heavy-oil", "light-oil-cracking": "light-oil"}.get(k)
         return bool(flu and flu in cerradas and d_(v["otros"]) and set(d_(v["otros"])) <= {"fluid_ingredient_shortage", "no_ingredients"} and set(d_(v["falta"])) <= {flu})
-    def fallos(self, dentro=None, refs=None):
+    def fallos(self, dentro=None, refs=None, silos=None):
         """Construcciones nuestras que no funcionan, y por qué."""
         dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); pel_c = self.W.peligro_caidos(rotas) if rotas and hasattr(self.W, "peligro_caidos") else {}; cortes = self.W.sin_cinta(); solas = Counter(q[4] for q in self.W.sin_poste()); largos = self.W.tubos_largos() if hasattr(self.W, "tubos_largos") else {}
         for n, f in self.W.F.items():
@@ -87,6 +88,14 @@ class Partida:
                 piez = ", ".join(f"{k} {i}" for i, k in Counter(e["name"] for e in rotas[n]).most_common())
                 if n in pel_c: d, ra, nom = pel_c[n]; r[n] = f"enemies destroyed {piez} of it, inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {ra:.0f}' if ra else ''}): repair will not rebuild them in its fire (use clear_nests near {n}, or dismantle {n})"
                 else: r[n] = f"{'enemies' if any(e.get('enemigo') for e in rotas[n]) else 'something, not enemies,'} destroyed {piez} of it: repair puts them back"
+                continue
+            if f.get("silo"):
+                q = silos[n] if silos is not None else self.W.estado_silo(n)
+                if "partes" not in q: r[n] = "the rocket silo is missing"
+                elif not q["cohete"]:
+                    if q["sin_luz"] or self.W.sin_luz(n): r[n] = "it has no power at the silo or its inserters"
+                    elif q["parado"] and q.get("faltan"): r[n] = "missing " + ", ".join(sorted(q["faltan"]))
+                if n not in r and n in cortes: r[n] = f"{len(cortes[n])} belts are missing from its input lines: use repair"
                 continue
             if f["clase"] in ("factory", "mine", "power", "labs") and (not D or self._es_solar(f) and "solar-panel" not in D):
                 if self._es_solar(f): r[n] = "it has no solar panels left, and repair does not know them: dismantle it, which returns its poles" + (" and accumulators" if "accumulator" in D else "") + ", and build it again if you need it"
@@ -227,12 +236,17 @@ class Partida:
         if C: l.append(f"{'ENEMIES HAVE' if any(e.get('enemigo') for L in C.values() for e in L) else 'SOMETHING, NOT ENEMIES, HAS'} DESTROYED {sum(map(len, C.values()))} of your pieces, now missing: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common(4))}{f' and {z} more' if (z := len(L) - sum(k for _, k in Counter(e['name'] for e in L).most_common(4))) else ''}" for n, L in C.items()) + ". Each one is marked with a ghost that keeps its place. A cut pole or belt also stops what comes after it. " + nota_c)
         self._rotas = set(C)
         if (G := getattr(self.W, "agotados", None)): l.append("Destroyed and NOT marked, because no ore is left under them: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).items())}" for n, L in G.items()) + ".")
-        l.append(("Your constructions (they have power and every input connected, and nothing in them is stopped, unless their line says so):" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); refs = {n: self.W.estado_refineria(n) for n, f in self.W.F.items() if f.get("refineria")}; mal = self.fallos(D, refs); breves, medias, filas, cortos = {}, {}, {}, {}
+        l.append(("Your constructions (they have power and every input connected, and nothing in them is stopped, unless their line says so):" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); refs = {n: self.W.estado_refineria(n) for n, f in self.W.F.items() if f.get("refineria")}; silos = {n: self.W.estado_silo(n) for n, f in self.W.F.items() if f.get("silo")}; mal = self.fallos(D, refs, silos); breves, medias, filas, cortos = {}, {}, {}, {}
         def usan(n):
             u = []
             while mas := [k for k, q in self.W.F.items() if q.get("via") in (n, *u) and k not in u]: u += mas
             return u
         for n, f in self.W.F.items():
+            if n in silos:
+                filas[n] = len(l); cortos[n] = f"{n} rocket silo"
+                l.append(f"- {n}: rocket silo {self.W.donde(n)}, {self.W.texto_silo(silos[n])}.")
+                if n in mal: l.append(f"  PROBLEM: {mal[n]}.")
+                continue
             c = f["conectado"]; ent = self.W.entradas(f); fal = [i for i in ent if i not in c]; sitio = self.W.donde(n); u = usan(n); via = f.get("via"); pozo = f["clase"] == "mine" and f["sale"] and f["sale"]["tipo"] == "pipe"; tubo = bool(f["sale"] and f["sale"]["tipo"] == "pipe")
             np_ = sum(p[0] != "pump" and not any(z in p[0] for z in ("pipe", "pole", "belt", "splitter", "rail", "chest", "wall", "gate")) for p in f["piezas"]) if pozo else 0
             es_sol = self._es_solar(f); np_s = sum(p[0] == "solar-panel" for p in f.get("piezas", ())) if es_sol else 0; na_s = sum(p[0] == "accumulator" for p in f.get("piezas", ())) if es_sol else 0
@@ -288,7 +302,7 @@ class Partida:
             nonlocal plego
             i = 0
             while i < len(l):
-                if l[i].startswith("- ") and (n := l[i][2:].split()[0].rstrip(":")) in mal and (not solo_c or n in C):
+                if l[i].startswith("- ") and (n := l[i][2:].split()[0].rstrip(":")) in mal and n not in silos and (not solo_c or n in C):
                     j = i + 1
                     while j < len(l) and l[j].startswith("  "): j += 1
                     et = n if corto_id else cortos[n] + (" (no electricity)" if n in C and "power" in self.W.F[n]["conectado"] and any(d_(v["otros"]).get("no_power") for v in D[n].values()) and not any(v["w"] for v in D[n].values()) else "")
@@ -315,18 +329,18 @@ class Partida:
             l[idx[0]] = txt
             for i in reversed(idx[1:]): del l[i]
         if largo() and mal and C:
-            en_c = [n for n in mal if n in C and n not in pel_c and any(e.get("enemigo") for e in C[n])]
+            en_c = [n for n in mal if n not in silos and n in C and n not in pel_c and any(e.get("enemigo") for e in C[n])]
             if len(en_c) > 1: agrupa(en_c, "- Enemies destroyed pieces of these, and repair puts them back: " + ", ".join(f"{n} {len(C[n])}" for n in en_c) + ".")
         if largo() and mal and C:
-            ot_c = [n for n in mal if n in C and n not in pel_c and not any(e.get("enemigo") for e in C[n])]
+            ot_c = [n for n in mal if n not in silos and n in C and n not in pel_c and not any(e.get("enemigo") for e in C[n])]
             if len(ot_c) > 1: agrupa(ot_c, "- Something, not enemies, destroyed pieces of these, and repair puts them back: " + ", ".join(f"{n} {len(C[n])}" for n in ot_c) + ".")
         if largo() and mal and pel_c:
-            pe_c = [n for n in mal if n in pel_c]
+            pe_c = [n for n in mal if n not in silos and n in pel_c]
             if len(pe_c) > 1: agrupa(pe_c, "- Enemies destroyed pieces of these, inside range of an enemy nest or worm, so repair skips them (use clear_nests or dismantle): " + ", ".join(f"{n} {len(C[n])}" for n in pe_c) + ".")
         if largo() and mal:
             gr = {}
             for n in mal:
-                if n not in C: gr.setdefault(re.sub(rf"\b{re.escape(n)}\b", "each", mal[n]), []).append(n)
+                if n not in C and n not in silos: gr.setdefault(re.sub(rf"\b{re.escape(n)}\b", "each", mal[n]), []).append(n)
             for txt, ids in sorted(gr.items(), key=lambda q: -(len(q[1]) - 1) * (len(q[0]) + 14)):
                 if not largo(): break
                 if len(ids) > 1: agrupa(ids, f"- {', '.join(ids)}: PROBLEM: {txt}.")
@@ -448,10 +462,12 @@ class Partida:
         t += self._cobra_tiempo()
         if a.get("action") not in ("status", "wait"):
             C = self.W.caidos()
-            if (n := set(C) - self._rotas): t += f" WARNING: enemies have destroyed pieces of {', '.join(sorted(q or 'the rest of the base' for q in n))}; the status says which."
+            if (n := set(C) - self._rotas):
+                aviso = "enemies have destroyed pieces of" if any(e.get("enemigo") for q in n for e in C[q]) else "pieces are missing from"
+                t += f" WARNING: {aviso} {', '.join(sorted(q or 'the rest of the base' for q in n))}; the status says which."
             self._rotas = set(C)
         # el juego está en pausa: unos instantes para que las máquinas se enteren de lo nuevo (la luz, por ejemplo) antes de mirarlas
-        if a.get("action") in ("build", "refinery", "connect", "power", "labs", "mine", "train", "power_plant", "place_blueprint", "radar", "repair", "defend", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
+        if a.get("action") in ("build", "refinery", "silo", "connect", "power", "labs", "mine", "train", "power_plant", "place_blueprint", "radar", "repair", "defend", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
         return t
     def _hace(self, a):
@@ -481,6 +497,18 @@ class Partida:
         if k == "train": return self._g(W.tren([self.fab(q) for q in str(a["from"]).upper().replace("AND", ",").replace(",", " ").split()] or [self.fab("")], None if a["near"].strip().lower() in ("base", "center", "centre", "") else self.fab(a["near"])))
         if k == "power_plant": return self._g(W.central(a["mw"], a.get("kind") or "steam"))
         if k == "refinery": return self._g(W.refineria(a["refineries"]))
+        if k == "silo": return self._g(W.silo())
+        if k == "launch":
+            n = self.fab(a["factory"])
+            if not W.F[n].get("silo"): raise NoSePuede(f"{n} is not a rocket silo")
+            q = W.estado_silo(n, lanza=True)
+            if not q.get("lanzando"): raise NoSePuede(f"{n}: " + (f"the silo refused to launch ({W.texto_silo(q)})" if q.get("listo") else W.texto_silo(q)))
+            antes = q["lanzados"]
+            cuenta = lambda: int(W.L("rcon.print(game.forces.player.rockets_launched)"))
+            self.corre(2, lambda: cuenta() > antes)
+            if cuenta() <= antes: raise NoSePuede(f"{n} started its launch, but no launch was counted within two minutes")
+            return f"LAUNCHED: {n} launched a rocket." + (" The game is won." if not antes else "")
+        if k == "requirements" and self.C.id(a["item"]) == "rocket-part": return self.C.requisitos(a["item"], a["per_min"], a.get("available"))
         if k == "labs": return self._g(W.laboratorios(a["count"], self.corre))
         if k == "connect":
             it = self.item(a["item"]); to = a["to"].strip(); low = to.lower(); lab = low.startswith("lab"); stk = low in ("stock", "chest", "chests"); d = self.W.J(ESTADO) if lab else {}; t = self._linea(it, "labs" if lab else "stock" if stk else self.fab(to)); v, w, tot = self.ritmo(d)
@@ -500,8 +528,10 @@ class Partida:
             if f and self._es_solar(f): raise NoSePuede(f"{nom} is a solar power plant and takes no fuel")
             if labs and not it.endswith("science-pack"): raise NoSePuede("labs only take science packs")
             if f and (f["clase"] == "defence") != it.endswith("-magazine"): raise NoSePuede("turrets take magazines, and nothing else does")
-            tipos = ["lab"] if labs else ["ammo-turret"] if f["clase"] == "defence" else ["boiler", "furnace"]
-            donde = {"parada": f["parada"], "nombre": nom, "carbon": f.get("carbon")} if f and f["clase"] == "train" else {} if todos else {"en": en} if f["clase"] == "defence" and (en := [p[1:3] for p in f.get("piezas", ()) if "turret" in p[0]]) else {"area": [f["caja"][:2], f["caja"][2:]]}
+            silo = f and f.get("silo")
+            if silo and it not in W.entradas(f): raise NoSePuede(f"{nom} takes only {', '.join(W.entradas(f))}")
+            tipos = ["lab"] if labs else ["ammo-turret"] if f["clase"] == "defence" else ["rocket-silo"] if silo else ["boiler", "furnace"]
+            donde = {"en": [silo["c"]]} if silo else {"parada": f["parada"], "nombre": nom, "carbon": f.get("carbon")} if f and f["clase"] == "train" else {} if todos else {"en": en} if f["clase"] == "defence" and (en := [p[1:3] for p in f.get("piezas", ()) if "turret" in p[0]]) else {"area": [f["caja"][:2], f["caja"][2:]]}
             v = W.mod("mete", objeto=it, cantidad=a["count"], tipos=tipos, mira=True, **donde)
             que = "labs" if labs else {"defence": "turrets", "power": "boilers", "train": "fuel chests or locomotives"}.get(f["clase"], "machines")
             if not v["sitios"]:

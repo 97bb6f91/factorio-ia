@@ -1203,6 +1203,35 @@ def con_juego(J, mira):
         W.F.clear(); W.F.update(Fn_); W.guarda(); W.L(S + 'f.set_ammo_damage_modifier("bullet",%s) f.set_turret_attack_modifier("gun-turret",%s) f.set_gun_speed_modifier("bullet",%s) rcon.print(1)' % tuple(dn_))
         W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_n)
         W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("gun-turret", "firearm-magazine", "transport-belt")}); J.C.refresca(); W.caidos()
+    # SILO: se pone, se llena por tres cintas, se lanza y no pierde lo que lleva hecho
+    six, siy = int(x) + 500, int(y) + 1000; Fs_ = dict(W.F); caja_s = (six - 60, siy - 60, six + 100, siy + 60); Is_ = ["processing-unit", "low-density-structure", "rocket-fuel"]
+    W.L(S + 'for i=-3,5 do for j=-3,3 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() f.chart(s,{{%d,%d},{%d,%d}}) for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) end rcon.print(1)' % (six, siy, *caja_s, *caja_s, caja_s[0], caja_s[2], caja_s[1], caja_s[3]))
+    W.L(S + 'local c=0 for n,q in pairs{["rocket-silo"]=1,inserter=30,["fast-inserter"]=30,["transport-belt"]=1500,["underground-belt"]=100,splitter=10,["small-electric-pole"]=100,["medium-electric-pole"]=100} do while q>0 do local e=s.create_entity{name="steel-chest",position={%d+c,%d},force=f} c=c+1 local k=e.insert{name=n,count=q} q=q-k if k==0 then break end end end rcon.print(c)' % (six - 55, siy - 55))
+    for i_, q_ in enumerate(Is_):
+        X_, Y_ = six - 50, siy - 30 + i_ * 12
+        W.L(S + 'local X,Y=%d,%d local c=s.create_entity{name="infinity-chest",position={X+.5,Y+.5},force=f} c.set_infinity_container_filter(1,{name="%s",count=200}) s.create_entity{name="fast-inserter",position={X+1.5,Y+.5},direction=12,force=f} for i=2,6 do s.create_entity{name="transport-belt",position={X+i+.5,Y+.5},direction=4,force=f} end s.create_entity{name="medium-electric-pole",position={X+1.5,Y+1.5},force=f} local e=s.create_entity{name="electric-energy-interface",position={X,Y+4},force=f} e.electric_buffer_size=1e9 e.power_production=1e7 e.energy=1e9 rcon.print(1)' % (X_, Y_, q_))
+        W.nueva(clase="factory", item=q_, por_min=60, conectado=["power"], sale={"c": [X_ + 6, Y_], "d": 4, "tipo": "transport-belt"}, caja=[X_, Y_, X_ + 6, Y_ + 1], piezas=[["fast-inserter", X_ + 1.5, Y_ + .5], ["medium-electric-pole", X_ + 1.5, Y_ + 1.5]] + [["transport-belt", X_ + i + .5, Y_ + .5] for i in range(2, 7)])
+    W.guarda(); J.C.refresca(); J.corre(.3); centro_ = W.centro
+    silos_ = lambda: W.J(S + 'local o={} for _,e in pairs(s.find_entities_filtered{name="rocket-silo",force=f}) do o[#o+1]=e.rocket_parts end rcon.print(helpers.table_to_json{n=#o,p=o[1] or -1,l=f.rockets_launched})')
+    partes_ = lambda k: W.L(S + 's.find_entities_filtered{name="rocket-silo",force=f}[1].rocket_parts=%d rcon.print(1)' % k)
+    try:
+        W.centro = lambda: (six + 30, siy)
+        rs_ = J.ejecuta({"action": "silo"}); ns_ = next((n for n, q in W.F.items() if n not in Fs_ and q["item"] == "rocket-part"), None)
+        mira("silo: se pone uno, con tres entradas", rs_.startswith("PLACED") and bool(ns_) and silos_()["n"] == 1 and len(W.F[ns_]["entra"]) == 3, rs_)
+        if ns_:
+            q0_ = J.ejecuta({"action": "requirements", "item": "rocket-part", "per_min": 2}); mira("silo: requirements manda a la acción silo", "The user has to make" not in q0_ and "silo action" in q0_, q0_[-900:])
+            rn_ = J.ejecuta({"action": "launch", "factory": ns_}); mira("silo: sin cohete no lanza y dice cuántas partes lleva", rn_.startswith("NOT DONE") and "0/100" in rn_, rn_)
+            J.ejecuta({"action": "power", "factory": ns_}); W.L(S + 'for _,p in pairs(s.find_entities_filtered{type="electric-pole",area={{%d,%d},{%d,%d}}}) do if s.count_entities_filtered{name="electric-energy-interface",position=p.position,radius=6}==0 then local q=s.find_non_colliding_position("electric-energy-interface",p.position,4,.5) if q then local e=s.create_entity{name="electric-energy-interface",position=q,force=f} e.electric_buffer_size=1e9 e.power_production=1e7 e.energy=1e9 end end end rcon.print(1)' % caja_s)
+            Rs_ = {i: J.ejecuta({"action": "connect", "item": i, "to": ns_}) for i in Is_}; mira("silo: las tres cintas se conectan", all(r.startswith("CONNECTED") for r in Rs_.values()), {k: r[:200] for k, r in Rs_.items()})
+            J.corre(3); ps_ = silos_()["p"]; rf_ = J.ejecuta({"action": "inspect", "item": ns_}); mira("silo: fabrica partes y el informe las cuenta", ps_ >= 3 and "rocket parts" in rf_ and "/100" in rf_ and "nothing uses its output" not in rf_, (ps_, rf_))
+            rd_ = J.ejecuta({"action": "dismantle", "factory": ns_}); mira("silo: con partes hechas no se desmonta", not rd_.startswith("DISMANTLED") and silos_()["n"] == 1 and silos_()["p"] >= ps_, rd_)
+            partes_(99); J.corre(2); ri_ = J.ejecuta({"action": "inspect", "item": ns_}); mira("silo: avisa de que el cohete está listo", "use launch" in ri_ and "PROBLEM" not in ri_, ri_)
+            l0_ = silos_()["l"]; rl_ = J.ejecuta({"action": "launch", "factory": ns_}); mira("silo: lanza el cohete y lo cuenta", rl_.startswith("LAUNCHED") and silos_()["l"] == l0_ + 1, (rl_, silos_()))
+            otra_ = next(n for n, q in W.F.items() if q["item"] == "rocket-fuel" and n not in Fs_); ro_ = J.ejecuta({"action": "launch", "factory": otra_}); mira("silo: lo que no es un silo no se lanza", ro_.startswith("NOT DONE") and "silo" in ro_, ro_)
+    finally:
+        W.centro = centro_; W.F.clear(); W.F.update(Fs_); W.guarda()
+        W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_s)
+        W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in ("rocket-silo", "inserter", "fast-inserter", "transport-belt", "underground-belt", "splitter", "small-electric-pole", "medium-electric-pole", "processing-unit", "low-density-structure", "rocket-fuel")}); J.C.refresca(); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

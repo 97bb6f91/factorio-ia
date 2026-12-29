@@ -290,17 +290,18 @@ local function torretas(s, f, d)
   return { n = n, balas = m, vacias = v, muertos = k }
 end
 
--- Meter objetos a mano en laboratorios, calderas u hornos.
+-- Meter objetos a mano en laboratorios, calderas, hornos o silos.
 local function mete(s, f, d)
   local l, n = {}, 0
   if d.en then for _, p in pairs(d.en) do for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, position = p, radius = .3 }) do l[#l + 1] = e end end
   elseif d.parada then l = tren.carbon(s, d.parada, d.carbon); if #l == 0 then l = tren.locomotoras(s, d.parada) else for _, e in pairs(tren.locomotoras(s, d.parada)) do if e.get_fuel_inventory().is_empty() then l[#l + 1] = e end end end else for _, e in pairs(s.find_entities_filtered{ force = f, type = d.tipos, area = d.area }) do l[#l + 1] = e end end
   local g, hueco, llena, comb = {}, 0, false, (prototypes.item[d.objeto] and prototypes.item[d.objeto].fuel_value or 0) > 0
+  local function entrada(e) return e.type == "rocket-silo" and e.get_inventory(defines.inventory.crafter_input) or e end
   for _, e in pairs(l) do
-    if e.can_insert{ name = d.objeto, count = 1 } then
+    if entrada(e).can_insert{ name = d.objeto, count = 1 } then
       g[#g + 1] = e
       if e.type == "ammo-turret" then hueco = hueco + e.get_inventory(defines.inventory.turret_ammo).get_insertable_count(d.objeto) end
-    elseif e.get_item_count(d.objeto) > 0 or (e.type == "ammo-turret" and not e.get_inventory(defines.inventory.turret_ammo).is_empty()) or (e.type == "container" and not e.get_inventory(defines.inventory.chest).is_empty()) or (comb and e.get_fuel_inventory() and not e.get_fuel_inventory().is_empty()) then
+    elseif entrada(e).get_item_count(d.objeto) > 0 or (e.type == "ammo-turret" and not e.get_inventory(defines.inventory.turret_ammo).is_empty()) or (e.type == "container" and not e.get_inventory(defines.inventory.chest).is_empty()) or (comb and e.get_fuel_inventory() and not e.get_fuel_inventory().is_empty()) then
       llena = true
     end
   end
@@ -308,22 +309,22 @@ local function mete(s, f, d)
   local hay = d.pagado and d.cantidad or math.min(d.cantidad, materiales(s, f)[d.objeto] or 0)
   local u, toc = {}, {}; for _, e in pairs(g) do u[#u + 1] = e end
   while n < hay and #u > 0 do      -- primero en las más vacías, y lo que no quepa en una pasa a las que aún tengan hueco
-    table.sort(u, function(a, b) return a.get_item_count(d.objeto) < b.get_item_count(d.objeto) end)
-    local m, j = u[1].get_item_count(d.objeto), 1
-    while j < #u and u[j + 1].get_item_count(d.objeto) == m do j = j + 1 end
-    local meta = j < #u and math.min(hay - n, j * (u[j + 1].get_item_count(d.objeto) - m)) or (hay - n)
+    table.sort(u, function(a, b) return entrada(a).get_item_count(d.objeto) < entrada(b).get_item_count(d.objeto) end)
+    local m, j = entrada(u[1]).get_item_count(d.objeto), 1
+    while j < #u and entrada(u[j + 1]).get_item_count(d.objeto) == m do j = j + 1 end
+    local meta = j < #u and math.min(hay - n, j * (entrada(u[j + 1]).get_item_count(d.objeto) - m)) or (hay - n)
     local sig, dado = {}, 0
     for i = 1, j do
-      local e = u[i]; local k = math.min(math.ceil((meta - dado) / (j - i + 1)), meta - dado)
-      local c = k > 0 and e.insert{ name = d.objeto, count = k } or 0
+      local e = u[i]; local inv = entrada(e); local k = math.min(math.ceil((meta - dado) / (j - i + 1)), meta - dado)
+      local c = k > 0 and inv.insert{ name = d.objeto, count = k } or 0
       n = n + c; dado = dado + c; if c > 0 then toc[e.unit_number or e] = true end
-      if c == k and e.can_insert{ name = d.objeto, count = 1 } then sig[#sig + 1] = e end
+      if c == k and inv.can_insert{ name = d.objeto, count = 1 } then sig[#sig + 1] = e end
     end
     for i = j + 1, #u do sig[#sig + 1] = u[i] end
     u = sig
   end
   local sit, todas = 0, true; for _ in pairs(toc) do sit = sit + 1 end
-  for _, e in pairs(g) do if e.can_insert{ name = d.objeto, count = 1 } then todas = false break end end
+  for _, e in pairs(g) do if entrada(e).can_insert{ name = d.objeto, count = 1 } then todas = false break end end
   if n > 0 and not d.pagado then cobra(s, f, { [d.objeto] = n }) end
   if n > 0 and d.parada then tren.combustible(s, d, d.objeto) end
   if d.pagado and n < d.cantidad then bolsa().insert{ name = d.objeto, count = d.cantidad - n } end      -- lo pagado que no cupo vuelve

@@ -20,7 +20,7 @@ for n in pairs(prototypes.fluid) do o.fluidos[n]=true end
 for n in pairs(script.active_mods) do o.mods[#o.mods+1]=n end
 local function lista(t) local r={} for k,v in pairs(t or {}) do if type(k)=='number' then r[v]=true else r[k]=true end end return r end
 local function cats(r) local ok,c=pcall(function() return r.categories end) if ok and c then return lista(c) end return {[r.category]=true} end
-for n,r in pairs(prototypes.recipe) do if not r.hidden then local i,p={},{} for _,x in pairs(r.ingredients) do i[x.name]=x.amount end
+for n,r in pairs(prototypes.recipe) do if not r.hidden or n=='rocket-part' then local i,p={},{} for _,x in pairs(r.ingredients) do i[x.name]=x.amount end
  for _,x in pairs(r.products) do if x.name then p[x.name]=(p[x.name] or 0)+(x.amount or ((x.amount_min+x.amount_max)/2))*(x.probability or 1) end end
  o.recetas[n]={s=r.energy,cat=cats(r),e=i,p=p,ok=f.recipes[n].enabled,de=prototypes.get_history('recipe',n).created} end end
 for _,t in pairs({'assembling-machine','furnace','rocket-silo'}) do for n,m in pairs(prototypes.get_entity_filtered{{filter='type',type=t}}) do if not m.hidden then
@@ -201,4 +201,4 @@ class Consulta:
         s = (" ".join(avisos) + "\n" if avisos else "") + f"{item} ({self.nom.get(item, item)}) at {por_min:g}/min. From the final product down:\n" + "\n".join(l)
         s += "\nComes from outside: " + ", ".join(f"{pide.get(b, 0):.4g}/min {b}" + (" (already available)" if b in hay else "") for b in sorted(base)) + (f", {carbon:.3g}/min coal for furnaces" if carbon else "")
         if sobra: s += "\nBy-products that must be used or stored, or production stops: " + ", ".join(f"{k:.4g}/min {g}" for g, k in sobra.items()) + (" (for advanced-oil-processing without stalling, use the refinery action instead of build)" if any(self.receta(i) == "advanced-oil-processing" for i in orden) else "")
-        return s + ("\nTechnologies missing, in order: " + ", ".join(map(precio, falta)) if falta else "\nAll technologies researched")
+        return s + ("\nTechnologies missing, in order: " + ", ".join(map(precio, falta)) if falta else "\nAll technologies researched") + ("\nUse the silo action to place the rocket silo." if item == "rocket-part" else "")

@@ -41,7 +41,7 @@ In the long test game, started from nothing and without gameplay mods, Gemini pl
 
 **This is not one uninterrupted game, nor an exam.** It goes in parts: when the AI finds a bug in the tools it reports it, the bug is fixed and the game goes on. The game is also paused while the AI thinks.
 
-**Still missing for the rocket:** purple and yellow science, more power, and the silo with its launch.
+**Still missing for the rocket:** purple and yellow science at a good rate, more power, and playing up to the launch. The tools for the silo and the launch are ready and tested, but the AI has not used them yet.
 
 ## What you need
 

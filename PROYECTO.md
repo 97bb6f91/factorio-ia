@@ -41,9 +41,9 @@ One tool at a time: it is added, polished by playing, and only then comes the ne
 - [x] 4. Advanced refinery (`refinery`): it gives three fluids at once and would stop if one filled up, so it cracks what is left over. Needed for lubricant (yellow science) and rocket fuel. The AI has built it and doubled its blue science
 - [x] 5. Trains for crude oil and other fluids (user's idea), for very distant fields or several at once: tank wagons, pumps and tanks at the stations. The AI still has to play with them
 - [x] Repair also puts back destroyed trains
-- [ ] 6. Purple and yellow science: play them and polish
+- [ ] 6. Purple and yellow science: the AI has built purple science by itself and it reaches the new labs. Yellow is still to be played
 - [ ] 7. Power for all of that: measure how much, and whether more steam is enough
-- [ ] 8. Silo and launch: place it, bring it the three parts and launch
+- [x] 8. Silo and launch (`silo`, `launch`): place it, bring it the three parts and launch. Tested in the game; the AI still has to get there by playing
 - [ ] 9. Final exam: new game in a forest, through MCP, with the real Factorio
 
 ### What the game asks for up to the rocket (researched on 2026-12-29)
@@ -54,7 +54,7 @@ Taken from the game data (2.1.28, without Space Age) and checked with our tools 
 - **44 technologies.** Science packs: 5,960 red, 5,785 green, 3,350 blue, 1,600 purple and 1,000 yellow. Military science is not needed for the rocket, but it is for defence.
 - **Not needed:** uranium, nuclear power, flying robots, or modules inside machines. Solar and accumulators only have to be researched.
 - **What the program can already design**, tested one by one in the simulator: plastic, sulfur, acid, lubricant, heavy and light oil, advanced circuits, batteries, processing units, electric engines, robot frames, low density structures, rocket fuel, concrete, rails, electric furnaces, modules, the silo itself, and blue, purple and yellow science. That is the design of each factory on its own, with everything supplied: it still has to be played.
-- **What it cannot do:** use the silo as a factory and launch it. Solid fuel is made from light oil, or from the oil that the AI says it has.
+- **Silo:** an empty rocket launches and wins the game, checked in the game. Solid fuel is made from light oil, or from the oil that the AI says it has.
 - **Advanced refinery:** the basic one only gives gas and does not get stuck, so it is enough for blue science. For the advanced one, the layout measured in the game is a tank for each fluid and a pump before each group of crackers, which opens when its fluid goes over 10,000. It never stops while gas is being used.
 - **Fluid trains** (measured in the game): a wagon carries 50,000, and a single pump, 2 tiles from the centre of the track, fills it in about 17 seconds. Two tanks per wagon are needed at each station.
 - **Nests:** a nest has 350 health and does not shoot; worms do, and reach 25, 30 and 38 tiles (small, medium and big). Our turret reaches 18 and is within their range: several have to be placed at once, with piercing ammunition, and moved forward. It is what players usually do early on.

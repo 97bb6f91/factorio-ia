@@ -39,7 +39,7 @@ class Planoteca:
             if e["n"] in C.d["maquinas"]:
                 P = sorted(r for r, q in R.items() if set(q["cat"]) & set(C.d["maquinas"][e["n"]]["cat"]) and not any(z in r for z in ("recycling", "barrel", "parameter-"))); S = [r for r in P if R[r]["ok"]]
                 l.append(f"It can make {len(P)} recipes, {len(S)} unlocked: {', '.join(S[:25])}{'...' if len(S) > 25 else ''}.")
-                l.append("build knows how to place it." if e["n"] in MAQUINAS else "build does not know how to place this machine: it only goes on the map inside a blueprint made by the player (see blueprints).")
+                l.append("Use the silo action to place the rocket silo." if e["n"] == "rocket-silo" else "build knows how to place it." if e["n"] in MAQUINAS else "build does not know how to place this machine: it only goes on the map inside a blueprint made by the player (see blueprints).")
             elif e["tipo"] == "mining-drill" and e["n"] == "pumpjack":
                 l.append("mine places pumpjacks on free fluid wells (such as crude-oil) and joins them with pipes.")
             elif e["tipo"] == "mining-drill" and e["n"] != "electric-mining-drill":
