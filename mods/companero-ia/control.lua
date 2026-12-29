@@ -297,11 +297,28 @@ local function mete(s, f, d)
   end
   if d.mira then return { sitios = #l, caben = #g, hueco = hueco, llena = llena } end
   local hay = d.pagado and d.cantidad or math.min(d.cantidad, materiales(s, f)[d.objeto] or 0)
-  for i, e in ipairs(g) do local k = math.min(math.ceil((hay - n) / (#g - i + 1)), hay - n); if k > 0 then n = n + e.insert{ name = d.objeto, count = k } end end
+  local u, toc = {}, {}; for _, e in pairs(g) do u[#u + 1] = e end
+  while n < hay and #u > 0 do      -- primero en las más vacías, y lo que no quepa en una pasa a las que aún tengan hueco
+    table.sort(u, function(a, b) return a.get_item_count(d.objeto) < b.get_item_count(d.objeto) end)
+    local m, j = u[1].get_item_count(d.objeto), 1
+    while j < #u and u[j + 1].get_item_count(d.objeto) == m do j = j + 1 end
+    local meta = j < #u and math.min(hay - n, j * (u[j + 1].get_item_count(d.objeto) - m)) or (hay - n)
+    local sig, dado = {}, 0
+    for i = 1, j do
+      local e = u[i]; local k = math.min(math.ceil((meta - dado) / (j - i + 1)), meta - dado)
+      local c = k > 0 and e.insert{ name = d.objeto, count = k } or 0
+      n = n + c; dado = dado + c; if c > 0 then toc[e.unit_number or e] = true end
+      if c == k and e.can_insert{ name = d.objeto, count = 1 } then sig[#sig + 1] = e end
+    end
+    for i = j + 1, #u do sig[#sig + 1] = u[i] end
+    u = sig
+  end
+  local sit, todas = 0, true; for _ in pairs(toc) do sit = sit + 1 end
+  for _, e in pairs(g) do if e.can_insert{ name = d.objeto, count = 1 } then todas = false break end end
   if n > 0 and not d.pagado then cobra(s, f, { [d.objeto] = n }) end
   if n > 0 and d.parada then tren.combustible(s, d, d.objeto) end
   if d.pagado and n < d.cantidad then bolsa().insert{ name = d.objeto, count = d.cantidad - n } end      -- lo pagado que no cupo vuelve
-  return { n = n, sitios = #g }
+  return { n = n, sitios = sit, llena = todas }
 end
 
 local function con(fn) return function(j)

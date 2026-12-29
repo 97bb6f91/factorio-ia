@@ -418,6 +418,19 @@ def con_juego(J, mira):
     for k in ("F952", "F953", "F954", "F955", "F956"): W.F.pop(k, None)
     W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-22,%d-9},{%d+15,%d+9}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (lx, ly, lx, ly))
     mira("connect: actualiza cabo al desmontar, recupera salida vieja, prueba otras minas libres y dice qué tapa", r0_.startswith("CONNECTED") and sal0_["c"] != [lx - 16, ly + 4] and r1_.startswith("CONNECTED") and d1_ == "F953" and r2_.startswith("NOT DONE") and "blocked at" in r2_ and "stone-wall" in r2_ and r3_.startswith("CONNECTED") and "F956" in r3_ and d3_ == "F953" and not d3b_, (r0_, sal0_, r1_, d1_, r2_, r3_, d3_, d3b_))
+    # feed con una torreta casi llena y otra casi vacía mete todo lo pedido en la vacía (en cualquier orden) y no culpa al stock
+    if (k := hay().get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
+    W.L(S + 'local c=s.find_entities_filtered{name="steel-chest"}[1] c.insert{name="iron-plate",count=200} local st=prototypes.item["firearm-magazine"].stack_size local a=s.create_entity{name="gun-turret",position={%d,%d},force=f} local b=s.create_entity{name="gun-turret",position={%d,%d},force=f} a.insert{name="firearm-magazine",count=1} b.insert{name="firearm-magazine",count=st-6} rcon.print(1)' % (lx, ly, lx + 3, ly))
+    W.F["F958"] = {**base, "clase": "defence", "item": "firearm-magazine", "por_min": 2, "conectado": ["power"], "caja": [lx - 2, ly - 2, lx + 5, ly + 2], "piezas": [["gun-turret", lx, ly], ["gun-turret", lx + 3, ly]]}; W.guarda()
+    rf_a = J.ejecuta({"action": "feed", "item": "firearm-magazine", "count": 15, "to": "F958"})
+    ca_ = W.J(S + 'local o={} for _,x in pairs{%d,%d} do o[#o+1]=s.find_entity("gun-turret",{x,%d}).get_item_count("firearm-magazine") end rcon.print(helpers.table_to_json(o))' % (lx, lx + 3, ly))
+    W.L(S + 'local st=prototypes.item["firearm-magazine"].stack_size for _,q in pairs{{%d,st-6},{%d,1}} do local e=s.find_entity("gun-turret",{q[1],%d}) e.get_inventory(defines.inventory.turret_ammo).clear() e.insert{name="firearm-magazine",count=q[2]} end rcon.print(1)' % (lx, lx + 3, ly))
+    rf_b = J.ejecuta({"action": "feed", "item": "firearm-magazine", "count": 15, "to": "F958"})
+    cb_ = W.J(S + 'local o={} for _,x in pairs{%d,%d} do o[#o+1]=s.find_entity("gun-turret",{x,%d}).get_item_count("firearm-magazine") end rcon.print(helpers.table_to_json(o))' % (lx, lx + 3, ly))
+    W.L(S + 'local st=prototypes.item["firearm-magazine"].stack_size for _,x in pairs{%d,%d} do local e=s.find_entity("gun-turret",{x,%d}) e.get_inventory(defines.inventory.turret_ammo).clear() e.insert{name="firearm-magazine",count=st-3} end rcon.print(1)' % (lx, lx + 3, ly))
+    rf_c = J.ejecuta({"action": "feed", "item": "firearm-magazine", "count": 15, "to": "F958"})
+    W.F.pop("F958", None); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="gun-turret",area={{%d,%d},{%d,%d}}}) do e.destroy() end rcon.print(1)' % (lx - 2, ly - 2, lx + 5, ly + 2))
+    mira("feed: reparte primero en la más vacía y no pierde carga junto a otra casi llena", "CRAFTED 15" in rf_a and "FED 15" in rf_a and "You asked for" not in rf_a and ca_[0] == 16 and "CRAFTED 15" in rf_b and "FED 15" in rf_b and "You asked for" not in rf_b and cb_[1] == 16 and "CRAFTED 6" in rf_c and "FED 6" in rf_c and "they are full now, 0 left in stock." in rf_c, (rf_a, ca_, rf_b, cb_, rf_c))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

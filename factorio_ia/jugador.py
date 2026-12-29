@@ -375,8 +375,11 @@ class Partida:
             r = W.mod("mete", objeto=it, cantidad=a["count"], tipos=tipos, **donde)
             if not r["n"]: raise NoSePuede(f"there is no {it} in stock" + (": gather it first" if it in self.C.d["crudos"] else ": make it first with craft" if self.C.recetas(it) else "") if not W.mod("materiales").get(it) else f"nothing there takes {it}")
             if f and f["clase"] == "train": f["fuel"] = it; W.guarda()
-            self.corre(.05); q = W.mod("materiales"); q = (q if isinstance(q, dict) else {}).get(it, 0)          # unos segundos, para que el estado ya lo cuente
-            return f"{antes}FED {r['n']} {it} by hand into {r['sitios']} machines." + (f" You asked for {a['count']}: " + (f"they are full, {q} {it} stay in stock." if q else "they are full now, 0 left in stock." if v.get("hueco") and r["n"] >= v["hueco"] else "there was no more in stock.") if r["n"] < a["count"] else f" {q} left in stock.")
+            tiempo = self._cobra_tiempo()
+            if not tiempo: self.corre(.05)          # unos segundos, para que el estado ya lo cuente
+            q = W.mod("materiales"); q = (q if isinstance(q, dict) else {}).get(it, 0)
+            fin = (f" You asked for {a['count']}: " + ((f"they are full, {q} {it} stay in stock." if q else "they are full now, 0 left in stock.") if r.get("llena") else f"there was no more in stock{f' ({q} {it} in stock now)' if q else ''}.")) if r["n"] < a["count"] else f" {q} left in stock."
+            return f"{antes}FED {r['n']} {it} by hand into {r['sitios']} machine{'s' * (r['sitios'] != 1)}." + fin + tiempo
         if k == "research":
             r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table([==[%s]==])) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then o[#o+1]=n..": it is not researched with science, it is unlocked by doing something" elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % json.dumps(a["names"])); return "Research: " + r
         if k == "answer":
