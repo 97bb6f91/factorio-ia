@@ -2342,9 +2342,11 @@ class Mundo(Planoteca, Trenes):
         err = None
         try: t, g = self._repone()
         except NoSePuede as e: t, g, err = "", {}, e
+        bt, mt, gt = self._repone_trenes()
         b, m, g2 = self.acorta_tubos()
+        b = bt + b; m = mt + m
         if err and not b: raise NoSePuede(str(err) + "".join(f". {q}" for q in m)) if m else err
-        return " ".join([*([t] if t else []), *(f"REPAIRED: {q}" for q in b), *(f"Still wrong: {q}." for q in m)]), dict(Counter(g) + g2)
+        return " ".join([*([t] if t else []), *(f"REPAIRED: {q}" for q in b), *(f"Still wrong: {q}." for q in m)]), dict(Counter(g) + g2 + gt)
     def _repone(self):
         """Vuelve a poner lo destruido, construcción por construcción: lo que se pueda pagar."""
         C = self.caidos()

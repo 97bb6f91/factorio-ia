@@ -234,6 +234,7 @@ local function inutil(q) local l = storage.inutiles or {}; storage.inutiles = l;
 -- Lo que destruyen los enemigos se apunta con todo lo que hace falta para volver a ponerlo.
 script.on_event(defines.events.on_entity_died, function(ev)
   local e = ev.entity; tren.perdida(e); if e.force.name ~= "player" or not e.unit_number or e.type == "character" or e.surface.name ~= "nauvis" then return end      -- solo se juega en Nauvis
+  if e.type == "locomotive" or e.type == "cargo-wagon" or e.type == "fluid-wagon" then tren.apunta_tren(e) end
   if storage.ataque and storage.ataque[e.unit_number] then storage.ataque[e.unit_number] = nil; storage.sin_fantasma = storage.sin_fantasma or {}; storage.sin_fantasma[e.unit_number] = true; return end
   local ok, r = pcall(function() return e.type == "assembling-machine" and e.get_recipe() or nil end); local l = storage.caidos or {}; storage.caidos = l
   local q = { name = e.name, tipo = e.type, x = e.position.x, y = e.position.y, dir = e.direction, recipe = ok and r and r.name or nil, boca = e.type == "underground-belt" and e.belt_to_ground_type or nil, tick = game.tick, enemigo = ev.force and ev.force.name == "enemy" or not ev.force and e.surface.count_entities_filtered{ force = "enemy", type = { "unit", "turret", "unit-spawner" }, position = e.position, radius = 40, limit = 1 } > 0 }
@@ -254,7 +255,7 @@ script.on_event(defines.events.on_post_entity_died, function(ev)
   if not q then
     local l = storage.inutiles or {}; for i = #l, math.max(1, #l - 50), -1 do if g and g.valid and l[i].x == ev.position.x and l[i].y == ev.position.y then g.destroy() return end end
     return end
-  if q.tipo == "locomotive" or q.tipo == "cargo-wagon" then return end
+  if q.tipo == "locomotive" or q.tipo == "cargo-wagon" or q.tipo == "fluid-wagon" then if g and g.valid then g.destroy() end; return end
   if not (g and g.valid) then
     pon_fantasma(game.surfaces[ev.surface_index], q)
   end
@@ -366,6 +367,7 @@ remote.add_interface("companero_ia", {
   planos = con(function(s, f, d) return planoteca.lista(d) end), pon_plano = con(function(s, f, d) return planoteca.pon(s, f, d, limpia) end), quita_plano = con(planoteca.quita), vale_plano = con(function() return planoteca.vale(script) end), ficha = con(function(s, f, d) return planoteca.ficha(d) end),
   zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), estado_ataque = con(estado_ataque), recoge_ataque = con(recoge_ataque), fabrica = con(fabrica), mete = con(mete),
   tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), semaforos_antes = con(tren.semaforos_antes), cambia_semaforos = con(function(s, f, d) return tren.cambia_semaforos(s, f, d, bolsa(), cobra) end), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
+  repara_trenes = con(function(s, f, d) return tren.repara(s, f, d, bolsa()) end),
   materiales = con(function(s, f) return materiales(s, f) end),
   cobra = con(function(s, f, d) local r = cobra(s, f, d.q); local b = bolsa() for i, n in pairs(d.sale or {}) do local k = b.insert{ name = i, count = n } if k < n then for _, e in pairs(cofres(s, f)) do if k >= n then break end k = k + e.insert{ name = i, count = n - k } end end end return { falta = r.falta, nuevas = apunta(s, f, d.cuenta or {}) } end),
   -- En un mapa recién creado, sin jugadores, se explora el principio como haría uno al llegar.

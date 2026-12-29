@@ -33,6 +33,10 @@ def sitio_cisterna(M, x, y, s):
     X, Y, w, h = caja_estacion(x, y, s)
     return not any((i, j) in M.tubos or (i, j) in M.puertos for i in range(X - 1, X + w + 1) for j in range(Y - 1, Y + h + 1))
 
+def puestos_tren(px, py, lejos):
+    s = 1 if lejos == 12 else -1; x, y = px + 29 * s, py + 2 * s
+    return [(x + (-26 + 7 * k) * s, y, lejos) for k in range(VAGONES + 1)] + [(x - 5 * s, y, (lejos + 8) % 16)]
+
 def estacion(x, y, sale, carga, cinta, brazo, poste, zona, cofre, dos="", divisor=""):
     """Plano de una estación. (x,y): por donde sale la vía, hacia el este (4) o el oeste (12). La cinta va siempre hacia el este. Devuelve piezas, cofres, puestos del tren, puerta de la cinta y caja.
     dos: tipo de una segunda cinta de carga; entonces cada una llena un vagón. divisor: al descargar, mezcla los dos carriles, para que no se quede un vagón lleno si después solo se gasta un carril."""
@@ -48,7 +52,7 @@ def estacion(x, y, sale, carga, cinta, brazo, poste, zona, cofre, dos="", diviso
     F = []      # en la de carga, un cofre de combustible para cada locomotora: si una se quedara parada en la vía, pararía a todas
     for i in (-24.5, -6.5) if carga else ():
         a, b = g(i, 1.5); P.append({"name": brazo, "x": a, "y": b, "dir": 8 if sale == 4 else 0}); u, v = g(i, 2.5); P.append({"name": cofre, "x": u, "y": v, "dir": 0}); F.append([u, v])
-    t = [(*g(-26, 0), lejos), *((*g(-26 + 7 * (k + 1), 0), lejos) for k in range(VAGONES)), (*g(-5, 0), sale)]
+    t = puestos_tren(px, py, lejos)
     r = {"ents": P, "cofres": C, "carbon": F, "tren": t, "caja": caja_estacion(x, y, sale), "parada": [px, py], "poste": g(-1.5, 2.5), "sale": (x, y, sale)}
     if cinta == "pipe":
         # Cada bomba toca la boca norte de su tanque; el tubo une la boca este del primero con la oeste del segundo.

@@ -259,9 +259,37 @@ class Trenes(Redes):
             if not mejor or mejor[5] <= i and math.dist(mejor[1], b) >= math.dist(act, b) - .5: return None, None
             _, c, n, la, k, i, (x, y) = mejor; W.append([*act, *c]); P.append({"name": n, "x": c[0], "y": c[1], "dir": 0}); usadas |= {(x + p, y + q) for p in range(k) for q in range(k)}; act, al = c, la
         return None, None
+    def _repone_trenes(self):
+        from .mundo import NoSePuede
+        lineas, redes, bien, mal, gasto = {}, {}, [], [], Counter()
+        for n, f in self.F.items():
+            if f["clase"] != "train": continue
+            a = f["parada"]; b = next((p[1:3] for p in f["piezas"] if p[0] == "train-stop" and list(p[1:3]) != list(a)), None)
+            v = "fluid-wagon" if f.get("tanques") else "cargo-wagon"; nt = f.get("trenes", 1)
+            raiz = self._raiz(n) if f.get("red") else None
+            if raiz and raiz not in redes: redes[raiz] = self._previsto(raiz)
+            lineas[n] = dict(parada=a, cantidad=nt, vagon=v, vagones=VAGONES, railes=sum(p[0] in RAILES for p in f["piezas"]), item=f["item"], fuel=f.get("fuel", "coal"), **({"descarga": b} if b else {}), **({"red": raiz} if raiz else {}))
+        if not lineas: return bien, mal, gasto
+        for n, r in (self.mod("repara_trenes", lineas=lineas, redes=redes) or {}).items():
+            if r.get("mal"): mal.append(f"{n} ({r['mal']})"); continue
+            d = lineas[n]; fuel = d["fuel"]; faltan = r["faltan"] or {}; cuenta = {**faltan, fuel: (40 if fuel in ("coal", "wood") else 8) * r["cantidad"]}
+            try: g, cobra = self.paga(cuenta); cobra()
+            except NoSePuede as e: mal.append(f"{n} (its train: {e})"); continue
+            if self.debe:
+                self.mod("cobra", q={}, sale=dict(Counter(cuenta) - Counter(self.debe)))
+                mal.append(f"{n} (its train: missing {', '.join(f'{k} {i}' for i, k in self.debe.items())})"); self.debe = {}; continue
+            carga, descarga = (puestos_tren(*xy, dir_) for xy, dir_ in zip((d["parada"], d["descarga"]), r["dirs"]))
+            coches = [[[d["vagon"] if 0 < i <= VAGONES else "locomotive", *p] for i, p in enumerate(t)] for t in (carga, descarga)]
+            rr = self.mod("repara_trenes", lineas=lineas, redes=redes, nombre=n, coches=coches, dirs=r["dirs"], faltan=faltan, cantidad=r["cantidad"], fuel=cuenta[fuel])
+            if not rr.get("ok"):
+                self.mod("cobra", q={}, sale=cuenta); mal.append(f"{n} ({rr['mal']})"); continue
+            piezas = ", ".join(f"{faltan[i]} {i}" for i in ("locomotive", d["vagon"]) if i in faltan)
+            gasto.update(g); bien.append(f"{n} (its train{': ' + piezas if piezas else ' reassembled'})." + (" Fluid in its remaining wagons was lost." if rr.get("fluido") else ""))
+        return bien, mal, gasto
+
     def _datos_tren(self, n):
         f = self.F[n]; fuel = f.get("fuel", "coal")
-        return self.mod("revisa_tren", parada=f["parada"], nombre=n, item=f["item"], fuel=fuel, **{k: f[k] for k in ("carbon", "cofres", "tanques") if f.get(k)}, **({"red": self._previsto(self._raiz(n))} if f.get("red") else {}))
+        return self.mod("revisa_tren", parada=f["parada"], nombre=n, item=f["item"], fuel=fuel, cantidad=f.get("trenes", 1), vagon="fluid-wagon" if f.get("tanques") else "cargo-wagon", vagones=VAGONES, **{k: f[k] for k in ("carbon", "cofres", "tanques") if f.get(k)}, **({"red": self._previsto(self._raiz(n))} if f.get("red") else {}))
     def revisa_tren(self, n):
         """Cómo va la línea: (texto para el estado, problema o "")."""
         f = self.F[n]; fuel = f.get("fuel", "coal"); r = self._datos_tren(n); o = f.get("origen")
