@@ -1428,6 +1428,25 @@ def con_juego(J, mira):
         mira("feed: a turrets carga las de todas las construcciones, primero las vacías", rf_.startswith("FED 48 firearm-magazine") and "into 8 machines" in rf_ and v1_["balas"] == 40 and v2_["balas"] == 40, (rf_, v1_, v2_))
     finally:
         W.F.clear(); W.F.update(Fc_); W.guarda(); W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_9); W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k == "firearm-magazine"}); J.C.refresca(); W.caidos()
+    # CASILLA GUARDADA: la entrada guarda libre su paso, y la cinta que va a ella tiene que poder usarlo; si de verdad no hay paso, se dice sin recorrer el mapa cien veces
+    import math
+    vx_, vy_ = int(x) - 200, int(y) + 2300; Fv_ = dict(W.F); caja_v = (vx_ - 60, vy_ - 40, vx_ + 60, vy_ + 40); from factorio_ia import mundo as mun_; larga_ = mun_.Mapa.larga; veces_ = []
+    W.L(S + 'for i=-3,3 do for j=-3,3 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() f.chart(s,{{%d,%d},{%d,%d}}) for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) rcon.print(1)' % (vx_, vy_, *caja_v, *caja_v, caja_v[0], caja_v[2], caja_v[1], caja_v[3]))
+    try:
+        W.L(S + 'for i=0,8 do s.create_entity{name="transport-belt",position={%d+i+.5,%d+.5},direction=4,force=f} end for _,d in pairs{{-1,1},{1,1}} do s.create_entity{name="iron-chest",position={%d+.5+d[1],%d+.5+d[2]},force=f} end rcon.print(1)' % (vx_, vy_, vx_, vy_))
+        W.nueva(clase="factory", item="iron-gear-wheel", por_min=1, conectado=["power"], entra=[{"c": [vx_ + 9, vy_], "tipo": "transport-belt", "lados": {"1": "copper-plate", "2": "copper-plate"}, "mezcla": [vx_, vy_]}], caja=[vx_ + 9, vy_ - 2, vx_ + 13, vy_ + 2], piezas=[])
+        mt_ = [((vx_, vy_ - 1), 8), ((vx_, vy_ + 1), 0)]; og_ = ((vx_ - 50, vy_ - 10), 4)
+        def cuenta_(self, *a, **k): veces_.append(1); return larga_(self, *a, **k)
+        mun_.Mapa.larga = cuenta_
+        try: r_ = {(math.floor(e["x"]), math.floor(e["y"])) for e in W.lleva("copper-plate", mt_, og_)[0]}
+        except Exception as e: r_ = str(e)
+        mira("connect: la casilla guardada delante de una entrada la usa su propia cinta", isinstance(r_, set) and (vx_, vy_ + 2) in r_, r_)
+        W.L(S + 's.create_entity{name="iron-chest",position={%d+.5,%d+.5},force=f} rcon.print(1)' % (vx_, vy_ + 2)); veces_.clear()
+        try: W.lleva("copper-plate", mt_, og_); r_ = "ok"
+        except Exception as e: r_ = str(e)
+        mira("connect: a una entrada tapada dice que no a la primera, sin probar desde cada casilla", "no free path" in r_ and len(veces_) <= 8, (r_, len(veces_)))
+    finally:
+        mun_.Mapa.larga = larga_; W.F.clear(); W.F.update(Fv_); W.guarda(); W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_v)
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

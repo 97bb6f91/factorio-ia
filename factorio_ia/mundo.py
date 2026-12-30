@@ -98,6 +98,24 @@ class Mapa(Plano):
                     if c == desde or abs(c[0] - meta[0]) + abs(c[1] - meta[1]) >= lejos: return True
                     vis.add((c, d)); pila.append((c, d))
         return bool(pila)
+    def llegan(self, meta, dir_meta, tipo):
+        """Desde dónde puede llegar una cinta a 'meta': función (casilla, dirección) -> bool. Recorre una sola vez hacia atrás desde el destino; cuenta los tramos subterráneos ya ocupados, como hace larga."""
+        salto = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo]; libre = lambda c: c not in self.lleno and self.dentro(c); pila, vis = [(meta, dir_meta)], {(meta, dir_meta)}
+        while pila:
+            (x, y), e = pila.pop()
+            for d, (dx, dy) in PASO.items():
+                if d == (e + 8) % 16: continue
+                antes = [(x - dx, y - dy)]
+                if d == e and (x, y) != meta:
+                    for j in range(1, salto + 1):
+                        if (d % 8, (x - dx * j, y - dy * j)) in self.tramos or j == 1 and (d % 8, (x, y)) in self.tramos: break
+                        if j > 1 and libre((x - dx * j, y - dy * j)): antes.append((x - dx * (j + 1), y - dy * (j + 1)))
+                for c in antes:
+                    if (c, d) not in vis and libre(c): vis.add((c, d)); pila.append((c, d))
+        def desde(c, d):
+            dx, dy = PASO[d]; n = (c[0] + dx, c[1] + dy)
+            return n == meta and d in (dir_meta, (dir_meta + 4) % 16, (dir_meta + 12) % 16) or libre(n) and (any((n, d2) in vis for d2 in PASO if d2 != (d + 8) % 16) or any(((n[0] + dx * j, n[1] + dy * j), d) in vis and not any((d % 8, (n[0] + dx * i, n[1] + dy * i)) in self.tramos for i in range(j + 1)) for j in range(2, salto + 1)))
+        return desde
     def sale(self, desde, dire, tipo, tapa=(), lejos=16):
         """¿Puede salir una cinta desde ahí al menos 'lejos' casillas (también bajo tierra)?"""
         salto = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo]; libre = lambda c: c not in self.lleno and c not in tapa and self.dentro(c)
@@ -416,7 +434,7 @@ class Mundo(Planoteca, Trenes):
                 if e.get("boca") == "input" and q.get("boca") == "output": X, Y = sorted((math.floor(e["x"]), math.floor(q["x"]))), sorted((math.floor(e["y"]), math.floor(q["y"]))); M.tramos.update((e["dir"] % 8, (x, y)) for x in range(X[0], X[1] + 1) for y in range(Y[0], Y[1] + 1))
             for m, _ in metas:
                 if tuple(m) in M.fijo: raise NoSePuede(f"something was built on the tile {m[0]},{m[1]} that this input needs")
-            M.lleno |= {tuple(m[0]) for m in metas}
+            M.lleno = (M.lleno | {tuple(m[0]) for m in metas}) - ({(m[0] - PASO[dm][0], m[1] - PASO[dm][1]) for m, dm in metas} - M.fijo - getattr(M, "delante", set()) - {tuple(m[0]) for m in metas})      # la casilla de delante de cada entrada está guardada para esta misma cinta
             if origen:
                 a, d = tuple(origen[0]), origen[1]; z = (a[0] + PASO[d][0], a[1] + PASO[d][1])
                 if z not in M.fijo: M.lleno.discard(z)
@@ -431,15 +449,18 @@ class Mundo(Planoteca, Trenes):
                     m = tuple(m); n0 = len(M.ents)
                     if i == 0: M.larga(a, d, m, dm, tp, nom)
                     else:                      # las siguientes salen de lo recién trazado
-                        B = {(math.floor(e["x"]), math.floor(e["y"])): e for e in M.ents if e.get("name") == tp and e["id"] == nom}; ok = False
+                        B = {(math.floor(e["x"]), math.floor(e["y"])): e for e in M.ents if e.get("name") == tp and e["id"] == nom}; ok = False; puede, fallos = None, 0
                         for c, e in sorted(B.items(), key=lambda q: abs(q[0][0] - m[0]) + abs(q[0][1] - m[1])):
                             dx, dy = PASO[e["dir"]]; at, ad = B.get((c[0] - dx, c[1] - dy)), B.get((c[0] + dx, c[1] + dy))
                             if not at or not ad or at["dir"] != e["dir"] or ad["dir"] != e["dir"]: continue
                             z = self._toma(M, (*c, e["dir"], 8, tp, 0), nom)
-                            if not z: continue
+                            if not z or puede and not puede(z[1][1], z[2]): continue
                             copia = (list(M.ents), set(M.lleno), set(M.tramos)); M.ents.remove(e); z[0][0].pop("cambia"); M.ents += z[0]; M.lleno.update(z[1])
                             try: M.larga(z[1][1], z[2], m, dm, tp, nom); ok = True; break
-                            except NoSeUne: M.ents, M.lleno, M.tramos = copia
+                            except NoSeUne:
+                                M.ents, M.lleno, M.tramos = copia; fallos += 1
+                                if fallos == 8: break
+                                puede = puede or M.llegan(m, dm, tp)      # cada búsqueda fallida recorre medio mapa: desde aquí solo se prueban las casillas desde las que se llega
                         if not ok: raise NoSeUne(nom)
                 return [e for e in M.ents if e["name"] != "vieja"], p
             except NoSeUne:
