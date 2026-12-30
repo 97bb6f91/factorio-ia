@@ -2,6 +2,9 @@
 A = "assembling-machine-1"
 
 def pass_through(J, check_that):
+    # This part breaks an exact number of pieces and sends its own attackers. A natural attack, which comes at random, would spoil the
+    # count, so pollution and enemy expansion are off here. The enemies themselves stay, and the attacks below are real ones.
+    J.W.L("game.map_settings.pollution.enabled=false game.map_settings.enemy_expansion.enabled=false rcon.print(1)")
     def h(a, good_entries=None, **k):
         r = J.execute_action({"action": a, **k}); check_that(f"new: {a} {' '.join(str(v) for v in k.values() if not isinstance(v, list))}".strip(), "TOOL ERROR" not in r and not r.startswith(("NOT ", "REPORT NOT")) and (good_entries is None or good_entries in r), r[-500:]); return r
     F = lambda c: [n for n, f in J.W.F.items() if f["site_kind"] == c][-1]

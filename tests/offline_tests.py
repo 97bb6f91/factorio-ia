@@ -351,6 +351,6 @@ ritmo = 2
     try: L = subprocess.run(["git", "ls-files"], cwd=config.ROOT_DIR, capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     except (OSError, subprocess.CalledProcessError): L = []
     if L:
-        bad_ones = [f for f in L if f.endswith((".zip", ".gguf", ".log", ".exe", ".dat")) or f.split("/")[0] in ("data", "results") or f == "config.toml"]; check_that("repo: no saves, models, or private files", not bad_ones, bad_ones)
+        bad_ones = [f for f in L if f.endswith((".zip", ".gguf", ".log", ".exe", ".dat")) or f.split("/")[0] in ("data", "results", "datos", "resultados", "planos") or f == "config.toml"]; check_that("repo: no saves, models, or private files", not bad_ones, bad_ones)
         pat = re.compile(r"[A-Z]:[/\\]+(?:Users|proyectos|ai|SteamLibrary)|AppData[/\\]|[\w.+-]+@(?:gmail|hotmail|outlook)\.|\bsk-[A-Za-z0-9]{12}|\bgh[pousr]_[A-Za-z0-9]{12}"); bad_ones = [f for f in L if not f.endswith(".png") and f != "tests/offline_tests.py" and (config.ROOT_DIR / f).exists() and pat.search((config.ROOT_DIR / f).read_text(encoding="utf-8", errors="replace"))]; check_that("repo: no personal paths or keys", not bad_ones, bad_ones)
     c = config.ROOT_DIR / "mods/factorio-calc-ingame"; check_that("license: the calculator includes LICENSE, NOTICE, and changes", "Apache License" in (c / "LICENSE").read_text(encoding="utf-8") and "Kirk McDonald" in (c / "NOTICE").read_text(encoding="utf-8") and (c / "CHANGES.md").exists() and all("Modified file" in x.read_text(encoding="utf-8")[:200] for x in c.rglob("*.lua")))

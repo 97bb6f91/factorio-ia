@@ -50,7 +50,7 @@ In that game, without gameplay mods, the base reached:
 ## What you need
 
 - **Factorio 2.1** installed (Steam or the website version). Tested with 2.1.28 on Windows 11.
-- **Python 3.12 or newer.** Nothing else to install.
+- **Python 3.12 or newer.** Nothing else to install. Some Linux systems bring an older one (Debian 12 has 3.11): install a newer one next to it, without replacing the one of the system, and use it to run `ia.py`.
 - **An AI model** with an OpenAI-compatible API: on your computer (llama.cpp, LM Studio, Ollama...) or in the cloud.
 - About 2 GB of free memory for the game and the simulator, besides the model.
 
@@ -178,7 +178,8 @@ In round 6 the tools had no internal errors; they did refuse some actions, expla
 - **It does not use modules, beacons or quality.**
 - **It has no body.** It builds, gathers and crafts without walking. But it cannot place a piece that does not exist yet: what is missing from the stock is made by hand first, taking the materials and the same time as a player.
 - **With mods that change recipes a lot** it may not know how to design some factories. It says so and spends nothing.
-- **macOS and Linux:** the code takes them into account, but they have not been tested.
+- **Linux:** tested on Debian 12 with Python 3.13 and the version of Factorio without a screen: install, new game, save, stop, resume and the tests in the game. `watch`, which opens the game to look at the AI playing, has not been tested there.
+- **macOS:** the code takes it into account, but it has not been tested.
 
 ## How it works
 
