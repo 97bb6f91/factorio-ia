@@ -168,7 +168,7 @@ class Mapa(Plano):
 class Mundo(Planoteca, Trenes):
     def __init__(self, C, T):
         """C: Consulta de la partida; T: Terreno de la partida."""
-        self.r = Rcon(config.puerto("partida_rcon")); self.r.lua("rcon.print(1)"); self.C, self.T = C, T; self.F = json.loads(self.r.lua('rcon.print(remote.call("companero_ia","registro"))')); self.hechas_mano = Counter()
+        self.r = Rcon(config.puerto("partida_rcon")); self.r.lua("rcon.print(1)"); self.C, self.T = C, T; self.F = json.loads(self.r.lua('rcon.print(remote.call("companero_ia","registro"))')); self.hechas_mano = Counter(); self.hechas_todo = Counter()
     def mod(self, f, **d):
         t = self.r.lua(f'rcon.print(remote.call("companero_ia","{f}",{texto_lua(d)}))')
         if not t.startswith(("{", "[")): raise RuntimeError(t[:500])
@@ -293,7 +293,7 @@ class Mundo(Planoteca, Trenes):
             if toma: r1 = self.mod("cobra", q=toma); self.debe = r1.get("falta") or {}
             self._avanza(seg)
             r2 = self.mod("cobra", q={}, sale=sale, cuenta=hecho, tiempos=tiempos); self.nuevas += r2["nuevas"] or []
-            self.hechas_mano.update(hechas_c)
+            self.hechas_mano.update(hechas_c); self.hechas_todo.update(hechas_c)
             T = self.mod("materiales"); T = T if isinstance(T, dict) else {}
             if vuelta < 3 and any(T.get(i, 0) < n for i, n in c.items()):      # lo que las máquinas han cogido del almacén mientras tanto se fabrica también
                 try:
@@ -310,7 +310,7 @@ class Mundo(Planoteca, Trenes):
             if not c: return
             extra = {"tanques": True} if tanques else {}
             if al_colocar and hecho:
-                r = self.mod("cobra", q=g, sale=sobra, cuenta=hecho, tiempos=tiempos, **extra); self.debe = r.get("falta") or {}; self.nuevas += r["nuevas"] or []; return r
+                r = self.mod("cobra", q=g, sale=sobra, cuenta=hecho, tiempos=tiempos, **extra); self.debe = r.get("falta") or {}; self.nuevas += r["nuevas"] or []; self.hechas_todo.update(hechas_c); return r
             r = self.mod("cobra", q=dict(c), **extra); self.debe = r.get("falta") or {}
             for i, n in c.items():
                 if self.hechas_mano.get(i):
@@ -3019,19 +3019,29 @@ class Mundo(Planoteca, Trenes):
           if e.type=="straight-rail" then tiles(e,o.v,e.direction%%8) else tiles(e,o.l,e.type:find("pipe") and "pipes" or "belts") end end
          for _,e in pairs(s.find_entities_filtered{area=A,type={"wall","gate","electric-pole","train-stop","rail-signal","rail-chain-signal"}}) do tiles(e,o.o) end rcon.print(helpers.table_to_json(o))''' % caja)
         vias = {(x, y): v for x, y, v in d["v"] or []}; ocup = {(x, y): l for x, y, l in d["l"] or []}; pasos = set(vias) | M.vias_curvas | M.natural | ocup.keys()
-        trabas = (M.fijo - pasos) | set(map(tuple, d["o"] or ())); E, G, huecos, anillo = [], [], Counter(), set(); x0, y0, x1, y1 = b[0] - 2, b[1] - 2, b[2] + 2, b[3] + 2
-        for _ in range(capas):
-            x0, y0, x1, y1 = x0 - 1, y0 - 1, x1 + 1, y1 + 1
-            while True:
-                lados = [{(x0, y) for y in range(y0, y1 + 1)}, {(x, y0) for x in range(x0, x1 + 1)}, {(x1, y) for y in range(y0, y1 + 1)}, {(x, y1) for x in range(x0, x1 + 1)}]
-                a, c, u, v = (bool(l & trabas) or any(vias.get(q) == d for q in l) for l, d in zip(lados, (N, E, N, E)))
-                if not any((a, c, u, v)): break
-                x0, y0, x1, y1 = x0 - a, y0 - c, x1 + u, y1 + v
-                if not (M.dentro((x0, y0)) and M.dentro((x1, y1))): raise NoSePuede(f"no room for a closed ring around {n} past the buildings in the way")
-            anillo |= set.union(*lados)
+        trabas = (M.fijo - pasos) | set(map(tuple, d["o"] or ())); E, G, huecos = [], [], Counter()
+        def rodea(abierto):
+            """El anillo y su caja. abierto: no se aparta de los edificios vecinos, y donde están ellos no hay muro."""
+            x0, y0, x1, y1 = b[0] - 2, b[1] - 2, b[2] + 2, b[3] + 2; anillo, tapado, largas = set(), set(), set()
+            for _ in range(capas):
+                x0, y0, x1, y1 = x0 - 1, y0 - 1, x1 + 1, y1 + 1
+                while True:
+                    lados = [{(x0, y) for y in range(y0, y1 + 1)}, {(x, y0) for x in range(x0, x1 + 1)}, {(x1, y) for y in range(y0, y1 + 1)}, {(x, y1) for x in range(x0, x1 + 1)}]
+                    if abierto:
+                        for l, d_v in zip(lados, (N, 4, N, 4)): tapado |= l & trabas; largas |= {q for q in l if vias.get(q) == d_v}
+                        break
+                    a, c, u, v = (bool(l & trabas) or any(vias.get(q) == d_v for q in l) for l, d_v in zip(lados, (N, 4, N, 4)))
+                    if not any((a, c, u, v)): break
+                    x0, y0, x1, y1 = x0 - a, y0 - c, x1 + u, y1 + v
+                    if not (M.dentro((x0, y0)) and M.dentro((x1, y1))): return None
+                anillo |= set.union(*lados)
+            return anillo, tapado, largas, [x0, y0, x1, y1]
+        anillo, tapado, largas, (x0, y0, x1, y1) = rodea(False) or rodea(True)      # cerrado si se puede; si no, el que quepa
         for x, y in sorted(anillo - M.natural):
             c = x, y; e = {"name": "stone-wall", "x": x + .5, "y": y + .5, "dir": 0}
-            if c in ocup: huecos[ocup[c]] += 1
+            if c in tapado: huecos["other buildings"] += 1
+            elif c in largas: huecos["rails"] += 1
+            elif c in ocup: huecos[ocup[c]] += 1
             elif c in vias and vias[c] in PUERTA and c not in M.vias_curvas: G.append({**e, "name": "gate", "dir": PUERTA[vias[c]]})
             elif c in pasos: huecos["rails"] += 1
             else: E.append(e)
@@ -3044,7 +3054,8 @@ class Mundo(Planoteca, Trenes):
         if (mal := min((p for e in E if (p := self._en_peligro(e["x"], e["y"], en))), default=None)):
             d, r, nom = mal; raise NoSePuede(f"the wall around {n} would be within range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f} plus a margin of 2.5' if r else ''})")
         gasto = self.construye(E); m = self.nueva(clase="wall", item="stone-wall", destino=n, caja=[x0, y0, x1, y1], piezas=self._lista(E), huecos=dict(+huecos))
-        h = sum(huecos.values()); return f"PLACED: {m}: {self.texto_muro(m)}." + (f" Enemies can walk in through the openings, {100 * h // (h + len(E))}% of the ring." if h else ""), gasto
+        o = huecos.pop("other buildings", 0); h = sum(huecos.values()); o_t = f" It is not a closed ring: other buildings of yours stand in the line, so there is no wall at those {o} tiles and enemies can attack those buildings directly; wall or defend them too." if o else ""
+        return f"PLACED: {m}: {self.texto_muro(m)}.{o_t}" + (f" Enemies can walk in through the openings, {100 * h // (h + len(E))}% of the ring." if h else ""), gasto
 
     def texto_muro(self, n, faltan=0):
         f = self.F[n]; puertas = sum(p[0] == "gate" for p in f["piezas"]); h = f.get("huecos") or {}

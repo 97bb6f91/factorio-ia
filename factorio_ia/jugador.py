@@ -295,7 +295,7 @@ class Partida:
             np_ = sum(p[0] != "pump" and not any(z in p[0] for z in ("pipe", "pole", "belt", "splitter", "rail", "chest", "wall", "gate")) for p in f["piezas"]) if pozo else 0
             es_sol = self._es_solar(f); np_s = sum(p[0] == "solar-panel" for p in f.get("piezas", ())) if es_sol else 0; na_s = sum(p[0] == "accumulator" for p in f.get("piezas", ())) if es_sol else 0
             es_ref = bool(f.get("refineria")); laser = f["clase"] == "defence" and f["item"] == "laser-turret"
-            t = {"factory": f"advanced refinery ({f['refineria']['R']} refineries with cracking): makes heavy-oil, light-oil and petroleum-gas (up to {f['por_min']:g}/min gas)" if es_ref else f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": (f"{np_ or 1} pumpjack{'s' * (np_ != 1)} on {f['item']} wells, up to {self.ritmo_mina(f, D[n]):.0f}/min" if pozo else f"mine of {f['item']}, up to {self.ritmo_mina(f, D[n]):.0f}/min") + (f" ({f['por_min']:g}/min when it was placed)" if self.ritmo_mina(f, D[n]) < f['por_min'] * .99 else ""), "radar": "radar", "blueprint": f"the player's blueprint \"{f.get('plano')}\"", "power": f"solar power plant of {f['por_min']:g} MW average ({np_s} solar panels, {f'{na_s} accumulators' if na_s else 'no accumulators'})" if es_sol else f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets that protect {f.get('destino')}"}[f["clase"]]
+            t = {"factory": f"advanced refinery ({f['refineria']['R']} refineries with cracking): makes heavy-oil, light-oil and petroleum-gas (up to {f['por_min']:g}/min gas)" if es_ref else f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": (f"{np_ or 1} pumpjack{'s' * (np_ != 1)} on {f['item']} wells, up to {self.ritmo_mina(f, D[n]):.0f}/min" if pozo else f"mine of {f['item']}, up to {self.ritmo_mina(f, D[n]):.0f}/min") + (f" ({f['por_min']:g}/min when it was placed)" if self.ritmo_mina(f, D[n]) < f['por_min'] * .99 else ""), "radar": "radar", "blueprint": f"the player's blueprint \"{f.get('plano')}\"", "power": f"solar power plant of {f['por_min']:g} MW average ({np_s} solar panels, {f'{na_s} accumulators' if na_s else 'no accumulators'})" if es_sol else f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets" + (f" that protect {f['destino']}" if f.get("destino") else "")}[f["clase"]]
             filas[n] = len(l); cortos[n] = corto = (f"{n} solar {f['por_min']:g} MW" if es_sol else f"{n} refinery (heavy-oil, light-oil, petroleum-gas)" if es_ref else f"{n} {f['item'] if f['clase'] in ('factory', 'mine', 'train') else f['clase']}{' ' + ('wells' if pozo else f['clase']) if f['clase'] in ('mine', 'train') else ''}") + (f" {self.ritmo_mina(f, D[n]) if f['clase'] == 'mine' else f['por_min']:.4g}/min" if f["sale"] else "") + (" to " + ", ".join([f["destino"], *f.get("ramas", ())]) if f.get("destino") and f["clase"] != "defence" else " to the labs" if "labs" in c else "") + (f" via {via}" if via else "") + (f" ({'pipe' if tubo else 'belt'} used by {', '.join(u)})" if u else "")
             l.append(f"- {n}: {t}, {sitio}." + (" Power: NOT connected." if 'power' not in c else " Power: joined to the network, but no electricity arrives." if any(d_(m['otros']).get('no_power') for m in D[n].values()) and not any(m['w'] for m in D[n].values()) else "") + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if fal else f" Takes {', '.join(ent)}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
                      + ("" if f["clase"] in ("power", "labs", "radar", "blueprint") else (" Output: goes to the labs" if "labs" in c else f" Output: goes to {f['destino']}{', and branches of its ' + ('pipe' if tubo else 'belt') + ' also feed ' + ', '.join(f['ramas']) if f.get('ramas') else ''}{f' (via {via})' if via else ''}" if f.get("destino") else " Output: not connected") + (f"; {', '.join(u)} also {'use' if len(u) > 1 else 'uses'} its {'pipe' if tubo else 'belt'}" if u else "") + "."))
@@ -393,6 +393,10 @@ class Partida:
             for txt, ids in sorted(gr.items(), key=lambda q: -(len(q[1]) - 1) * (len(q[0]) + 14)):
                 if not largo(): break
                 if len(ids) > 1: agrupa(ids, f"- {', '.join(ids)}: PROBLEM: {txt}.")
+        for i_, q_ in enumerate(l):      # una avería sin decir qué fábrica es obliga a mirarla: se dice lo que hace
+            if (z := re.match(r"- (F\d+(?:, F\d+)*)(?=: PROBLEM: )|- (?:Enemies|Something, not enemies,) destroyed pieces of these[^:]*: ", q_)):
+                a_, b_ = (0, z.end()) if z[1] else (z.end(), len(q_))
+                l[i_] = q_[:a_] + re.sub(r"F\d+", lambda u: f"{u[0]} {self.W.F[u[0]]['item']}" if (self.W.F.get(u[0]) or {}).get("clase") == "factory" else u[0], q_[a_:b_]) + q_[b_:]
         tam = lambda: sum(map(len, l)) + max(0, len(l) - 1)
         pasa = lambda: largo() and tam() > TOPE_MAX
         def recorta(pref, cab, items, sep, cola, total=None, cero=None):
@@ -523,12 +527,14 @@ class Partida:
         return mal, m
     def ejecuta(self, a):
         """Hace una acción y devuelve el texto para la IA. Un fallo del programa se cuenta como tal, sin tirar la partida."""
-        self.W.mano_seg = self.W.mano_min = 0.0; self.W.hechas_mano = Counter(); self.W.minas_apartadas = (0, 0)
+        self.W.mano_seg = self.W.mano_min = 0.0; self.W.hechas_mano = Counter(); self.W.hechas_todo = Counter(); self.W.minas_apartadas = (0, 0)
         n0 = len(self.W.nuevas)
         try: t = self._hace(a)
         except NoSePuede as e: t = f"NOT DONE: {e}."
+        if t.startswith("NOT DONE") and self.W.hechas_todo:      # lo que se puso y se quitó al no poder acabar también vuelve al almacén, y se fabricó de verdad
+            T_ = self.W.mod("materiales") or {}; self.W.hechas_mano = Counter({i: q for i, n in self.W.hechas_todo.items() if (q := min(n, T_.get(i, 0))) > 0})
         if self.W.hechas_mano and "stays in stock" not in t: t = t.rstrip(".") + self.W._aviso_hechas(self.W.hechas_mano) + "."
-        self.W.hechas_mano = Counter()
+        self.W.hechas_mano = Counter(); self.W.hechas_todo = Counter()
         t += self._cobra_tiempo()
         k, m = self.W.minas_apartadas
         if k: t += f" Picked up {k} land mine{'s' * (k != 1)} in the way and returned {'them' if k != 1 else 'it'} to stock."

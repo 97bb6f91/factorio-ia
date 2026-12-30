@@ -1847,6 +1847,41 @@ def con_juego(J, mira):
         mira("defend: pone las que caben y lo dice", 0 < hay_ < 12 and dn_["por_min"] == hay_ and f"You asked for 12: there is room for only {hay_} there" in rd_, (hay_, rd_[:500]))
     finally:
         W.F.clear(); W.F.update(Fw_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-40,%d-40},{%d+40,%d+40}},force="player"}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % ((wx_, wy_) * 2)); J.C.refresca()
+    # NOMBRES: en un estado largo, cada avería dice qué fábrica es, sin pasarse del tope
+    from factorio_ia import jugador as JG_
+    Fn_ = dict(W.F); fa_ = J.fallos; I_ = ("iron-gear-wheel", "utility-science-pack", "battery", "copper-cable")
+    try:
+        W.F.clear()
+        for i_ in range(80): W.F[f"F{600 + i_}"] = {**base, "clase": "factory" if i_ % 5 else "mine", "item": I_[i_ % 4] if i_ % 5 else "iron-ore", "conectado": ["power"], "caja": [int(x) + 9 * i_, int(y) + 700, int(x) + 9 * i_ + 3, int(y) + 703], "piezas": []}
+        J.fallos = lambda *q, **z: {f"F{600 + i_}": f"it is stopped now: item_ingredient_shortage (missing thing-{i_ % 9})" for i_ in range(80)}
+        en_ = J.estado(); ln_ = [q for q in en_.split("\n") if ": PROBLEM: " in q]
+        mira("estado: las averías dicen qué hace cada fábrica", len(en_) <= JG_.TOPE_MAX and "F601 utility-science-pack" in "\n".join(ln_) and "F602 battery" in "\n".join(ln_) and "F605 " not in "\n".join(ln_), (len(en_), ln_[:4]))
+    finally: J.__dict__.pop("fallos", None); W.F.clear(); W.F.update(Fn_); W.guarda()
+    # MURO: con edificios en medio por todos lados, pone el que cabe y dice qué queda sin cerrar
+    import math; mx_, my_ = int(x) - 900, int(y) + 900; Fm_ = dict(W.F)
+    W.L(S + 's.request_to_generate_chunks({%d,%d},3) s.force_generate_chunk_requests() for v=1,2 do for _,e in pairs(s.find_entities{{%d-45,%d-45},{%d+45,%d+45}}) do if e.valid and e.type~="character" then e.destroy() end end end local t={} for i=-45,45 do for j=-45,45 do t[#t+1]={name="grass-1",position={%d+i,%d+j}} end end s.set_tiles(t) local c=s.create_entity{name="steel-chest",position={%d+40.5,%d+.5},force=f} c.insert{name="stone-wall",count=500} s.create_entity{name="iron-chest",position={%d+.5,%d+.5},force=f} for i=3,30 do s.create_entity{name="iron-chest",position={%d+i+.5,%d+.5},force=f} end f.chart(s,{{%d-45,%d-45},{%d+45,%d+45}}) rcon.print(1)' % ((mx_, my_) * 9))
+    try:
+        W.F["F955"] = {**base, "clase": "factory", "item": "x", "conectado": ["power"], "caja": [mx_, my_, mx_ + 1, my_ + 1], "piezas": [["iron-chest", mx_ + .5, my_ + .5]]}; W.guarda(); a0_ = set(W.F)
+        rm_ = J.ejecuta({"action": "wall", "factory": "F955", "layers": 1}); nm_ = next((q for q in W.F if q not in a0_), None); pz_ = {(math.floor(p[1]), math.floor(p[2])) for p in W.F[nm_]["piezas"]} if nm_ else set()
+        ani_ = {(mx_ + i, my_ + j) for i in range(-3, 4) for j in range(-3, 4) if max(abs(i), abs(j)) == 3}
+        mira("muro: con vecinos en medio pone el que cabe y lo dice", rm_.startswith("PLACED") and pz_ == ani_ - {(mx_ + 3, my_)} and "not a closed ring" in rm_ and "walk in" not in rm_, (rm_[:600], sorted(ani_ ^ pz_)[:8]))
+    finally:
+        W.F.clear(); W.F.update(Fm_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-45,%d-45},{%d+45,%d+45}},force="player"}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % ((mx_, my_) * 2)); J.C.refresca()
+    # GASTO: una orden que fabrica, pone y luego se deshace dice qué se fabricó y se queda en el almacén
+    from factorio_ia.mundo import NoSePuede as NS_
+    qx_, qy_ = int(x) + 900, int(y) - 900; cw_ = W.conecta; Fg_ = dict(W.F)
+    W.L(S + 's.request_to_generate_chunks({%d,%d},1) s.force_generate_chunk_requests() for _,e in pairs(s.find_entities{{%d-20,%d-20},{%d+20,%d+20}}) do if e.type~="character" then e.destroy() end end local t={} for i=-20,20 do for j=-20,20 do t[#t+1]={name="grass-1",position={%d+i,%d+j}} end end s.set_tiles(t) local c=s.create_entity{name="steel-chest",position={%d.5,%d.5},force=f} c.insert{name="iron-plate",count=100} f.chart(s,{{%d-20,%d-20},{%d+20,%d+20}}) rcon.print(1)' % ((qx_, qy_) * 7))
+    try:
+        W.F["F959"] = {**base, "clase": "factory", "item": "x", "conectado": [], "caja": [qx_, qy_, qx_ + 1, qy_ + 1], "piezas": []}
+        def falla_(*q, **z):
+            hay_ = (W.mod("materiales") or {}).get("iron-chest", 0); E_ = [{"name": "iron-chest", "x": qx_ + 3.5 + i_ % 14, "y": qy_ + 3.5 + i_ // 14, "dir": 0} for i_ in range(hay_ + 2)]
+            W.construye(E_); W.mod("desmonta", piezas=W._lista(E_), deshacer=True); raise NS_("no room beside the belt")
+        W.conecta = falla_; rg_ = J.ejecuta({"action": "connect", "item": "coal", "to": "F959"})
+        W.F["F956"] = {**base, "clase": "defence", "item": "firearm-magazine", "por_min": 3, "conectado": ["power"], "caja": [qx_, qy_, qx_ + 1, qy_ + 1], "piezas": []}; W.F["F956"].pop("destino", None); es_ = J.estado(); W.F.pop("F956")
+        mira("torretas sin nada que proteger: no dice None", "None" not in es_ and "3 gun turrets" in es_, [q for q in es_.split("\n") if "F956" in q])
+        mira("rechazo tras deshacer: dice lo que se fabricó", rg_.startswith("NOT DONE: no room") and "stays in stock: 2 iron-chest" in rg_, rg_[:500])
+    finally:
+        W.__dict__.pop("conecta", None); W.F.clear(); W.F.update(Fg_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-20,%d-20},{%d+20,%d+20}},force="player"}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % ((qx_, qy_) * 2)); J.C.refresca()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
