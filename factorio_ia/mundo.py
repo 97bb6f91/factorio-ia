@@ -2657,7 +2657,7 @@ class Mundo(Planoteca, Trenes):
         pocas = ""
         if perdidas and olas and bichos:
             hay_p = (self.mod("materiales") or {}).get("piercing-rounds-magazine", 0)
-            pocas = f" There were {bichos} biters and spitters around the last wave of {k} turrets: they destroy a wave that cannot kill them fast enough." + (f" It used {ult_bala}; piercing-rounds-magazine hits much harder and is used by itself when stock has {10 * k} for a wave (there are {hay_p})." if ult_bala != "piercing-rounds-magazine" else "") + (" More turrets per wave (up to 20) also kill faster." if k < 20 else "")
+            pocas = f" There were {bichos} biters and spitters around the last wave of {k} turrets: they destroy a wave that cannot kill them fast enough." + (f" It used {ult_bala}; piercing-rounds-magazine hits much harder and is used by itself when stock has {10 * k} for a wave (there are {hay_p}{', and ' + ' and '.join(hace) + ' makes it: connect it to stock' if (hace := [q for q, g in self.F.items() if g['item'] == 'piercing-rounds-magazine' and g['sale'] and g['clase'] == 'factory' and not g.get('cofre') and g.get('destino') != 'stock'][:2]) else ''})." if ult_bala != "piercing-rounds-magazine" else "") + (" More turrets per wave (up to 20) also kill faster." if k < 20 else "")
         return f"STOPPED: {motivo or 'attack ended'}; destroyed {len(grupo) - len(vivos)} of {len(grupo)} near {n} in {olas} wave{'s' * (olas != 1)} ({el:.1f} min). Still standing: {quienes(vivos)}. Lost {perdidas} gun-turret, used {bal_txt}.{pocas}{mas}"
     def _conocidos(self, chunks):
         """{(cx, cy): cuántos de los 841 bloques (29x29) alrededor de cada bloque ya son conocidos}."""

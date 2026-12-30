@@ -114,7 +114,8 @@ class Partida:
             elif n in largos: r[n] = largos[n]
             elif f["clase"] == "factory":
                 m = D.get(self._rec_de(f, D)) or D.get(f["item"])
-                if not m or not m["hecho"]: r[n] = f"it has made no {f['item']} yet"
+                if not m or not m["hecho"]:      # si es que no le llega luz, eso es lo que hay que decir: lo dice la línea de la luz, más abajo
+                    if not any(d_(q["otros"]).get("no_power") for q in D.values()): r[n] = f"it has made no {f['item']} yet"
                 elif m and not m["w"] and not m["llena"]: r[n] = f"it is stopped now: {', '.join(d_(m['otros'])) or 'not working'}" + (f" (missing {', '.join(d_(m['falta']))})" if d_(m["falta"]) else "")
                 elif f.get("refineria") and not m["w"] and m["llena"]:
                     er = (refs.get(n) if refs is not None else None) or self.W.estado_refineria(n); tq = d_(er.get("tanques"))
@@ -125,7 +126,7 @@ class Partida:
                 if (q := self.W.torretas(n))["vacias"]:
                     if bala is None:
                         stock = self.W.mod("materiales") or {}; bala = "uranium-rounds-magazine" if stock.get("uranium-rounds-magazine") else self.W.municion(stock, 1)
-                    r[n] = f"{q['vacias']} of its turrets are almost out of ammunition: feed {bala} to {n}"
+                    r[n] = f"{q['vacias']} of its turrets are almost out of ammunition: feed {bala} to {n}, or to \"turrets\", which loads all of them at once"
             elif f["clase"] == "train":
                 if (m := self.W.revisa_tren(n)[1]): r[n] = m
                 elif (z := self.W.sin_luz(n)): r[n] = f"{len(z)} of its arms, around ({z[0][0]:.0f},{z[0][1]:.0f}), get no electricity"
@@ -538,7 +539,12 @@ class Partida:
             return f"GATHERED {r['n']} {it} by hand at {r['sitio']['x']},{r['sitio']['y']}. {W.mod('materiales').get(it, 0)} in stock now."
         if k == "craft": return self._fabrica(self.item(a["item"]), min(2000, a["count"]))
         if k == "feed":
-            todos = a["to"].lower().startswith("lab"); nom = None if todos else self.fab(a["to"]); f = None if todos else W.F[nom]; labs = todos or f["clase"] == "labs"
+            todos = a["to"].lower().startswith("lab"); torres = a["to"].strip().lower() in ("turrets", "all turrets", "gun-turrets", "gun turrets", "gun-turret", "defence", "defences", "defense", "defenses")
+            if torres:      # todas las torretas de balas, sean de la construcción que sean
+                nom = "your base"; f = {"clase": "defence", "item": "gun-turret", "piezas": [p for g in W.F.values() for p in g.get("piezas", ()) if p[0] == "gun-turret"]}
+                if not f["piezas"]: raise NoSePuede("you have placed no gun turrets")
+            else: nom = None if todos else self.fab(a["to"]); f = None if todos else W.F[nom]
+            labs = todos or f["clase"] == "labs"
             if f and f["clase"] == "defence" and f["item"] == "laser-turret": raise NoSePuede(f"{nom} has laser turrets that work with electricity")
             it = self.item(a["item"])
             if not labs and f["clase"] == "train" and it not in ("coal", "solid-fuel", "rocket-fuel", "nuclear-fuel", "wood"): raise NoSePuede("the locomotives take fuel by hand, for example coal; the wagons are filled by the " + ("pumps of the station" if f.get("tanques") else "arms of the station"))
