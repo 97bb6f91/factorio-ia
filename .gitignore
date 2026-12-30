@@ -1,6 +1,7 @@
 config.toml
-datos/
-resultados/
+/data/
+/results/
 __pycache__/
 *.pyc
-/planos/
+/blueprints/
+/glossary.json

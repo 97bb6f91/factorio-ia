@@ -1,4 +1,4 @@
--- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
+-- Derived from factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Modified file: see NOTICE and CHANGES.md.
 local translations = {}
 
 local ACCENT_MAP = {
@@ -111,7 +111,7 @@ function translations.on_string_translated(event)
   end
   pending[event.id] = nil
   if type(rname) == "table" then
-    -- Nombre visible para recortar desplegables (no afecta a la busqueda)
+    -- Display name for truncating dropdown text (does not affect search)
     if event.translated and event.result and event.result ~= "" then
       storage.translations_raw[pidx] = storage.translations_raw[pidx] or {}
       storage.translations_raw[pidx][rname.key] = event.result
@@ -133,8 +133,8 @@ function translations.on_string_translated(event)
   return false
 end
 
--- Devuelve el nombre traducido (texto plano) si ya se conoce; si no, lo pide una vez y devuelve nil.
--- key: "recipe/<nombre>" o "entity/<nombre>".
+-- Return the translated name as plain text if known. Otherwise, request it once and return nil.
+-- key: "recipe/<name>" or "entity/<name>".
 function translations.display_name(player, key, localised)
   if not (player and player.valid) then
     return nil
@@ -162,13 +162,13 @@ function translations.display_name(player, key, localised)
   return nil
 end
 
--- Numero de caracteres UTF-8
+-- Number of UTF-8 characters
 local function utf8_len(str)
   local _, n = string.gsub(str, "[^\128-\191]", "")
   return n
 end
 
--- Recorta a max_chars caracteres (UTF-8) poniendo "…" al final si sobra texto.
+-- Truncate to max_chars characters (UTF-8) and append "…" if text was cut.
 function translations.ellipsize(str, max_chars)
   if utf8_len(str) <= max_chars then
     return str, false

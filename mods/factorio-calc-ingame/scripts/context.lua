@@ -1,4 +1,4 @@
--- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
+-- Derived from factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Modified file: see NOTICE and CHANGES.md.
 local catalog = require("scripts.catalog")
 
 local context = {}
@@ -239,7 +239,7 @@ function context.build(player, plan)
     end
   end
 
-  -- Orientative best available inserter throughput (items/s, strict label "aprox.")
+  -- Orientative best available inserter throughput (items/s, strict label "approx.")
   local best_inserter = nil
   for _, ins in ipairs(cat.inserters) do
     if context.is_entity_available(pre_ctx, ins.name, ins.place_items) then

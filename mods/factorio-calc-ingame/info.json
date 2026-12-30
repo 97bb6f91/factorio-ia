@@ -3,7 +3,7 @@
   "version": "0.3.5",
   "title": "Factorio Calculator In-Game",
   "author": "97bb6f91 (port), Kirk McDonald y anthfgreco (originales)",
-  "description": "Calculadora de producción in-game inspirada en anthfgreco/factorio-calculator. Visualiza diagramas Sankey y grafos in-game, recomienda máquinas según tu investigación (o selección manual), y calcula cadenas exactas de Factorio 2.1 + Space Age con mods. Obra derivada con licencia Apache 2.0: ver LICENSE, NOTICE y CAMBIOS.md.",
+  "description": "In-game production calculator inspired by anthfgreco/factorio-calculator. Uses Sankey diagrams and graphs to show production chains, recommends machines based on research or manual selection, and calculates rates for Factorio 2.1 and Space Age with mods. Licensed under Apache 2.0. See LICENSE, NOTICE, and CHANGES.md.",
   "factorio_version": "2.1",
   "dependencies": [
     "base >= 2.1.0",

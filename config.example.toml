@@ -1,0 +1,42 @@
+# On first run this file is copied to config.toml. Edit that copy.
+
+[factorio]
+# Factorio installation directory. Leave empty to search Steam and common locations.
+install_dir = ""
+# Factorio user directory containing saves and mods. Leave empty for your system default.
+user_dir = ""
+
+[model]
+# Any OpenAI-compatible server, such as llama.cpp, LM Studio, Ollama, vLLM, OpenRouter, or OpenAI.
+url = "http://127.0.0.1:8080/v1"
+# The model name used by the server. llama.cpp ignores this setting.
+name = ""
+# API key, if required. Use "env:VARIABLE" to read it from the environment.
+key = ""
+# Thinking budget per turn in tokens. This setting is sent only to llama.cpp.
+thinking = 4000
+# Total tokens per turn, including thinking and the answer.
+max_tokens = 6500
+# Seconds to wait for a response.
+timeout = 1800
+# Extra fields to send with each request, for example { temperature = 0.6 }.
+extra = {}
+
+[game]
+# Game speed between AI actions. The game is paused while the AI thinks.
+speed = 30
+
+[ports]
+game = 34310
+game_rcon = 27310
+simulator = 34311
+simulator_rcon = 27311
+
+[local]
+# Settings for "python ia.py model", which starts llama.cpp and displays its thinking live.
+llama_server = ""
+model = ""
+context = 65536
+arguments = []
+# Maximum tokens per second. Use 0 for no limit.
+rate = 0

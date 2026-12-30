@@ -1,4 +1,4 @@
--- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
+-- Derived from factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Modified file: see NOTICE and CHANGES.md.
 data:extend({
   {
     type = "sprite",
@@ -15,7 +15,7 @@ data:extend({
     key_sequence = "SHIFT + C",
     consuming = "none"
   },
-  -- Linked camera controls for Visualizar (wheel zoom + WASD pan while hovered)
+  -- Linked camera controls for the visualizer (wheel zoom + WASD pan while hovered)
   {
     type = "custom-input",
     name = "fci-viz-zoom-in",

@@ -1,4 +1,4 @@
--- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
+-- Derived from factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Modified file: see NOTICE and CHANGES.md.
 local catalog = require("scripts.catalog")
 local context = require("scripts.context")
 local solver = require("scripts.solver")
@@ -10,7 +10,7 @@ local gui = require("scripts.gui")
 local function init_all_players()
   state.ensure_storage()
   translations.ensure_storage()
-  storage.owned_cache = nil -- restos de v0.3.0 (modo inventario retirado)
+  storage.owned_cache = nil -- leftovers from v0.3.0 (inventory mode removed)
   visualizer.ensure_surface()
   for _, player in pairs(game.players) do
     gui.ensure_top_button(player)
@@ -274,8 +274,8 @@ if defines.events.on_player_locale_changed then
   end)
 end
 
--- Cuando llegan nombres traducidos nuevos, rehacer la pestaña visible (Fábrica / Prioridades)
--- para que los desplegables muestren el texto recortado con "…". Se agrupa cada 15 ticks.
+-- Refresh the visible tab (Factory / Priorities) when new translated names arrive.
+-- show truncated text in dropdowns with "…". Batch updates every 15 ticks.
 script.on_nth_tick(15, function()
   local dirty = storage.translation_dirty
   if not (dirty and next(dirty)) then

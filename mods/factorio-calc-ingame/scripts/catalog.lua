@@ -1,4 +1,4 @@
--- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
+-- Derived from factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Modified file: see NOTICE and CHANGES.md.
 -- Prototype catalog built lazily per Lua session (never stored in `storage`).
 local catalog = {}
 
@@ -69,8 +69,8 @@ local function expected_product_amount(p)
   if p.extra_count_fraction then
     amount = amount + p.extra_count_fraction
   end
-  local prob = p.probability or 1
-  return amount * prob
+  local tried_pairs = p.probability or 1
+  return amount * tried_pairs
 end
 
 function catalog.expected_product_amount(p)
@@ -667,12 +667,12 @@ function catalog.get()
   table.sort(c.availability_item_names)
 
   local raw_groups = {
-    { key = "assemblers", title = "Ensambladoras / Fabricación", items = grp_asm },
-    { key = "furnaces", title = "Hornos / Fundición", items = grp_furnace },
-    { key = "chemistry", title = "Química / Refino", items = grp_chem },
-    { key = "drills", title = "Taladros / Bombeo", items = c.mining_drills },
-    { key = "belts", title = "Cintas transportadoras", items = c.belts },
-    { key = "pumps", title = "Bombas de agua", items = c.offshore_pumps },
+    { key = "assemblers", title = "Assembling machines / Crafting", items = grp_asm },
+    { key = "furnaces", title = "Furnaces / Smelting", items = grp_furnace },
+    { key = "chemistry", title = "Chemistry / Refining", items = grp_chem },
+    { key = "drills", title = "Drills / Pumping", items = c.mining_drills },
+    { key = "belts", title = "Transport belts", items = c.belts },
+    { key = "pumps", title = "Offshore pumps", items = c.offshore_pumps },
   }
   for _, g in ipairs(raw_groups) do
     if #g.items > 1 then

@@ -1,4 +1,4 @@
--- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
+-- Derived from factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Modified file: see NOTICE and CHANGES.md.
 local mod_gui = require("mod-gui")
 local catalog = require("scripts.catalog")
 local context = require("scripts.context")
@@ -9,8 +9,8 @@ local visualizer = require("scripts.visualizer")
 
 local gui = {}
 
--- Tras reconstruir la ventana, volver a mostrar la casilla que se acaba de marcar
--- (si no, el scroll salta arriba). Transitorio: no va a storage.
+-- After rebuilding the window, scroll the checkbox just toggled back into view
+-- to keep the view from jumping to the top. This is temporary and stays out of storage.
 gui.scroll_focus = {}
 
 local function take_focus(el, prefix)
@@ -22,8 +22,8 @@ local function take_focus(el, prefix)
   return nil
 end
 
--- Desplegables: Factorio no pone "…" al cortar texto. Si ya tenemos el nombre traducido lo
--- recortamos nosotros (cálculo aproximado por número de caracteres) y el texto completo va en el tooltip.
+-- Dropdowns: Factorio does not add "…" when truncating text. If the translated name is available,
+-- truncate it ourselves (using an approximate character count) and show the full text in the tooltip.
 -- entries[i] = { key = "recipe/x" | "entity/x", loc = localised_name, prefix = "", suffix = "" }
 local function full_label(e)
   return { "", e.prefix or "", e.loc, e.suffix or "" }
@@ -256,8 +256,8 @@ local function build_targets_bar(parent, plan, ctx)
   })
   row_list.style.vertical_spacing = 4
 
-  local unit_lbl = "Tasa (" .. unit_suffix(plan.rate_unit) .. ")"
-  local basis_items = { unit_lbl, "Máquinas", "Cintas" }
+  local unit_lbl = "Rate (" .. unit_suffix(plan.rate_unit) .. ")"
+  local basis_items = { unit_lbl, "CraftingMachines", "Belts" }
   local basis_map = { rate = 1, machines = 2, belts = 3 }
 
   local quality_names = {}
@@ -327,7 +327,7 @@ local function build_targets_bar(parent, plan, ctx)
       type = "sprite-button",
       sprite = safe_sprite("utility/trash"),
       style = "fci_small_sprite_button",
-      tooltip = "Eliminar objetivo",
+      tooltip = "Remove target",
       tags = { fci_action = "remove_target", target_id = t.id },
     })
   end
@@ -368,12 +368,12 @@ local function build_targets_bar(parent, plan, ctx)
   spacer.style.horizontally_stretchable = true
 
   local avail_text = (ctx.availability_mode == "manual" and "Manual")
-    or "Investigado"
+    or "ResearchedRecipe"
   local tech_text = ctx.auto_tech and "" or " (Sandbox)"
   local prod_pct = fmt_num(ctx.mining_prod * 100, 0)
   local ctx_chip = actions.add({
     type = "label",
-    caption = { "", ctx.surface_label, "  |  " .. avail_text .. tech_text .. "  |  Minería +" .. prod_pct .. "%  |  Stack x" .. ctx.belt_stack },
+    caption = { "", ctx.surface_label, "  |  " .. avail_text .. tech_text .. "  |  Mining +" .. prod_pct .. "%  |  Stack x" .. ctx.belt_stack },
     style = "fci_muted_label",
   })
   ctx_chip.style.right_margin = 4
@@ -433,30 +433,30 @@ end
 
 local function build_step_tooltip(st, rf, suf, cat)
   local parts = {}
-  parts[#parts + 1] = "Entradas:\n"
+  parts[#parts + 1] = "Inputs:\n"
   if #st.ingredients == 0 then
-    parts[#parts + 1] = "  (Ninguna)\n"
+    parts[#parts + 1] = "  (None)\n"
   else
     for _, ing in ipairs(st.ingredients) do
       parts[#parts + 1] = { "", "  • ", mat_localised_name(ing.mk, cat), ": " .. fmt_num(ing.rate * rf, 2) .. suf .. "\n" }
     end
   end
-  parts[#parts + 1] = "Salidas:\n"
+  parts[#parts + 1] = "Outputs:\n"
   for _, prod in ipairs(st.products) do
     parts[#parts + 1] = { "", "  • ", mat_localised_name(prod.mk, cat), ": " .. fmt_num(prod.rate * rf, 2) .. suf .. "\n" }
   end
   local eff = st.node.effects
   if eff and eff.prod_bonus and eff.prod_bonus > 0 then
-    parts[#parts + 1] = "Productividad total: +" .. fmt_num(eff.prod_bonus * 100, 0) .. "%"
+    parts[#parts + 1] = "Total productivity: +" .. fmt_num(eff.prod_bonus * 100, 0) .. "%"
   end
   if st.node.kind == "mining" and st.node.machine.drain_percent and st.node.machine.drain_percent < 100 then
-    parts[#parts + 1] = "\nAgotamiento de recurso: " .. st.node.machine.drain_percent .. "%"
+    parts[#parts + 1] = "\nResource depletion: " .. st.node.machine.drain_percent .. "%"
   end
   if st.approx_inserters and st.approx_inserters > 0 then
-    parts[#parts + 1] = "\nInsertadores/máquina (aprox.): ~" .. fmt_num(st.approx_inserters, 1)
+    parts[#parts + 1] = "\nInserters/machine (approx.): ~" .. fmt_num(st.approx_inserters, 1)
   end
   if st.primary_mk then
-    parts[#parts + 1] = "\n\n(Clic en el icono para tratar como importado)"
+    parts[#parts + 1] = "\n\n(Click the icon to treat as imported)"
   end
   return pack_localised(parts)
 end
@@ -479,7 +479,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
   if result.error then
     container.add({
       type = "label",
-      caption = "Error en cálculo: " .. tostring(result.error),
+      caption = "Calculation error: " .. tostring(result.error),
     })
     return
   end
@@ -490,7 +490,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
     lock_flow.style.horizontal_spacing = 6
     lock_flow.add({
       type = "label",
-      caption = "Sin receta o máquina investigada para (" .. #result.locked_materials .. ") — investiga lo necesario o desactiva el filtro de tecnologías en Ajustes:",
+      caption = "No researched recipe or machine for (" .. #result.locked_materials .. ") — research what is needed or disable the technology filter in Settings:",
       style = "fci_kpi_label",
     })
     for idx, lmk in ipairs(result.locked_materials) do
@@ -532,7 +532,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
   })
   tbl.style.horizontally_stretchable = true
 
-  local headers = { "Receta / Producto", "Tasa", "Cintas", "Máquina (Contexto)", "Cant.", "Módulos", "Beacons", "Energía / Acción" }
+  local headers = { "Recipe / Product", "Production rate", "Belts", "Machine (Context)", "Count", "Modules", "Beacons", "Power / Action" }
   for _, h in ipairs(headers) do
     tbl.add({ type = "label", caption = h, style = "bold_label" })
   end
@@ -565,7 +565,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
         tags = st.primary_mk and { fci_action = "toggle_ignore", mk = st.primary_mk } or nil,
       })
       local rec_lbl = c1.add({ type = "label", caption = rec.proto.localised_name, tooltip = tip })
-      -- Nombres largos en dos líneas para que la tabla no se salga por la derecha
+      -- Wrap long names onto two lines to keep the table from overflowing to the right
       rec_lbl.style.single_line = false
       rec_lbl.style.minimal_width = 100
       rec_lbl.style.maximal_width = 125
@@ -605,7 +605,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
             type = "drop-down",
             items = dropdown_items(player, alt_entries, 15),
             selected_index = sel_idx,
-            tooltip = dropdown_tooltip(alt_entries[sel_idx], "Cambiar receta alternativa"),
+            tooltip = dropdown_tooltip(alt_entries[sel_idx], "Change alternative recipe"),
             tags = { fci_action = "mat_recipe_choice", mk = base_mk },
           })
           alt_dd.style.maximal_width = 135
@@ -619,7 +619,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
         tooltip = tip,
         tags = st.primary_mk and { fci_action = "toggle_ignore", mk = st.primary_mk } or nil,
       })
-      c1.add({ type = "label", caption = { "", "Minería: ", node.resource.proto.localised_name }, tooltip = tip })
+      c1.add({ type = "label", caption = { "", "Mining: ", node.resource.proto.localised_name }, tooltip = tip })
     else
       c1.add({
         type = "sprite-button",
@@ -629,7 +629,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
         tags = st.primary_mk and { fci_action = "toggle_ignore", mk = st.primary_mk } or nil,
       })
       local fp = prototypes.fluid[node.fluid_name]
-      c1.add({ type = "label", caption = { "", "Bombeo: ", fp and fp.localised_name or node.fluid_name }, tooltip = tip })
+      c1.add({ type = "label", caption = { "", "Pumping: ", fp and fp.localised_name or node.fluid_name }, tooltip = tip })
     end
 
     -- Col 2: Rate
@@ -689,7 +689,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
         mach_entries[#mach_entries + 1] = {
           key = "entity/" .. cm.name,
           loc = cm.proto.localised_name,
-          prefix = unlocked and "" or "[Bloq] ",
+          prefix = unlocked and "" or "[Locked] ",
           suffix = info_tag,
         }
         if cm.name == mach.name then
@@ -700,7 +700,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
         type = "drop-down",
         items = dropdown_items(player, mach_entries, 19),
         selected_index = m_idx,
-        tooltip = dropdown_tooltip(mach_entries[m_idx], "Máquina (velocidad · ranuras de módulo)"),
+        tooltip = dropdown_tooltip(mach_entries[m_idx], "Machine (speed · module slots)"),
         tags = { fci_action = "row_machine", node_key = node.key, names = mach_names },
       })
       m_dd.style.maximal_width = 170
@@ -720,7 +720,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
         type = "drop-down",
         items = q_labels,
         selected_index = rq_idx,
-        tooltip = "Calidad de la máquina",
+        tooltip = "Machine quality",
         tags = { fci_action = "row_quality", node_key = node.key, keys = q_keys },
       })
       rq_dd.style.maximal_width = 88
@@ -809,7 +809,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
     else
       local p_lbl = fmt_watts(st.watts)
       if (st.heating_watts or 0) > 1 then
-        p_lbl = p_lbl .. " (+" .. fmt_watts(st.heating_watts) .. " calor)"
+        p_lbl = p_lbl .. " (+" .. fmt_watts(st.heating_watts) .. " heat)"
       end
       c8.add({ type = "label", caption = p_lbl })
     end
@@ -818,14 +818,14 @@ local function build_factory_tab(tab_pane, player, result, plan)
         type = "button",
         caption = "Ign.",
         style = "fci_tiny_button",
-        tooltip = "Tratar este material como entrada externa (importado / materia prima)",
+        tooltip = "Treat this material as an external input (imported / raw material)",
         tags = { fci_action = "toggle_ignore", mk = st.primary_mk },
       })
       c8.add({
         type = "button",
         caption = { "fci.add-as-target" },
         style = "fci_tiny_button",
-        tooltip = "Añadir este material como objetivo adicional",
+        tooltip = "Add this material as an additional target",
         tags = { fci_action = "add_row_as_target", mk = st.primary_mk, rate = st.primary_rate },
       })
     end
@@ -846,7 +846,7 @@ local function build_factory_tab(tab_pane, player, result, plan)
         type = "sprite-button",
         sprite = mat_sprite(ri.mk),
         style = "fci_small_slot_button",
-        tooltip = ri.ignored and { "", mat_localised_name(ri.mk, cat), " (Ignorado — clic para reactivar)" } or mat_localised_name(ri.mk, cat),
+        tooltip = ri.ignored and { "", mat_localised_name(ri.mk, cat), " (Ignored — click to restore)" } or mat_localised_name(ri.mk, cat),
         tags = ri.ignored and { fci_action = "toggle_ignore", mk = ri.mk } or nil,
       })
       item_flow.add({
@@ -879,9 +879,9 @@ local function build_factory_tab(tab_pane, player, result, plan)
       if bp.can_recycle then
         item_flow.add({
           type = "button",
-          caption = bp.recycling_enabled and "Recicl. ON" or "Reciclar",
+          caption = bp.recycling_enabled and "Recycling on" or "Recycle",
           style = bp.recycling_enabled and "fci_plan_button_active" or "fci_tiny_button",
-          tooltip = "Reciclar excedente de este material automáticamente",
+          tooltip = "Automatically recycle surplus of this material",
           tags = { fci_action = "toggle_surplus_recycle", mk = bp.base_mk },
         })
       end
@@ -947,7 +947,7 @@ local function render_tree_node(parent, tnode, rf, suf, cat)
     })
     row.add({ type = "label", caption = st.node.machine.proto.localised_name, style = "fci_muted_label" })
   else
-    row.add({ type = "label", caption = "(Materia prima / Entrada)", style = "fci_muted_label" })
+    row.add({ type = "label", caption = "(Raw material / Input)", style = "fci_muted_label" })
   end
 
   for _, child in ipairs(tnode.children) do
@@ -1001,7 +1001,7 @@ local function build_visualize_tab(tab_pane, player, result, ps, plan)
 
   if mode == "sankey" or mode == "graph" then
     local info = visualizer.render(player, ps, plan, result)
-    -- Si cambia el plan, los objetivos o el modo, volver a encuadrar aunque se hubiera movido a mano
+    -- Reframe the view when the plan, targets, or mode change, even after manual panning
     local sig_parts = { tostring(plan.id), mode }
     for _, t in ipairs(plan.targets or {}) do
       sig_parts[#sig_parts + 1] = tostring(t.type) .. ":" .. tostring(t.name)
@@ -1171,7 +1171,7 @@ local function build_visualize_tab(tab_pane, player, result, ps, plan)
 
       local rate_txt = fmt_num(st.primary_rate * rf, 2) .. suf
       if st.belts > 0 then
-        rate_txt = rate_txt .. "  (" .. fmt_num(st.belts, 2) .. " cintas)"
+        rate_txt = rate_txt .. "  (" .. fmt_num(st.belts, 2) .. " belts)"
       end
       tbl.add({ type = "label", caption = rate_txt })
 
@@ -1204,7 +1204,7 @@ local function build_visualize_tab(tab_pane, player, result, ps, plan)
           })
         end
       else
-        c4.add({ type = "label", caption = "Origen primario", style = "fci_muted_label" })
+        c4.add({ type = "label", caption = "Primary source", style = "fci_muted_label" })
       end
     end
   end
@@ -1261,7 +1261,7 @@ local function build_priorities_tab(tab_pane, player, result, plan)
           type = "drop-down",
           items = dropdown_items(player, alt_entries, 28),
           selected_index = sel_idx,
-          tooltip = dropdown_tooltip(alt_entries[sel_idx], "Receta preferida para este material"),
+          tooltip = dropdown_tooltip(alt_entries[sel_idx], "Preferred recipe for this material"),
           tags = { fci_action = "mat_recipe_choice", mk = pc.mk },
         })
         dd.style.maximal_width = 230
@@ -1319,27 +1319,27 @@ local function build_priorities_tab(tab_pane, player, result, plan)
   end
 end
 
--- Las categorias de receta casi nunca traen traduccion: nombre legible de respaldo.
+-- Recipe categories rarely have translations: use a readable fallback name.
 local CATEGORY_NAMES = {
-  ["crafting"] = "Fabricación",
-  ["advanced-crafting"] = "Fabricación avanzada",
-  ["basic-crafting"] = "Fabricación básica",
-  ["crafting-with-fluid"] = "Fabricación con fluidos",
-  ["smelting"] = "Fundición",
-  ["chemistry"] = "Química",
-  ["oil-processing"] = "Refinería de petróleo",
-  ["centrifuging"] = "Centrifugado",
-  ["rocket-building"] = "Silo de cohetes",
-  ["recycling"] = "Reciclaje",
-  ["recycling-or-hand-crafting"] = "Reciclaje / a mano",
-  ["electronics"] = "Electrónica",
-  ["electronics-with-fluid"] = "Electrónica con fluidos",
-  ["electromagnetics"] = "Electromagnetismo",
-  ["metallurgy"] = "Metalurgia",
-  ["pressing"] = "Prensado",
-  ["organic"] = "Orgánico",
-  ["cryogenics"] = "Criogenia",
-  ["captive-spawner-process"] = "Nido cautivo",
+  ["crafting"] = "ItemCrafting",
+  ["advanced-crafting"] = "Advanced crafting",
+  ["basic-crafting"] = "Basic crafting",
+  ["crafting-with-fluid"] = "Crafting with fluids",
+  ["smelting"] = "Smelting",
+  ["chemistry"] = "Chemistry",
+  ["oil-processing"] = "Oil refinery",
+  ["centrifuging"] = "Centrifuging",
+  ["rocket-building"] = "Rocket silo",
+  ["recycling"] = "ItemRecycling",
+  ["recycling-or-hand-crafting"] = "Recycling / hand crafting",
+  ["electronics"] = "Electronics",
+  ["electronics-with-fluid"] = "Electronics with fluids",
+  ["electromagnetics"] = "Electromagnetics",
+  ["metallurgy"] = "Metallurgy",
+  ["pressing"] = "Pressing",
+  ["organic"] = "Organic",
+  ["cryogenics"] = "Cryogenics",
+  ["captive-spawner-process"] = "Captive spawner",
 }
 
 local function build_recipes_tab(tab_pane, result, ps, plan)
@@ -1353,20 +1353,20 @@ local function build_recipes_tab(tab_pane, result, ps, plan)
   local info_frame = container.add({ type = "frame", style = "fci_subheader_frame", direction = "horizontal" })
   info_frame.add({
     type = "label",
-    caption = { "", "Superficie: ", ctx.surface_label },
+    caption = { "", "Surface: ", ctx.surface_label },
     style = "bold_label",
   })
   info_frame.add({
     type = "label",
-    caption = "Recetas desbloqueadas: " .. ctx.unlocked_recipe_count .. " / " .. ctx.total_recipe_count,
+    caption = "Unlocked recipes: " .. ctx.unlocked_recipe_count .. " / " .. ctx.total_recipe_count,
   })
   info_frame.add({
     type = "label",
-    caption = "Productividad minería: +" .. fmt_num(ctx.mining_prod * 100, 0) .. "%",
+    caption = "Mining productivity: +" .. fmt_num(ctx.mining_prod * 100, 0) .. "%",
   })
   info_frame.add({
     type = "label",
-    caption = "Calidad máx.: " .. ctx.max_quality,
+    caption = "Max quality: " .. ctx.max_quality,
   })
 
   local search_row = container.add({ type = "flow", direction = "horizontal" })
@@ -1468,10 +1468,10 @@ function gui.populate_recipes_list(scroll, ctx, ps, plan)
     })
 
     local tbl = card.add({ type = "table", column_count = 4, style = "fci_table" })
-    tbl.add({ type = "label", caption = "Activa", style = "bold_label" })
-    tbl.add({ type = "label", caption = "Receta", style = "bold_label" })
-    tbl.add({ type = "label", caption = "Estado Tech", style = "bold_label" })
-    tbl.add({ type = "label", caption = "Máquina Auto", style = "bold_label" })
+    tbl.add({ type = "label", caption = "Active", style = "bold_label" })
+    tbl.add({ type = "label", caption = "Recipe", style = "bold_label" })
+    tbl.add({ type = "label", caption = "Research status", style = "bold_label" })
+    tbl.add({ type = "label", caption = "Auto machine", style = "bold_label" })
 
     for _, row_info in ipairs(grouped[ccat]) do
       local rec = row_info.rec
@@ -1488,7 +1488,7 @@ function gui.populate_recipes_list(scroll, ctx, ps, plan)
       rflow.add({ type = "label", caption = rec.proto.localised_name })
       tbl.add({
         type = "label",
-        caption = row_info.unlocked and "Desbloqueada" or "Bloqueada",
+        caption = row_info.unlocked and "Unlocked" or "Locked",
         style = row_info.unlocked and "label" or "fci_muted_label",
       })
       local mflow = tbl.add({ type = "flow", direction = "horizontal" })
@@ -1508,7 +1508,7 @@ function gui.populate_recipes_list(scroll, ctx, ps, plan)
     local is_open = ps.recycling_section_open == true
     hdr.add({
       type = "button",
-      caption = (is_open and "▾ " or "▸ ") .. "Reciclaje (" .. #recy_list .. ")",
+      caption = (is_open and "▾ " or "▸ ") .. "Recycling (" .. #recy_list .. ")",
       style = "fci_tiny_button",
       tags = { fci_action = "toggle_recycling_section" },
     })
@@ -1536,7 +1536,7 @@ function gui.populate_recipes_list(scroll, ctx, ps, plan)
         rf2.add({ type = "label", caption = rrec.proto.localised_name })
         rtbl.add({
           type = "label",
-          caption = context.is_recipe_unlocked(ctx, rrec.name) and "Desbloqueada" or "Bloqueada",
+          caption = context.is_recipe_unlocked(ctx, rrec.name) and "Unlocked" or "Locked",
           style = "fci_muted_label",
         })
       end
@@ -1580,7 +1580,7 @@ local function build_settings_tab(tab_pane, result, plan)
   grid.style.horizontal_spacing = 16
   grid.style.vertical_spacing = 8
 
-  -- Availability mode ("Investigado" / "Manual")
+  -- Availability mode ("Researched" / "Manual")
   grid.add({ type = "label", caption = { "fci.avail-label" } })
   local av_map = { researched = 1, manual = 2 }
   local av_flow = grid.add({ type = "flow", direction = "horizontal" })
@@ -1598,7 +1598,7 @@ local function build_settings_tab(tab_pane, result, plan)
   local ru_map = { s = 1, m = 2, h = 3 }
   grid.add({
     type = "drop-down",
-    items = { "ítems/segundo", "ítems/minuto", "ítems/hora" },
+    items = { "items/second", "items/minute", "items/hour" },
     selected_index = ru_map[plan.rate_unit] or 2,
     tags = { fci_action = "setting_rate_unit" },
   })
@@ -1624,7 +1624,7 @@ local function build_settings_tab(tab_pane, result, plan)
 
   -- Belt override
   grid.add({ type = "label", caption = { "fci.belt-label" } })
-  local belt_items = { "Auto (mejor disponible)" }
+  local belt_items = { "Auto (best available)" }
   local belt_keys = { "" }
   local belt_idx = 1
   for _, b in ipairs(cat.belts) do
@@ -1936,7 +1936,7 @@ end
 function gui.close_share_dialog(player, keep_main)
   local dlg = player.gui.screen.fci_share_dialog
   if not (dlg and dlg.valid) then
-    return -- nada que cerrar: no tocar player.opened (reasignarlo lanza on_gui_closed)
+    return -- nothing to close: leave player.opened alone (reassigning it fires on_gui_closed)
   end
   local was_opened = (player.opened == dlg)
   dlg.destroy()
@@ -2110,8 +2110,8 @@ function gui.open(player)
   gui.rebuild_all(player)
 end
 
--- Guardia de reentrada: cambiar player.opened dentro de on_gui_closed vuelve a lanzar
--- on_gui_closed para la misma ventana (stack overflow con Escape en 2.1).
+-- Reentrancy guard: changing player.opened inside on_gui_closed fires
+-- on_gui_closed again for the same window (stack overflow with Escape in 2.1).
 local closing = {}
 
 function gui.close(player)
@@ -2128,7 +2128,7 @@ function gui.close(player)
     ps.viz_hovered = false
     local win = player.gui.screen.fci_window
     if win and win.valid then
-      -- destruir directamente: el juego limpia player.opened sin relanzar el evento
+      -- destroy it directly so the game clears player.opened without firing the event again
       win.destroy()
     end
   end)

@@ -1,4 +1,4 @@
--- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
+-- Derived from factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Modified file: see NOTICE and CHANGES.md.
 -- Visual Sankey & Recipe Graph renderer over a hidden empty canvas surface.
 local catalog = require("scripts.catalog")
 
@@ -28,13 +28,13 @@ local function ensure_storage()
   end
 end
 
--- Factorio usa alfa premultiplicado: rgb debe ir multiplicado por a, o el color "brilla".
+-- Factorio uses premultiplied alpha: multiply rgb by a to keep the color from "glowing".
 local function pm(r, g, b, a)
   a = a or 1.0
   return { r = r * a, g = g * a, b = b * a, a = a }
 end
 
--- La camara aplica bastante contraste: se atenua la paleta para que no salga chillona.
+-- The camera adds substantial contrast, so tone down the palette to keep colors from looking too vivid.
 local function soften(v)
   return 0.55 * v + 0.06
 end
@@ -356,7 +356,7 @@ local function compute_signature(player_index, plan, result, mode, dir, highligh
 end
 
 -- Draw a cubic Bezier ribbon between (x0, y0) and (x1, y1) with thickness w
-local function build_bezier_strip(x0, y0, x1, y1, half_w, vertical, segs)
+local function build_bezier_strip(x0, y0, x1, y1, half_w, vertical, elapsed_seconds)
   local vertices = {}
   local dx = x1 - x0
   local dy = y1 - y0
@@ -371,8 +371,8 @@ local function build_bezier_strip(x0, y0, x1, y1, half_w, vertical, segs)
     cx2, cy2 = x1, y1 - ctrl
   end
 
-  for i = 0, segs do
-    local t = i / segs
+  for i = 0, elapsed_seconds do
+    local t = i / elapsed_seconds
     local u = 1 - t
     local u2 = u * u
     local t2 = t * t
@@ -532,8 +532,8 @@ function visualizer.render(player, ps, plan, result)
   -- Soft background frame so dark canvas clearly frames diagram
   local pad = 3.0
   if state_ref.count < MAX_RENDER_OBJECTS then
-    -- El lienzo no tiene suelo: lo que no se repinta cada frame deja rastros al mover
-    -- la camara. Un fondo enorme bajo todo garantiza que se repinte cualquier zona visible.
+    -- The canvas has no floor, so anything left undrawn each frame leaves trails when panning
+    -- the camera. A large background under everything ensures every visible area gets redrawn.
     local far = 900
     local cx_mid, cy_mid = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5
     local backdrop = rendering.draw_rectangle({
@@ -692,7 +692,7 @@ function visualizer.render(player, ps, plan, result)
       base_c = pm(0.24, 0.27, 0.32, fill_a)
     end
 
-    -- draw_on_ground: si no, el relleno tapa los iconos (los sprites van siempre debajo de las formas)
+    -- draw_on_ground: otherwise the fill covers the icons (sprites always appear below shapes)
     local rect = rendering.draw_rectangle({
       color = base_c,
       filled = true,
@@ -790,7 +790,7 @@ function visualizer.render(player, ps, plan, result)
       machine_sprite = n.machine_sprite,
       count_text = n.count_text,
       rate_text = n.rate_text,
-      -- solo datos planos: viz_info vive en storage (no guardar tablas del solver/catalogo)
+      -- plain data only: viz_info lives in storage (skip solver and catalog tables)
       recipe_name = (n.step and n.step.node and n.step.node.kind == "recipe" and n.step.node.recipe) and n.step.node.recipe.name or nil,
     }
   end

@@ -1,4 +1,4 @@
--- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
+-- Derived from factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Modified file: see NOTICE and CHANGES.md.
 local catalog = require("scripts.catalog")
 local context = require("scripts.context")
 
@@ -189,10 +189,10 @@ local function compute_quality_distribution(start_q_name, qual_chance, ctx, max_
   local start_q = cat.qualities[start_idx]
   local p_first = math.min(1, math.max(0, (qual_chance or 0) * ((start_q and start_q.next_probability) or 1)))
   if not start_q or p_first <= 1e-9 or not start_q.next or not ctx.unlocked_quality_set[start_q.next] or start_idx >= cap_idx then
-    return { { quality = start_q_name, prob = 1.0 } }
+    return { { quality = start_q_name, tried_pairs = 1.0 } }
   end
 
-  local dist = { { quality = start_q_name, prob = 1.0 - p_first } }
+  local dist = { { quality = start_q_name, tried_pairs = 1.0 - p_first } }
   local rem = p_first
   local cur = cat.quality_by_name[start_q.next]
   while cur do
@@ -203,20 +203,20 @@ local function compute_quality_distribution(start_q_name, qual_chance, ctx, max_
       and (cat.quality_index[next_name] or 999) <= cap_idx
       and p_chain > 0
     if not can_advance then
-      dist[#dist + 1] = { quality = cur.name, prob = rem }
+      dist[#dist + 1] = { quality = cur.name, tried_pairs = rem }
       rem = 0
       break
     else
       local stay = rem * (1.0 - p_chain)
       if stay > 1e-9 then
-        dist[#dist + 1] = { quality = cur.name, prob = stay }
+        dist[#dist + 1] = { quality = cur.name, tried_pairs = stay }
       end
       rem = rem * p_chain
       cur = cat.quality_by_name[next_name]
     end
   end
   if rem > 1e-9 then
-    dist[#dist].prob = dist[#dist].prob + rem
+    dist[#dist].tried_pairs = dist[#dist].tried_pairs + rem
   end
   return dist
 end
@@ -353,7 +353,7 @@ local function run_simplex(num_rows, num_vars, A, b, c, basis)
       end
     end
     if not leave_row then
-      return nil, "Sistema no acotado (ciclo positivo infinito en recetas)."
+      return nil, "Unbounded system (infinite positive recipe loop)."
     end
 
     local piv_row = tab[leave_row]
@@ -462,14 +462,14 @@ function solver.solve(player, plan)
 
     local can_upgrade = (eff.qual_chance > 1e-9) and rec.can_set_quality and (#ctx.unlocked_qualities > 1)
     local dist = can_upgrade and compute_quality_distribution(q_tier, eff.qual_chance, ctx, ctx.max_quality)
-      or { { quality = q_tier, prob = 1.0 } }
+      or { { quality = q_tier, tried_pairs = 1.0 } }
 
     for _, prod in ipairs(rec.products) do
       local base_pmk = catalog.mat_key(prod.type, prod.name)
       local base_amt = catalog.expected_product_amount(prod)
       local ignored = prod.ignored_by_productivity or 0
-      local prob = prod.probability or 1
-      local productive_amt = math.max(0, base_amt - ignored * prob)
+      local tried_pairs = prod.probability or 1
+      local productive_amt = math.max(0, base_amt - ignored * tried_pairs)
       local total_amt = base_amt + productive_amt * eff.prod_bonus
 
       if prod.type == "fluid" then
@@ -477,7 +477,7 @@ function solver.solve(player, plan)
       else
         for _, d in ipairs(dist) do
           local qpmk = catalog.qmat_key(base_pmk, d.quality)
-          outputs[qpmk] = (outputs[qpmk] or 0) + total_amt * d.prob
+          outputs[qpmk] = (outputs[qpmk] or 0) + total_amt * d.tried_pairs
         end
       end
     end
@@ -1078,7 +1078,7 @@ function solver.solve(player, plan)
         end
       end
 
-      -- Orientative solid item inserters per machine (labeled "aprox.")
+      -- Orientative solid item inserters per machine (labeled "approx.")
       local approx_inserters = nil
       if node.kind == "recipe" and (ctx.inserter_ips or 0) > 0 then
         local solid_ips = 0

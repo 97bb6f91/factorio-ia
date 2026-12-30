@@ -10,7 +10,7 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 > **100% of this project's code was written by AI.** The author brings the idea, makes the decisions and tries it out, but has not written the code. Details in [Made with AI](#made-with-ai).
 
-> The program is still in Spanish: commands, settings, comments and file names. The text the AI reads and writes is in English. The rest is being translated.
+> The commands, settings, and model-facing text are in English. The calculator also has a Spanish locale, and item lookup accepts Spanish names.
 
 ## Made with AI
 
@@ -35,7 +35,7 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 ## Where it stands
 
-The goal is for the AI to complete Nauvis: start from nothing and launch a rocket. **It did it once in the tests, on 2026-12-30:** Gemini, playing over MCP from an empty start, launched the rocket after about 47 hours of game time. That run was split into 150 stages, and the tools were being fixed between them, so it is not a clean run yet: that is the final exam, a new game from zero without touching the program. The roadmap is in [PROYECTO.md](PROYECTO.md).
+The goal is for the AI to complete Nauvis: start from nothing and launch a rocket. **It did it once in the tests, on 2026-12-30:** Gemini, playing over MCP from an empty start, launched the rocket after about 47 hours of game time. That run was split into 150 stages, and the tools were being fixed between them, so it is not a clean run yet: that is the final exam, a new game from zero without touching the program. The roadmap is in [PROJECT.md](PROJECT.md).
 
 In that game, without gameplay mods, the base reached:
 
@@ -61,50 +61,56 @@ In that game, without gameplay mods, the base reached:
 3. Type:
 
 ```
-python ia.py jugar "name of your save"
+python ia.py play "name of your save"
 ```
 
-The first run creates `config.toml`. If your model is not at `http://127.0.0.1:8080/v1`, change the address there and repeat the command.
+The first run copies `config.example.toml` to `config.toml`. Existing Spanish settings are translated in memory when the file is read. If your model uses a different address from `http://127.0.0.1:8080/v1`, update `url` under `[model]` and repeat the command.
 
 No save? Start a new game, without mods:
 
 ```
-python ia.py jugar --nueva --sin-mods
+python ia.py play --new --no-mods
 ```
 
-To check the installation without using any model, add `--turnos 0`: it prepares the copy and shows what the AI would see.
+To check the installation without using any model, add `--turns 0`: it prepares the copy and shows what the AI would see.
 
 ## Choosing the model
 
-In `config.toml`, section `[modelo]`:
+In `config.toml`, section `[model]`:
 
 | Field | What it is |
 |---|---|
 | `url` | API address, for example `http://127.0.0.1:1234/v1` |
-| `nombre` | Name of the model on that server |
-| `clave` | API key. Better as `"env:MY_VARIABLE"`, which reads it from an environment variable |
+| `name` | Name of the model on that server |
+| `key` | API key. Better as `"env:MY_VARIABLE"`, which reads it from an environment variable |
 
 **In the cloud this uses your quota.** A 40-turn game takes around 50,000 to 100,000 output tokens, plus what is sent each turn.
 
-If you use llama.cpp, `python ia.py modelo` starts it and shows live what it is thinking (fill in the `[local]` section first). With `ritmo` you can limit the tokens per second so that the computer makes less noise.
+If you use llama.cpp, `python ia.py model` starts it and shows live what it is thinking (fill in the `[local]` section first). With `rate` you can limit the tokens per second so that the computer makes less noise.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `python ia.py jugar SAVE` | Copies the save and lets the AI play. Options: `--turnos 40` (turns), `--nueva` (new game), `--sin-mods` (no mods), `--semilla 123` (seed) |
-| `python ia.py seguir` | Carries on where it stopped |
-| `python ia.py estado` | Shows what the AI sees |
-| `python ia.py ver` | Opens Factorio to watch the copy while it plays |
+| `python ia.py play SAVE` | Copies the save and lets the AI play. Options include `--turns 40`, `--log NAME`, `--new`, `--no-mods`, and `--seed 123` |
+| `python ia.py resume` | Carries on where it stopped. Accepts `--turns` and `--log` |
+| `python ia.py status` | Shows what the AI sees |
+| `python ia.py watch` | Opens Factorio to watch the copy while it plays |
+| `python ia.py save` | Saves the copy |
+| `python ia.py start` | Starts the copy and the simulator |
+| `python ia.py warnings` | Shows recorded warnings and interrupted turns |
+| `python ia.py model` | Starts the configured local model and shows its output live |
 | `python ia.py mcp` | MCP server |
-| `python ia.py probar` | Runs all the tests (about 14 minutes). `--rapido`: only those that do not open Factorio |
-| `python ia.py parar` | Closes the copy and the simulator |
+| `python ia.py test` | Runs all the tests (about 14 minutes). `--quick`: only those that do not open Factorio |
+| `python ia.py stop` | Closes the copy and the simulator |
 
-The copy is in `datos/partida/saves/actual.zip`. If you like what the AI has done, copy it to your saves folder yourself under another name. To open it you need the mods `companero-ia` and `simulador-ia`, from the `mods` folder.
+The copy is in `data/game/saves/current.zip`. If you like what the AI has done, copy it to your saves folder yourself under another name. To open it you need the mods `companero-ia` and `simulador-ia`, from the `mods` folder.
+
+Use `FACTORIO_AI_CONFIG`, `FACTORIO_AI_DATA`, and `FACTORIO_AI_RESULTS` to override the config file, data directory, and results directory. The port overrides are `FACTORIO_AI_PORT_GAME`, `FACTORIO_AI_PORT_GAME_RCON`, `FACTORIO_AI_PORT_SIMULATOR`, and `FACTORIO_AI_PORT_SIMULATOR_RCON`.
 
 ## Using it from another program (MCP)
 
-The MCP server gives the same actions and the same prompt to any compatible program (Claude Code, Claude Desktop, LM Studio...). First prepare a game with `python ia.py jugar SAVE --turnos 0`, and then:
+The MCP server gives the same actions and the same prompt to any compatible program (Claude Code, Claude Desktop, LM Studio...). First prepare a game with `python ia.py play SAVE --turns 0`, and then:
 
 ```
 python ia.py mcp --config
@@ -139,9 +145,9 @@ In round 6 the tools had no internal errors; they did refuse some actions, expla
 
 **Another model gives similar results.** Muse Glimmer 1.5 30B, with the same version and the same measure as round 6, gave +17%, +2% and 0%: also 1 of 3. It is much faster (2 to 5 minutes of thinking per game, against 22–37 for Qwen), but in 2 of the 3 games it got stuck for a turn repeating actions until it ran out of tokens.
 
-**What has changed since those tests.** The forecast now counts how many labs have each science, and warns if the others are going to stop. The AI always knows how many actions it has left. And if it starts chaining actions while thinking, it is cut short and asked for the answer; this last one only works if the model is started with `python ia.py modelo`. **Whether this helps has not been measured yet.**
+**What has changed since those tests.** The forecast now counts how many labs have each science, and warns if the others are going to stop. The AI always knows how many actions it has left. And if it starts chaining actions while thinking, it is cut short and asked for the answer; this last one only works if the model is started with `python ia.py model`. **Whether this helps has not been measured yet.**
 
-**Bug reports.** If the model suspects while thinking that a tool is wrong, the program notes it by itself in `resultados/avisos.jsonl`, with the latest moves, even if the model does not send it and without costing it an action. They are suspicions: some are misunderstandings of its own. That file stays on your computer. The model is also cut short if it keeps changing its mind (only with `python ia.py modelo`). Each cut, invalid answer or failure is saved there with the reason and what the model was thinking. To go through them all: `python ia.py avisos`. Everything that `python ia.py modelo` shows on screen is saved in `resultados/modelo.log`.
+**Bug reports.** If the model suspects while thinking that a tool is wrong, the program notes it by itself in `results/warnings.jsonl`, with the latest moves, even if the model does not send it and without costing it an action. They are suspicions: some are misunderstandings of its own. That file stays on your computer. The model is also cut short if it keeps changing its mind (only with `python ia.py model`). Each cut, invalid answer or failure is saved there with the reason and what the model was thinking. To go through them all: `python ia.py warnings`. Everything that `python ia.py model` shows on screen is saved in `results/model.log`.
 
 **With those local models, a new game without mods goes very slowly.** In 40 turns Qwen set up a small power plant and a lab, which was left without power. It did not research anything. The same happened to Muse.
 
@@ -154,7 +160,7 @@ In round 6 the tools had no internal errors; they did refuse some actions, expla
 - **One row at a time.** A mine takes one row of the patch. To get more out of it, another mine has to be ordered.
 - **Radars.** `radar` places one with power on the side of the base that the AI chooses. It uncovers land little by little, up to about 450 tiles away, and the status says which free ore patches are known.
 - **Mods.** `inspect` shows the data of any item or machine in the game: recipes, tiles, energy, modules and fluid connections. `build` can only place machines from the normal game; those from mods are placed with your own blueprints.
-- **Your blueprints.** Leave them on the "Planos de la partida" (game blueprints) shelf, or as text (`.txt`) in the `planos` folder. The AI sees what they make and what they need, pays for them, places them and connects their inputs and outputs. It does not use your personal blueprints, or blueprints with rails or with higher-quality pieces; it does not insert modules. If a belt carries two mixed materials, you have to connect that input yourself.
+- **Your blueprints.** Leave them on the "Game blueprints" shelf, or as text (`.txt`) in the `blueprints/` folder. The AI sees what they make and what they need, pays for them, places them and connects their inputs and outputs. It does not use your personal blueprints, or blueprints with rails or with higher-quality pieces; it does not insert modules. If a belt carries two mixed materials, you have to connect that input yourself.
 - **Basic defence.** What enemies destroy is left as a ghost, except drills with no ore under them. The status says so, a wait is cut short if there is a new attack, `repair` puts it back and `defend` places gun, laser or flamethrower turrets, or a field of up to 50 land mines, where they attacked and `wall` closes a ring of 1 to 3 layers around a construction, with gates over rails and openings where belts already pass. Ammunition is topped up by hand, all the gun turrets in one order if wanted; flamethrower turrets take oil through a pipe. It does not use tanks, grenades or robots, and it avoids building within 40 tiles of a nest.
 - **Clearing nests.** Only those already explored, within 150 tiles of one of its constructions or around a point of the map it chooses. It attacks with waves of gun turrets, or with 1 to 4 tanks that drive there and come back. Turrets are lost, above all against big worms, and tanks do not survive very crowded nests. It does not use grenades or artillery.
 - **Refinery.** The advanced one (`refinery`, 1 to 6 refineries) has cracking, a tank for each oil and pumps that open by level, so it does not stop while gas is being used. If nobody uses the gas, it fills up and everything stops; the status says so.
@@ -173,19 +179,19 @@ AI model ──► ia.py ──► copy of your save (Factorio without a window 
                └─────► simulator         (Factorio without a window + simulador-ia mod)
 ```
 
-- `factorio_ia/acciones.py`: the list of actions and the prompt.
-- `factorio_ia/jugador.py`: carries out each action and reports the result.
-- `factorio_ia/trenes.py`: layouts and rules of the train lines.
-- `factorio_ia/redes.py`: the shared network: double tracks, junctions and signals, with the rules that prevent crashes and deadlocks.
-- `factorio_ia/mundo.py`: belts, pipes, poles, mines and power plants on the real map.
-- `factorio_ia/colocador.py`, `reparto.py`, `unir.py`: factory design.
+- `factorio_ia/action_specs.py`: the list of actions and the prompt.
+- `factorio_ia/game_player.py`: carries out each action and reports the result.
+- `factorio_ia/trains.py`: layouts and rules of the train lines.
+- `factorio_ia/rail_network.py`: the shared network: double tracks, junctions and signals, with the rules that prevent crashes and deadlocks.
+- `factorio_ia/world.py`: belts, pipes, poles, mines and power plants on the real map.
+- `factorio_ia/placer.py`, `workload_split.py`, `belt_router.py`: factory design.
 - `mods/factorio-calc-ingame`: in-game calculator. It is **optional** and not needed to play.
 
 The game is paused while the AI thinks.
 
 ## Credits and licences
 
-- The calculator in `mods/factorio-calc-ingame` is a derivative work of [factorio-calculator](https://github.com/anthfgreco/factorio-calculator), by anthfgreco, which is based on [Kirk McDonald's](https://github.com/KirkMcDonald/kirkmcdonald.github.io). Apache 2.0 licence: see `LICENSE`, `NOTICE` and `CAMBIOS.md` in that folder.
+- The calculator in `mods/factorio-calc-ingame` is a derivative work of [factorio-calculator](https://github.com/anthfgreco/factorio-calculator), by anthfgreco, which is based on [Kirk McDonald's](https://github.com/KirkMcDonald/kirkmcdonald.github.io). Apache 2.0 licence: see `LICENSE`, `NOTICE` and `CHANGES.md` in that folder.
 - The rest of the code was written for this project, entirely with AI: mostly by Claude, and part of it by Gemini and GPT (see [Made with AI](#made-with-ai)). [Apache 2.0](LICENSE) licence: you can use it, change it and share it, also commercially, as long as you keep the credits in [NOTICE](NOTICE).
 - The gameplay advice in the prompt is inspired by the guides and the error analysis of the [Factorio Learning Environment](https://github.com/JackHopkins/factorio-learning-environment) (MIT licence). It has been written anew: no code or text was copied.
 - Factorio belongs to Wube Software. This project is not affiliated with them and does not include any game files.

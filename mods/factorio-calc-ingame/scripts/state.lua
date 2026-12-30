@@ -1,4 +1,4 @@
--- Derivado de factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Archivo modificado: ver NOTICE y CAMBIOS.md.
+-- Derived from factorio-calculator (Kirk McDonald, anthfgreco). Apache 2.0. Modified file: see NOTICE and CHANGES.md.
 local state = {}
 
 function state.ensure_storage()
@@ -10,7 +10,7 @@ end
 local function make_default_plan(id, name)
   return {
     id = id or 1,
-    name = name or "Fábrica 1",
+    name = name or "Factory 1",
     rate_unit = "m", -- "s" | "m" | "h"
     auto_tech = true,
     surface_mode = "current", -- "current" | "any" | planet_name
@@ -53,7 +53,7 @@ end
 
 local function sanitize_plan_fields(plan, fallback_id, fallback_name)
   plan.id = tonumber(plan.id) or fallback_id or 1
-  plan.name = (type(plan.name) == "string" and plan.name ~= "") and plan.name or (fallback_name or ("Fábrica " .. plan.id))
+  plan.name = (type(plan.name) == "string" and plan.name ~= "") and plan.name or (fallback_name or ("Factory " .. plan.id))
   if plan.rate_unit ~= "s" and plan.rate_unit ~= "m" and plan.rate_unit ~= "h" then
     plan.rate_unit = "m"
   end
@@ -73,7 +73,7 @@ local function sanitize_plan_fields(plan, fallback_id, fallback_name)
   end
   plan.default_beacon_count = tonumber(plan.default_beacon_count) or 0
   plan.infinite_yield_percent = math.max(1, tonumber(plan.infinite_yield_percent) or 100)
-  -- v0.3.0 tenía un modo "owned" (inventario), retirado: pasa a "researched"
+  -- v0.3.0 had an "owned" (inventory) mode that was removed: migrate it to "researched"
   if plan.availability_mode ~= "researched" and plan.availability_mode ~= "manual" then
     plan.availability_mode = "researched"
   end
@@ -124,14 +124,14 @@ local function make_default_player_state()
     renaming_plan = false,
     active_plan_id = 1,
     next_plan_id = 2,
-    plans = { make_default_plan(1, "Fábrica 1") },
+    plans = { make_default_plan(1, "Factory 1") },
   }
 end
 
 local function migrate_player_state(ps)
   -- Migrate v0.1.0 flat player state into v0.2.0 multi-plan format
   if not ps.plans or #ps.plans == 0 then
-    local p = make_default_plan(1, "Fábrica 1")
+    local p = make_default_plan(1, "Factory 1")
     if ps.targets then
       p.rate_unit = ps.rate_unit or "m"
       p.auto_tech = ps.auto_tech ~= false
@@ -157,13 +157,13 @@ local function migrate_player_state(ps)
       ps.disabled_recipes = nil
       ps.ignored_materials = nil
     end
-    ps.plans = { sanitize_plan_fields(p, 1, "Fábrica 1") }
+    ps.plans = { sanitize_plan_fields(p, 1, "Factory 1") }
     ps.active_plan_id = 1
     ps.next_plan_id = 2
   else
     local max_pid = 0
     for i, p in ipairs(ps.plans) do
-      sanitize_plan_fields(p, i, "Fábrica " .. i)
+      sanitize_plan_fields(p, i, "Factory " .. i)
       if p.id > max_pid then
         max_pid = p.id
       end
@@ -222,7 +222,7 @@ function state.create_plan(ps, name)
   migrate_player_state(ps)
   local id = ps.next_plan_id
   ps.next_plan_id = id + 1
-  local p = make_default_plan(id, name or ("Fábrica " .. id))
+  local p = make_default_plan(id, name or ("Factory " .. id))
   ps.plans[#ps.plans + 1] = p
   ps.active_plan_id = p.id
   ps.renaming_plan = false
@@ -247,7 +247,7 @@ function state.duplicate_plan(ps)
   ps.next_plan_id = id + 1
   local dup = deep_copy_table(src)
   dup.id = id
-  dup.name = src.name .. " (copia)"
+  dup.name = src.name .. " (copy)"
   sanitize_plan_fields(dup, id, dup.name)
   ps.plans[#ps.plans + 1] = dup
   ps.active_plan_id = dup.id
@@ -274,8 +274,8 @@ function state.delete_plan(ps, plan_id)
   return false
 end
 
--- Recorta sin partir una letra de varios bytes.
-local function recorta(t, n)
+-- Truncate without splitting a multibyte character.
+local function trim(t, n)
   if #t <= n then return t end
   while n > 0 and (string.byte(t, n + 1) or 0) >= 128 and (string.byte(t, n + 1) or 0) < 192 do n = n - 1 end
   return string.sub(t, 1, n)
@@ -288,7 +288,7 @@ function state.rename_plan(ps, plan_id, new_name)
   end
   for _, p in ipairs(ps.plans) do
     if p.id == plan_id then
-      p.name = recorta(trimmed, 48)
+      p.name = trim(trimmed, 48)
       return true
     end
   end
@@ -418,11 +418,11 @@ function state.import_plan_string(ps, raw_str)
 
   local id = ps.next_plan_id
   ps.next_plan_id = id + 1
-  local p = make_default_plan(id, (type(tbl.name) == "string" and tbl.name ~= "") and tbl.name or ("Importado " .. id))
-  -- Evitar dos pestañas con el mismo nombre (p. ej. al importar un plan propio)
+  local p = make_default_plan(id, (type(tbl.name) == "string" and tbl.name ~= "") and tbl.name or ("Imported " .. id))
+  -- Avoid duplicate tab names (e.g. when importing your own plan)
   for _, other in ipairs(ps.plans or {}) do
     if other.name == p.name then
-      p.name = recorta(p.name, 36) .. " (importado)"
+      p.name = trim(p.name, 36) .. " (importado)"
       break
     end
   end

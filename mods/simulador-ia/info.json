@@ -1,1 +1,1 @@
-{"name":"simulador-ia","version":"0.1.0","title":"Simulador del compañero IA","author":"97bb6f91","factorio_version":"2.1","description":"Prueba los diseños del compañero IA en un mundo aparte. Solo hace falta en el servidor de pruebas.","dependencies":["base >= 2.1.0"]}
+{"name":"simulador-ia","version":"0.1.0","title":"AI Companion Simulator","author":"97bb6f91","factorio_version":"2.1","description":"Tests the AI companion's designs in a separate world. Required only on the simulator server.","dependencies":["base >= 2.1.0"]}
