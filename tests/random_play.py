@@ -109,7 +109,7 @@ class PlayRound:
             pile = traceback.extract_tb(e.__traceback__)[-1]; self.log.append({"action_details": a, "outcome": "EXCEPTION " + repr(e)[:300]}); self.point_toward("raised_exception", f"{type(e).__name__}: {str(e)[:200]} in {pathlib.Path(pile.filename).name}:{pile.name}\n{traceback.format_exc()[-1800:]}", a); return None
         seg = time.time() - t; self.log.append({"action_details": a, "outcome": res[:1500], "seg": round(seg, 1)}); self.ver and print(f"  {seg:.1f}s {json.dumps(a)[:150]} -> {res[:150]!r}", flush=True); m1, n1, p1, t1 = self.snapshot(); k = a["action"]; no = res.startswith(("NOT ", "Missing:"))
         if seg > 90 and k not in ("wait", "clear_nests"): self.point_toward("slow_one", f"{k} took over 90 s", a)
-        if (z := re.search(r"Traceback|\bNone\b|\bnan\b|\[object|LuaEntity|attempt to|TOOL ERROR|__\w+__/|\{\}|\(\)", res)): self.point_toward("odd text", f"shows {z[0]!r}: ...{res[max(0, z.start() - 80):z.end() + 80]}", a)
+        if (z := re.search(r"Traceback|\bNone\b(?! of )|\bnan\b|\[object|LuaEntity|attempt to|TOOL ERROR|__\w+__/|\{\}|\(\)", res)): self.point_toward("odd text", f"shows {z[0]!r}: ...{res[max(0, z.start() - 80):z.end() + 80]}", a)
         if no and n1 > n0: self.point_toward("rejected but built", f"reported rejection but placed new pieces on the map. {res[:300]}", a)
         if no and set(p1) - set(p0): self.point_toward("rejected but recorded", f"reported rejection but recorded a new build. {res[:300]}", a)
         if no and t1 - t0 < 120 and (q := {i: m0[i] - m1.get(i, 0) for i in m0 if m0[i] - m1.get(i, 0) > 0}): self.point_toward("rejected but charged", f"reported rejection but spent materials. {res[:200]} :: {q}", a)

@@ -720,7 +720,9 @@ class World(BlueprintLibrary, TrainManager):
             M2.occupied_tiles |= {(a, b - 1), (a, b + 1), (a, b - 2), (a, b + 2)}
             try: M2.long_one((a, b), E, (mx, y), E, e["entity_kind"], "fluid_mix")
             except CannotJoin: continue
-            g = self.build_entities(M2.ents + underground_part, remove_one, n); e["fluid_mix"] = [a, b]; e["segment"] = [[math.floor(z["x"]), math.floor(z["y"])] for z in M2.ents]; return g
+            g = self.build_entities(M2.ents + underground_part, remove_one, n)
+            if remove_one: self.F[n]["components"] = [p for p in self.F[n]["components"] if (p[1], p[2]) != remove_one[0] or p[0] != e["entity_kind"]]      # its belt is off the map: while it stayed recorded, undoing did not put it back
+            e["fluid_mix"] = [a, b]; e["segment"] = [[math.floor(z["x"]), math.floor(z["y"])] for z in M2.ents]; return g
         raise CannotDo(f"no room in front of the input at {x},{y}")
 
     def _stock_chests(self, n): return [(math.floor(p[1]), math.floor(p[2])) for p in self.F[n].get("stock", ())] if n else []
@@ -2793,11 +2795,14 @@ class World(BlueprintLibrary, TrainManager):
         shorelines, _ = self._pumps_at(self.center_point(), 0, run_all=True)
         if not shorelines: return
         area_box = self._area_box_for(self._steam_entities(0, 0, k)[0]); enemy_nests = [e[:2] for e in self._enemies(seen_only=False)]; has_pump = self._has_pump()
-        map_layouts = {}
+        map_layouts = {}; failed_ones = []; searches = 0.0
         for dist, X, Y in self.nearby_sites(target_area, (-6, -1, span_width + 2, span_height + 2), area_box, shorelines=shorelines):
-            c = (X, Y + 12); ents, fin = self._steam_entities(X, Y, k); destination_site = (X, Y + 11, fin, Y + 13)
+            c = (X, Y + 12); ents, fin = self._steam_entities(X, Y, k); destination_site = (X, Y + 11, fin, Y + 13); tries = 0
             for sh in sorted(shorelines, key=lambda sh: abs(c[0] - sh[3][0]) + abs(c[1] - sh[3][1])):
                 z = sh[3]
+                # a site one tile away needs the same pipe: without this, a shore that cannot be reached was tried again for hours
+                if any(z == q and abs(c[0] - a) + abs(c[1] - b) < 16 for q, a, b in failed_ones): continue
+                if searches >= 40: raise CannotDo(f"looked for a way to bring water by pipe to the {len({(a, b) for _, a, b in failed_ones})} nearest places to that point, and found none. Send another near, leave it out for the best spot anywhere" + (', or use kind "solar"' if self.C.d["craft_recipes"].get("solar-panel", {}).get("ok") else ""))
                 if box_distance(z, (X + area_box[0], Y + area_box[1], X + area_box[2], Y + area_box[3])) > 320: continue
                 if not has_pump and self._extend_box(self._join_boxes((*z, z[0] + 1, z[1] + 1), destination_site)) > upper_cap: continue
                 g = (X // 64 * 64, Y // 64 * 64); key_name = (*g, *z)
@@ -2807,9 +2812,12 @@ class World(BlueprintLibrary, TrainManager):
                 else: M = map_layouts[key_name]
                 p = (math.floor(sh[0]), math.floor(sh[1]))
                 if p in M.ore_resource or any(box_distance(e, (*p, p[0] + 1, p[1] + 1)) < 40 for e in enemy_nests): continue
-                try: water_tiles, nb, _ = self._water_pipe(sh, c, ents, destination_site, upper_cap, M=M)
-                except CannotDo: continue
+                try: water_tiles, nb, trapped = self._water_pipe(sh, c, ents, destination_site, upper_cap, M=M)
+                except CannotDo: water_tiles, nb, trapped = None, 0, False
                 if water_tiles: yield dist, X, Y, sh, ents, water_tiles, nb; break
+                searches += .02 if trapped else 1      # a closed corner is noticed at once; the others take about a second
+                if not trapped: failed_ones.append((z, *c)); tries += 1
+                if tries >= 4: break      # better to try the next place than its farthest shores
 
     def _lab_science_packs(self):
         """Science packs the base produces, has unlocked, or already has in labs."""

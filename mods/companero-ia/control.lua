@@ -196,7 +196,8 @@ local function components(s, f, d)
   local completed_tasks, before_state = {}, {}
   local function load_amount(e) local o = {}; if e.type:find("belt") or e.type == "splitter" then for l = 1, e.get_max_transport_line_index() do for _, i in pairs(e.get_transport_line(l).get_detailed_contents()) do o[#o + 1] = { l, i.position, i.stack.name, i.stack.count } end end end return o end
   local loaded_ammo = {}; local function recall_state(e) loaded_ammo[#loaded_ammo + 1] = load_amount(e); before_state[#before_state + 1] = { name = e.name, position = e.position, direction = e.direction, force = f, type = e.type == "underground-belt" and e.belt_to_ground_type or nil } end
-  for _, c in pairs(d.remove_one or {}) do for _, e in pairs(s.find_entities_filtered{ position = { c[1], c[2] }, radius = 0.4, force = f }) do if e.type ~= "character" then recall_state(e); e.destroy{ raise_destroy = true } end end end
+  local old_belts = {}      -- they go back to stock
+  for _, c in pairs(d.remove_one or {}) do for _, e in pairs(s.find_entities_filtered{ position = { c[1], c[2] }, radius = 0.4, force = f }) do if e.type ~= "character" then recall_state(e); if e.type:find("belt") then old_belts[#old_belts + 1] = { name = e.name, items = loaded_ammo[#loaded_ammo] } end; e.destroy{ raise_destroy = true } end end end
   table.sort(d.ents, function(a, b) local function o(e) return e.change_setting and 2 or (e.name == "train-stop" or e.name == "gate" or e.name:find("signal$")) and 1 or 0 end return o(a) < o(b) end)
   for _, e in ipairs(d.ents) do
     local p = prototypes.entity[e.name]; local w, h = p.tile_width / 2 - .01, p.tile_height / 2 - .01
@@ -223,6 +224,7 @@ local function components(s, f, d)
     undo_mines()
     return { ok = false, wrong_ones = wrong_ones }
   end
+  for _, b in pairs(old_belts) do inventory_bag().insert{ name = b.name, count = 1 }; for _, i in pairs(b.items) do inventory_bag().insert{ name = i[3], count = i[4] } end end
   if d.enemy_attack then storage.enemy_attack = storage.enemy_attack or {}; for _, x in pairs(completed_tasks) do storage.enemy_attack[x.unit_number] = x end end
   if #mine_sites > 0 then
     local is_outside, l = {}, {}; for _, p in ipairs(mine_sites) do is_outside[p[1] .. "," .. p[2]] = true end
