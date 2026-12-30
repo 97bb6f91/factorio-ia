@@ -3,6 +3,7 @@ local terreno = require("terreno")
 local calculadora = script.active_mods["factorio-calc-ingame"] and require("calculadora")
 local tren = require("tren")
 local planoteca = require("planoteca")
+local tanques = require("tanques")
 local FL = math.floor
 
 -- La bolsa hace de mochila de la IA. En un mapa sin jugadores recibe lo mismo que le daría el juego a uno al empezar.
@@ -24,6 +25,7 @@ local function cofres(s, f)
 end
 local function lugares(s, f)
   local l = { bolsa() }
+  if storage.tanques_dev and storage.tanques_dev.valid then l[#l + 1] = storage.tanques_dev end
   for _, e in pairs(cofres(s, f)) do l[#l + 1] = e.get_inventory(defines.inventory.chest) end
   for _, p in pairs(f.players) do local v = p.get_main_inventory(); if v then l[#l + 1] = v end end
   -- Lo ya hecho que se acumula en una máquina se coge a mano, como haría un jugador; la máquina arranca de nuevo.
@@ -67,15 +69,41 @@ local function materiales(s, f)
   for _, t in pairs(sueltas(s, f)) do for _, i in pairs(t[1].get_contents()) do if i.name == t[2] and i.quality == "normal" then o[i.name] = (o[i.name] or 0) + i.count end end end
   return o
 end
-local function cobra(s, f, q)
+local function cobra(s, f, q, tan)
   local l = lugares(s, f)
+  local salud = tan and {} or nil
+  if salud and (q.tank or 0) > 0 then
+    for _, v in ipairs(l) do
+      for j = 1, #v do
+        if q.tank == 0 then break end
+        local p = v[j]
+        if p.valid_for_read and p.name == "tank" and p.quality.name == "normal" then
+          local n = math.min(p.count, q.tank); for _ = 1, n do salud[#salud + 1] = p.health or 1 end
+          q.tank = q.tank - n; if p.count == n then p.clear() else p.count = p.count - n end
+        end
+      end
+      if q.tank == 0 then break end
+    end
+  end
   for i in pairs(q) do for _, v in pairs(l) do if q[i] <= 0 then break end q[i] = q[i] - v.remove{ name = i, count = q[i] } end end
   local hay = false; for _, n in pairs(q) do if n > 0 then hay = true break end end
   if hay then
     for _, t in pairs(sueltas(s, f)) do local i = t[2]; if q[i] and q[i] > 0 then q[i] = q[i] - t[1].remove_item{ name = i, count = q[i], quality = "normal" } end end
   end
   local falta; for i, n in pairs(q) do if n > 0 then falta = falta or {}; falta[i] = n end end
-  return { ok = not falta, falta = falta }
+  return { ok = not falta, falta = falta, salud = salud }
+end
+
+tanques.devuelve = function(s, f, i)
+  local n = i.count - bolsa().insert(i)
+  if n > 0 then
+    for _, e in ipairs(cofres(s, f)) do i.count = n; n = n - e.insert(i); if n == 0 then break end end
+  end
+  if n > 0 then
+    local v = storage.tanques_dev or game.create_inventory(100); storage.tanques_dev = v
+    i.count = n; n = n - v.insert(i)
+    if n > 0 then v.resize(#v + math.ceil(n / prototypes.item[i.name].stack_size)); i.count = n; v.insert(i) end
+  end
 end
 
 -- Tecnologías que se desbloquean haciendo algo: el juego no cuenta lo que hace un programa, así que se cuenta aquí.
@@ -280,7 +308,7 @@ local function inutil(q) local l = storage.inutiles or {}; storage.inutiles = l;
 
 -- Lo que destruyen los enemigos se apunta con todo lo que hace falta para volver a ponerlo.
 script.on_event(defines.events.on_entity_died, function(ev)
-  local e = ev.entity; tren.perdida(e); if e.force.name ~= "player" or not e.unit_number or e.type == "character" or e.surface.name ~= "nauvis" then return end      -- solo se juega en Nauvis
+  local e = ev.entity; tanques.muere(e); tren.perdida(e); if e.force.name ~= "player" or not e.unit_number or e.type == "character" or e.surface.name ~= "nauvis" then return end      -- solo se juega en Nauvis
   if e.type == "locomotive" or e.type == "cargo-wagon" or e.type == "fluid-wagon" then tren.apunta_tren(e) end
   if storage.ataque and storage.ataque[e.unit_number] then storage.ataque[e.unit_number] = nil; storage.sin_fantasma = storage.sin_fantasma or {}; storage.sin_fantasma[e.unit_number] = true; return end
   local ok, r = pcall(function() return e.type == "assembling-machine" and e.get_recipe() or nil end); local l = storage.caidos or {}; storage.caidos = l
@@ -424,28 +452,31 @@ local function mete(s, f, d)
 end
 
 local function estado_ataque(s, f, d)
+  if d.tanques then return tanques.estado() end
   local v, cb, r, u = 0, 0, 0, 0
   for id, e in pairs(storage.ataque or {}) do
-    if e and e.valid then
+    if e and e.valid and e.name ~= "tank" then
       v = v + 1
       if e.get_inventory(defines.inventory.turret_ammo).get_item_count() > 0 then cb = cb + 1 end
       if r == 0 and s.count_entities_filtered{ force = "enemy", type = { "unit", "turret", "unit-spawner" }, position = e.position, radius = 18, limit = 1 } > 0 then r = 1 end
       if u == 0 and s.count_entities_filtered{ force = "enemy", type = "unit", position = e.position, radius = 18, limit = 1 } > 0 then u = 1 end
-    else storage.ataque[id] = nil end
+    elseif not (e and e.valid) then storage.ataque[id] = nil end
   end
   return { v = v, cb = cb, r = r, u = u }
 end
 
 local function recoge_ataque(s, f, d)
+  if d.tanques then return tanques.fin() end
   local b, n, antes, desp, dev = bolsa(), 0, {}, {}, {}
   for _, i in pairs(b.get_contents()) do if i.quality == "normal" then antes[i.name] = (antes[i.name] or 0) + i.count end end
   local a = storage.ataque or {}; storage.ataque = {}
-  for _, e in pairs(a) do
+  for id, e in pairs(a) do
     if e and e.valid and e.force == f then
-      if e.mine{ inventory = b, force = true, raise_destroyed = true } then n = n + 1 else e.destroy{ raise_destroy = true } end
+      if e.name == "tank" then storage.ataque[id] = e
+      elseif e.mine{ inventory = b, force = true, raise_destroyed = true } then n = n + 1 else e.destroy{ raise_destroy = true } end
     end
   end
-  if d.fin then storage.ataque = nil; storage.sin_fantasma = nil end
+  if d.fin and not next(storage.ataque) then storage.ataque = nil; storage.sin_fantasma = nil end
   for _, i in pairs(b.get_contents()) do if i.quality == "normal" then desp[i.name] = (desp[i.name] or 0) + i.count end end
   for k, v in pairs(desp) do local dif = v - (antes[k] or 0); if dif > 0 then dev[k] = dif end end
   return { n = n, devuelto = dev }
@@ -475,10 +506,11 @@ end end
 remote.add_interface("companero_ia", {
   planos = con(function(s, f, d) return planoteca.lista(d) end), pon_plano = con(function(s, f, d) return planoteca.pon(s, f, d, limpia) end), quita_plano = con(planoteca.quita), vale_plano = con(function() return planoteca.vale(script) end), ficha = con(function(s, f, d) return planoteca.ficha(d) end),
   zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), estado_ataque = con(estado_ataque), recoge_ataque = con(recoge_ataque), fabrica = con(fabrica), mete = con(mete),
+  plan_tanques = con(tanques.plan), coloca_tanques = con(tanques.coloca), activa_tanques = con(tanques.activa),
   tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), semaforos_antes = con(tren.semaforos_antes), cambia_semaforos = con(function(s, f, d) return tren.cambia_semaforos(s, f, d, bolsa(), cobra) end), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
   repara_trenes = con(function(s, f, d) return tren.repara(s, f, d, bolsa()) end),
   materiales = con(function(s, f) return materiales(s, f) end),
-  cobra = con(function(s, f, d) local r = cobra(s, f, d.q); local b = bolsa() for i, n in pairs(d.sale or {}) do local k = b.insert{ name = i, count = n } if k < n then for _, e in pairs(cofres(s, f)) do if k >= n then break end k = k + e.insert{ name = i, count = n - k } end end end if d.tiempos then mano(d.cuenta, d.tiempos) end return { falta = r.falta, nuevas = apunta(s, f, d.cuenta or {}) } end),
+  cobra = con(function(s, f, d) local r = cobra(s, f, d.q, d.tanques); local b = bolsa() for i, n in pairs(d.sale or {}) do local k = b.insert{ name = i, count = n } if k < n then for _, e in pairs(cofres(s, f)) do if k >= n then break end k = k + e.insert{ name = i, count = n - k } end end end if d.tiempos then mano(d.cuenta, d.tiempos) end return { falta = r.falta, salud = r.salud, nuevas = apunta(s, f, d.cuenta or {}) } end),
   mano = con(function() return mano() end),
   -- En un mapa recién creado, sin jugadores, se explora el principio como haría uno al llegar.
   empieza = con(function(s, f)

@@ -239,7 +239,7 @@ class Mundo(Planoteca, Trenes):
     @staticmethod
     def _aviso_hechas(hechas):
         return ". What was crafted stays in stock: " + ", ".join(f"{n:g} {i}" for i, n in hechas.items()) if hechas else ""
-    def _paga(self, cuenta, tope=True, al_colocar=False):
+    def _paga(self, cuenta, tope=True, al_colocar=False, tanques=False):
         if self.debe: self.debe = self.mod("cobra", q=self.debe).get("falta") or {}
         if self.debe: raise NoSePuede("something already placed is not fully paid: first get " + ", ".join(f"{n} {i}" for i, n in self.debe.items()))
         c = {i: n for i, n in cuenta.items() if n > 0}
@@ -275,13 +275,15 @@ class Mundo(Planoteca, Trenes):
         prepara.hecho = bool(hecho)
         def cobra_hecho():
             if not c: return
+            extra = {"tanques": True} if tanques else {}
             if al_colocar and hecho:
-                r = self.mod("cobra", q=g, sale=sobra, cuenta=hecho, tiempos=tiempos); self.debe = r.get("falta") or {}; self.nuevas += r["nuevas"] or []; return
-            r = self.mod("cobra", q=dict(c)); self.debe = r.get("falta") or {}
+                r = self.mod("cobra", q=g, sale=sobra, cuenta=hecho, tiempos=tiempos, **extra); self.debe = r.get("falta") or {}; self.nuevas += r["nuevas"] or []; return r
+            r = self.mod("cobra", q=dict(c), **extra); self.debe = r.get("falta") or {}
             for i, n in c.items():
                 if self.hechas_mano.get(i):
                     self.hechas_mano[i] -= min(self.hechas_mano[i], n)
                     if not self.hechas_mano[i]: self.hechas_mano.pop(i, None)
+            return r
         return g, prepara, cobra_hecho
     def paga(self, cuenta, tope=True):
         g, prepara, cobra_hecho = self._paga(cuenta, tope)
@@ -2857,9 +2859,65 @@ class Mundo(Planoteca, Trenes):
                 if len(S) == k: return S
                 if len(S) > len(mejor): mejor = S
         return mejor
-    def limpia_nidos(self, n, k, corre):
+    def _ataque_tanques(self, k, corre, caja, grupo, lejos, max_min):
+        estado = lambda: self.mod("estado_ataque", tanques=True)
+        if estado().get("fase") == "ataque": raise NoSePuede("a tank attack is already running")
+        def plan():
+            st = self.mod("plan_tanques", k=k, caja=caja, grupo=grupo, lejos=lejos)
+            if st.get("error"): raise NoSePuede(st["error"])
+            corre(10 / 60, lambda: estado().get("fase") != "plan")
+            st = estado()
+            if st.get("error"): raise NoSePuede(st["error"])
+            if st.get("fase") != "listo": raise NoSePuede("no tank route to the enemy group")
+            return st
+        try:
+            st = plan(); T = self.mod("materiales") or {}; energia = st["combustibles"]
+            primero = {"rocket-fuel": 0, "solid-fuel": 1, "coal": 2}
+            orden = sorted(energia, key=lambda i: (primero.get(i, 3), -energia[i], i))
+            disponible = {i: T.get(i, 0) for i in orden}; combustible, deficits = [], []
+            for largo in st["largos"]:
+                falta = 600_000 * (60 * max_min + max(30, largo / 8)); carga = {}
+                for i in orden:
+                    q = min(disponible[i], math.ceil(falta / energia[i]))
+                    if q: carga[i] = q; disponible[i] -= q; falta = max(0, falta - q * energia[i])
+                    if not falta: break
+                combustible.append(carga); deficits.append(falta)
+            normal, explosiva = "cannon-shell", "explosive-cannon-shell"
+            bala = next((b for minimo in (60, 20) for b in (normal, explosiva) if T.get(b, 0) >= minimo * k), normal)
+            hay = T.get(bala, 0); cantidades = (min(60 * k, hay),) if hay >= 20 * k else (60 * k, 20 * k)
+            fuentes = [i for i in orden if i in ("rocket-fuel", "solid-fuel", "coal", "wood") and self.C.receta(i)] if any(deficits) else [None]
+            if not fuentes: raise NoSePuede("not enough burnable fuel for the tank trip")
+            ultimo = None
+            for total in cantidades:
+                for fuel in fuentes:
+                    cargas = [dict(c) for c in combustible]
+                    for c, falta in zip(cargas, deficits):
+                        if falta: c[fuel] = c.get(fuel, 0) + math.ceil(falta / energia[fuel])
+                    pide = Counter({"tank": k, bala: total})
+                    for c in cargas: pide.update(c)
+                    try: gasto, prepara, cobra = self._paga(pide, al_colocar=True, tanques=True)
+                    except NoSePuede as e: ultimo = e; continue
+                    break
+                else: continue
+                break
+            else: raise ultimo
+            prepara()
+            if prepara.hecho: plan()
+            T = self.mod("materiales") or {}
+            if any(T.get(i, 0) < q for i, q in gasto.items()): raise NoSePuede("stock changed while preparing the tank attack")
+            r = self.mod("coloca_tanques", bala=bala, cargas=cargas, combustible=orden, municion=[total // k + (i < total % k) for i in range(k)])
+            if r.get("error"): raise NoSePuede(r["error"])
+            pago = cobra()
+            self.mod("activa_tanques", salud=pago.get("salud") or [], limite=round(max_min * 3600))
+            corre(max_min + 2, lambda: estado().get("fase") != "ataque")
+            return estado()
+        finally:
+            self.mod("recoge_ataque", tanques=True, fin=True)
+    def limpia_nidos(self, n, k, corre, tanques=False):
         """Destruye un grupo de nidos y gusanos conocidos cerca de la construcción n, avanzando con oleadas de k torretas que se recogen al terminar."""
-        if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 20: raise NoSePuede("turrets must be an integer between 1 and 20")
+        maximo = 4 if tanques else 20
+        if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= maximo: raise NoSePuede(f"{'tanks' if tanques else 'turrets'} must be an integer between 1 and {maximo}")
+        if tanques and (t := self._bloqueado("tank")): raise NoSePuede("tank is not unlocked yet" + t)
         punto = None if n in self.F else tuple(int(v) for v in n.split(",")); alcance = 60 if punto else 150      # un punto del mapa: solo lo que hay allí
         x0, y0, x1, y1 = punto * 2 if punto else self.F[n]["caja"]; cx, cy = self.centro() if punto else ((x0 + x1) / 2, (y0 + y1) / 2)
         dist_c = lambda x, y: math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1))
@@ -2878,6 +2936,17 @@ class Mundo(Planoteca, Trenes):
         es_de = lambda e, L: any(e[4] == g[4] and math.dist(e[:2], g[:2]) < .5 for g in L)
         quedan = lambda en: [g for g in grupo if es_de(g, en)]
         MAX_MIN = 6.0; ataque_min = 0.0
+        quienes = lambda L: ", ".join(f"{c} {nom}" for nom, c in Counter(e[4] for e in L).most_common())
+        if tanques:
+            orden = sorted(grupo, key=lambda e: lejos_de(*e[:2])); hasta = lambda c: math.hypot(max(c[0] - seed[0], 0, seed[0] - c[2]), max(c[1] - seed[1], 0, seed[1] - c[3]))
+            sale = min([f["caja"] for f in self.F.values()] or [list(self.centro()) * 2], key=hasta) if punto else self.F[n]["caja"]; lejos = hasta(sale)      # a un punto van desde lo más cercano que haya
+            st = self._ataque_tanques(k, corre, sale, orden, lejos > 150, MAX_MIN)
+            vivos = quedan(self._enemigos()); bajas = [e for e in grupo if e not in vivos]
+            resultado = "CLEARED:" if not vivos else "STOPPED:"
+            salud = ", ".join(f"{s:.1%}" for s in st.get("salud") or []) or "none"
+            return (f"{resultado} destroyed {quienes(bajas) or 'none'} near {n} ({st['ticks'] / 3600:.1f} min). "
+                    f"Still standing: {quienes(vivos) or 'none'}. Lost {st['perdidos']} tank{'s' if st['perdidos'] != 1 else ''}, used {st['tiros']} {st['bala']}. "
+                    f"Returned tank health: {salud}. {st['motivo']}." + (f" There were up to {st['bichos']} biters and spitters around a tank at once: that many destroy tanks in seconds, and waves of many gun turrets hold better against them." if st["perdidos"] and (st.get("bichos") or 0) >= 20 else ""))
         vivos, saltados, olas, sin_baja, perdidas, usadas = list(grupo), set(), 0, 0, 0, Counter()
         motivo, ult_bala, bichos = "", "firearm-magazine", 0
         # una reserva para varias oleadas antes de empezar: si se para a fabricar entre una y otra, el nido se rehace y se pierde lo ganado
@@ -2933,7 +3002,6 @@ class Mundo(Planoteca, Trenes):
         finally:
             self.mod("recoge_ataque", fin=True)
         el = ataque_min; en_fin = self._enemigos(); vivos = quedan(en_fin)
-        quienes = lambda L: ", ".join(f"{c} {nom}" for nom, c in Counter(e[4] for e in L).most_common())
         bal_txt = ", ".join(f"{c} {b}" for b, c in usadas.items() if c) or f"0 {ult_bala}"
         otros = [e for e in en_fin if not es_de(e, grupo) and dist_c(e[0], e[1]) <= alcance]
         mas = f" ({len(otros)} more known enemy nests or worms remain within {alcance} tiles of {n}.)" if otros else ""
