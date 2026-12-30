@@ -1,6 +1,6 @@
 """Arranca llama-server y enseña en directo todo lo que piensa y escribe el modelo, con el ritmo limitado si se pide.
 El jugador habla con este programa en la dirección de [modelo] url, y este con llama-server en el puerto siguiente."""
-import ctypes, json, os, pathlib, re, select, signal, socket, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import collections, ctypes, json, os, pathlib, re, select, shutil, signal, socket, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import config
 from .bucles import en_bucle, notas
@@ -12,6 +12,27 @@ def _congela(si):
     if sys.platform == "win32": (ctypes.windll.ntdll.NtSuspendProcess if si else ctypes.windll.ntdll.NtResumeProcess)(ctypes.c_void_p(int(srv._handle)))
     else: srv.send_signal(signal.SIGSTOP if si else signal.SIGCONT)
 turno = threading.Lock()   # una conversación cada vez, para que se pueda leer
+
+class Barra:
+    """La última línea de la terminal, fija: el texto pasa por encima y aquí se ve cómo va. No se escribe en el archivo ni la ve el modelo."""
+    def __init__(self): self.p, self.tam, self.ult, self.nombre, self.turno, self.v = sys.__stdout__, None, 0, "", 0, collections.deque()
+    def _coloca(self):
+        w, h = shutil.get_terminal_size()
+        if (w, h) != self.tam: self.p.write(f"\n\x1b[A\x1b7\x1b[1;{h - 1}r\x1b8"); self.tam = (w, h)      # solo se desplaza lo de encima
+    def pinta(self, texto, ya=False):
+        if not (self.p and self.p.isatty()) or not ya and time.time() - self.ult < .2: return
+        self.ult = time.time(); self._coloca(); w, h = self.tam; s = f" {self.nombre}  |  {texto}"[:w - 1]
+        self.p.write(f"\x1b7\x1b[{h};1H\x1b[0;97;44m{s:<{w - 1}}\x1b[0m\x1b8"); self.p.flush()
+    def empieza(self): self.turno += 1; self.t0 = time.time(); self.v.clear(); self.pinta(f"turno {self.turno}  |  leyendo...", True)
+    def ficha(self, n, modo):
+        ya = time.time(); self.v.append((ya, n))
+        while ya - self.v[0][0] > 2: self.v.popleft()
+        s = ya - self.v[0][0]; r = f"{(n - self.v[0][1]) / s:.0f}" if s > .3 else "..."
+        self.pinta(f"turno {self.turno}  |  {'PIENSA' if modo[0] == 'r' else 'RESPONDE'}  |  {r} tok/s  |  {n} tokens  |  {ya - self.t0:.0f} s")
+    def acaba(self, tim, n): self.pinta(f"turno {self.turno}  |  esperando al juego  |  el turno anterior: {tim.get('predicted_per_second', 0):.0f} tok/s, {n} tokens, {time.time() - self.t0:.0f} s", True)
+    def quita(self):
+        if self.tam: self.p.write(f"\x1b7\x1b[r\x1b[{self.tam[1]};1H\x1b[2K\x1b8"); self.p.flush(); self.tam = None
+barra = Barra()
 
 class P(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -43,7 +64,7 @@ class P(BaseHTTPRequestHandler):
                         t = c["delta"].get(k)
                         if t:
                             if modo != k: print(f"\n{col}[{'PIENSA' if k[0]=='r' else 'RESPONDE'}] ", end=""); modo = k
-                            msg[k] += t; n += 1; print(t, end="", flush=True)
+                            msg[k] += t; n += 1; print(t, end="", flush=True); barra.ficha(n, k)
                             if ritmo:
                                 prev = max(prev + 1 / ritmo, time.time() - .5) if prev else time.time(); sobra = prev - time.time()
                                 if sobra > .02:
@@ -62,6 +83,7 @@ class P(BaseHTTPRequestHandler):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         d.update(stream=True, stream_options={"include_usage": True})
         with turno:
+            barra.empieza()
             print(f"\n{AZUL}{'='*70}\n{time.strftime('%H:%M:%S')} >>> {d['messages'][-1]['content']}\n{'='*70}{FIN}", flush=True)
             try:
                 msg, uso, fin, tim = self._genera(d)
@@ -74,6 +96,7 @@ class P(BaseHTTPRequestHandler):
                     msg, uso2, fin, tim = self._genera(d)
                     uso = {"completion_tokens": uso.get("completion_tokens", 0) + uso2.get("completion_tokens", 0), "cortes_por_bucle": 1, "corte": uso["corte"] + (f"; al responder, otra vez: {uso2['corte']}" if uso2.get("corte") else "")}
                     msg["reasoning_content"] = cortado["reasoning_content"] + "\n[CUT: LOOP]\n" + msg["reasoning_content"]
+                barra.acaba(tim, uso.get("completion_tokens", 0))
             except ConnectionAbortedError as e: print(f"{FIN}\n### {e}", flush=True); return
             except Exception as e:
                 if isinstance(e, urllib.error.HTTPError): e = f"{e}: {e.read()[:400].decode(errors='replace')}"
@@ -98,7 +121,7 @@ def arranca():
     if u.hostname not in ("127.0.0.1", "localhost"): raise Falta("Este comando es para un modelo en tu equipo, pero [modelo] url apunta a " + str(u.hostname))
     for k in ("llama_server", "modelo"):
         if not pathlib.Path(c[k] or "?").exists(): raise Falta(f"Escribe en config.toml, en [local], la ruta de '{k}'.")
-    RESULTADOS.mkdir(exist_ok=True); reg = RESULTADOS / "llama-server.log"
+    barra.nombre = pathlib.Path(c["modelo"]).stem[:40]; RESULTADOS.mkdir(exist_ok=True); reg = RESULTADOS / "llama-server.log"
     print(f"Cargando {pathlib.Path(c['modelo']).name}...", flush=True)
     srv = subprocess.Popen([c["llama_server"], "-m", c["modelo"], "--host", "127.0.0.1", "--port", str(p + 1), "-c", str(c["contexto"]), "--parallel", "1", "--jinja", "--reasoning-budget", "16384",
                             "--reasoning-budget-message", "\nNo more thinking space. I give my best answer now.\n", *map(str, c["argumentos"])], stdout=open(reg, "w"), stderr=subprocess.STDOUT)
@@ -111,6 +134,7 @@ def arranca():
         ThreadingHTTPServer(("127.0.0.1", p), P).serve_forever()
     except KeyboardInterrupt: pass
     finally:
+        barra.quita()
         try: _congela(False)
         except Exception: pass
         srv.terminate()

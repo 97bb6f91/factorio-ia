@@ -30,9 +30,9 @@ class ZonaObra:
     def orden(self, caja):
         return distancia_caja(self.punto, caja), math.dist(self.punto, ((caja[0] + caja[2]) / 2, (caja[1] + caja[3]) / 2))
     @staticmethod
-    def comprueba(d=None, limite=150):
+    def comprueba(d=None, limite=150, en=None):
         if d is None: raise NoSePuede("there is no valid spot on the explored map for the requested area")
-        if d > limite: raise NoSePuede(f"no valid spot within {limite} tiles of the requested point; the closest is {d:.1f} tiles away")
+        if d > limite: raise NoSePuede(f"no valid spot within {limite} tiles of the requested point; the closest is {d:.0f} tiles away" + (f", around ({en[0]:.0f},{en[1]:.0f}). Send that point as near to use it, or leave near out for the best free spot anywhere" if en else ""))
 
 LEE = '''local fl0=math.floor local s=game.surfaces.nauvis local A={{%d,%d},{%d,%d}} local propias=%s local o={b={},r={},t={},u={},q={},f={},m={},agua={},p={}}
 local minas=%s local huella_mineral=%s
@@ -1698,7 +1698,7 @@ class Mundo(Planoteca, Trenes):
 
     def sitios_en_zona(self, zona, hueco, caja):
         for dist, X, Y in self.sitios_cerca(zona, hueco, caja):
-            zona.comprueba(dist); yield X, Y
+            zona.comprueba(dist, en=(X + (caja[0] + caja[2]) / 2, Y + (caja[1] + caja[3]) / 2)); yield X, Y
         zona.comprueba()
     def sitios(self, w, h, cerca=(), izq=22, centro=None, centrado=False, dist_nidos=40):
         """Esquinas para un bloque de w x h alrededor de 'centro' o de la base. 'cerca': puntos de los que se va a alimentar."""
@@ -2521,7 +2521,7 @@ class Mundo(Planoteca, Trenes):
             return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n, zona)} {ag}.{luz_b} It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", dict(g)
         if zona:
             for dist, X, Y, sh, ents, agua, nb in self._vapor_cerca(k, ancho, alto, tope, zona):
-                zona.comprueba(dist)
+                zona.comprueba(dist, en=(X, Y))
                 try: return coloca(X, Y, sh, ents, agua, nb, True, math.dist((X, Y + 12), sh[3]) <= 60)
                 except NoSePuede as e:
                     if not e.mal: raise
@@ -2821,7 +2821,7 @@ class Mundo(Planoteca, Trenes):
         opciones = [candidatos(c) for c in ((filas, filas[1:]) if cuatro else (filas[1:],))]
         sitios = heapq.merge(*opciones, key=lambda q: q[0]) if zona else (q for c in opciones for q in c)
         for dist, X, Y, cintas, y0, y1, w, h in sitios:
-            if zona: zona.comprueba(dist)
+            if zona: zona.comprueba(dist, en=(X + w / 2, Y + (y0 + y1) / 2))
             else:
                 caja = (X - 19, Y + y0, X + w - 1, Y + y1); M = self._mapa_labs(caja, en)
                 if self._libre(M)(M.lleno)(X - 19, Y + y0, w + 19, h): continue

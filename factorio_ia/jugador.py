@@ -483,7 +483,10 @@ class Partida:
         return self.W.cintas_pagables()
     def coloca(self):
         """La fábrica que acaba de pasar la prueba se paga y se pone en el sitio libre mejor situado."""
-        n, t = self._coloca(self.H, zona=self._zona_obra(self.H.cerca))
+        try: n, t = self._coloca(self.H, zona=self._zona_obra(self.H.cerca))
+        except NoSePuede as e:
+            if "no valid spot" in str(e): self.H.cerca = None      # ahí no cabe: el siguiente build sin near es libre
+            raise
         if n: self.H.cerca = None
         return t
     def _coloca(self, H, cerca=None, zona=None):
