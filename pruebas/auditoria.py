@@ -1447,6 +1447,18 @@ def con_juego(J, mira):
         mira("connect: a una entrada tapada dice que no a la primera, sin probar desde cada casilla", "no free path" in r_ and len(veces_) <= 8, (r_, len(veces_)))
     finally:
         mun_.Mapa.larga = larga_; W.F.clear(); W.F.update(Fv_); W.guarda(); W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_v)
+    # TUBO PISADO: en este mapa el buscador abarataba un tramo y el camino pasaba dos veces por la misma casilla, con el tubo cortado ahí
+    import random as rnd_
+    from factorio_ia.unir import Plano as Pl_
+    pis_ = []
+    for k_ in range(80, 100):
+        r_ = rnd_.Random(k_); P_ = Pl_(); P_.limites = (0, 0, 44, 30); a_, b_ = (1, r_.randint(1, 29)), (43, r_.randint(1, 29))
+        for _ in range(r_.randint(10, 60)): p_ = r_.randint(3, 41), r_.randint(0, 30); q_ = r_.choice(((1, 0), (0, 1))); P_.lleno |= {(p_[0] + q_[0] * i, p_[1] + q_[1] * i) for i in range(r_.randint(1, 14))}
+        P_.lleno -= {a_, b_}
+        try: P_.tubo("water", {a_}, {b_}, "water")
+        except Exception: continue
+        if max(Counter((e["x"], e["y"]) for e in P_.ents).values()) > 1: pis_.append(k_)
+    mira("tubos: ninguna tubería pone dos piezas en la misma casilla", not pis_, pis_)
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

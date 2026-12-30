@@ -58,7 +58,7 @@ class Plano:
             else: self.pon({"name": tipo, "x": st[0][0] + .5, "y": st[0][1] + .5, "dir": st[1], "id": nom})
             st = (c, d)
 
-    def tubo(self, red, desde, hasta, nom, limite=0):
+    def tubo(self, red, desde, hasta, nom, limite=0, veta=frozenset()):
         """Une con tubos el conjunto de casillas 'desde' con cualquiera de 'hasta' (las dos son tubos de la misma red)."""
         ajeno = lambda c: any(self.tubos.get((c[0] + a, c[1] + b), red) != red for a, b in PASO.values())
         libre = lambda c: self.dentro(c) and c not in self.lleno and not ajeno(c)
@@ -82,12 +82,23 @@ class Plano:
                     for j in range(2, SALTO_TUBO + 1):
                         if any((d % 8, (n[0] + dx * i, n[1] + dy * i)) in self.tubo_bajo for i in range(j + 1)): break
                         s = (n[0] + dx * j, n[1] + dy * j); z = (s[0] + dx, s[1] + dy)
-                        if self.dentro(s) and s not in self.lleno and s not in propias and z not in propias and (z in hasta or libre(z)): ops.append((z, 5 + j * .3, (n, s, d)))
+                        if self.dentro(s) and s not in self.lleno and s not in propias and z not in propias and (z in hasta or libre(z)) and (n, s) not in veta: ops.append((z, 5 + j * .3, (n, s, d)))
                 for z, q, bajo in ops:
                     if g + q < coste.get(z, 1e9):
                         coste[z] = g + q; de[z] = (c, bajo); k += 1; heapq.heappush(cola, (g + q + h(z), g + q, k, z))
         self.pasos = pasos
         if fin is None: raise NoSeUne(nom)
+        # al abaratar una casilla cambia por dónde se llega a ella, y lo que salía de ahí puede acabar pisando el camino nuevo: dos piezas en la misma casilla cortan el tubo. Se busca otra vez sin ese salto
+        z, pisa, bajo_mio, saltos, vis = fin, {fin}, set(), [], set()
+        while z in de and z not in vis:
+            vis.add(z); c, b = de[z]; nuevas = [c, *(b[:2] if b else ())]
+            if b: saltos.append(b)
+            eje = {(b[2] % 8, (x, y)) for (ax, ay), (bx, by) in (sorted(b[:2]),) for x in range(ax, bx + 1) for y in range(ay, by + 1)} if b else set()
+            if len(set(nuevas)) < len(nuevas) or pisa & set(nuevas) or eje & bajo_mio:
+                choca = [q for q in saltos if set(q[:2]) & (pisa & set(nuevas)) or q is b]
+                if not choca or len(veta) >= 60: raise NoSeUne(nom)
+                return self.tubo(red, desde, hasta, nom, limite, veta | {q[:2] for q in choca})
+            pisa.update(nuevas); bajo_mio |= eje; z = c
         trazo = []
         z = fin
         while z in de:
