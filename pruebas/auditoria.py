@@ -2164,6 +2164,25 @@ def con_juego(J, mira):
         t_ = J._en_tu_base("battery"); mira("tres: y si nadie lo toca también", "None of your constructions makes it or takes it" in t_ and J._en_tu_base("esto no existe") == "", t_)
         W.F.pop("F81"); W.F.pop("F82"); J.fallos = fa_; t_ = J.estado(); mira("tres: el estado anuncia el cohete listo", "ROCKET READY: the rocket of F83 is built and waiting. Use launch with factory F83." in t_, t_[:300])
     finally: J.fallos, W.estado_silo = fa_, es_; W.F.clear(); W.F.update(Ft_); W.guarda()
+    # mensajes que hicieron perder turnos a los modelos locales
+    from types import SimpleNamespace as SN_; H_, cu_, bl_, lb_g = J.H, W.cuentas, W._bloqueado, J._labs_guardados
+    try:
+        J.H = SN_(pide=("automation-science-pack", 10, [])); r_ = {"steps": [{"make": "lab", "machine": "assembling-machine-1", "count": 1}]}
+        t_ = J._de_que_plan(r_, "PLAN REJECTED: no step makes automation-science-pack, which is what was ordered"); mira("claro: build dice de qué plan habla y cómo se pone un laboratorio", "10/min of automation-science-pack" in t_ and "requirements for lab first" in t_ and "use the labs action" in t_, t_)
+        t_ = J._de_que_plan(r_, "PLAN REJECTED: iron-plate is needed. Only these come from outside: coal"); mira("claro: build dice cómo traer algo de fuera", '"available"' in t_ and "add a step" in t_, t_)
+        J.H = H_
+        def no_(f, *q):
+            try: f(*q); return ""
+            except Exception as e: return str(e)
+        W.cuentas = lambda *q, **z: ({}, {}, 0, {}); W._bloqueado = lambda i: " [LOCKED]"; t_ = no_(J._fabrica, "boiler", 1); mira("claro: craft dice que está sin abrir", "not unlocked yet" in t_ and "furnace" not in t_, t_)
+        W._bloqueado = lambda i: ""; t_ = no_(J._fabrica, "iron-plate", 5); mira("claro: craft dice que falta el horno", "needs a stone-furnace" in t_, t_)
+        t_ = no_(J._fabrica, "sulfur", 5); mira("claro: craft dice que va en máquina", "only in a machine" in t_, t_)
+        W.cuentas = lambda *q, **z: ({}, {}, 0, {"stone": 5}); t_ = no_(J._fabrica, "stone-furnace", 1); mira("claro: craft dice que se recoja", "missing 5 stone: gather it first" in t_, t_)
+        W.cuentas = cu_
+        t_ = J.ejecuta({"action": "connect", "item": "coal", "to": "F1", "from": "stock"}); mira("claro: connect no sale del almacén", "cannot start from the stock" in t_ and "feed" in t_, t_)
+        t_ = J.ejecuta({"action": "connect", "item": "coal", "to": "F9999", "from": "base"}); mira("claro: from base se entiende", "unknown construction BASE" not in t_, t_)
+        mira("claro: near con paréntesis", vars(J._zona_obra("(30,-9)")) == vars(J._zona_obra("30,-9")), vars(J._zona_obra("(30,-9)")))
+    finally: J.H, W.cuentas, W._bloqueado = H_, cu_, bl_
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

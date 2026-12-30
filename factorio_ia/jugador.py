@@ -299,7 +299,7 @@ class Partida:
             largos = ", ".join(f"{i} {mano['hechas'][i]:.0f}" for i, _ in Counter(mano["tiempos"]).most_common(4)); l.append(f"Hand crafting in the last hour: {mano['segundos'] / 60:.0f} min ({largos}).")
         if (n_t := self._terminadas()): l.append(n_t)
         l.append(f"Research: {d['inv'][0]} at {d['inv'][1]}%; queue: {', '.join(l_(d['cola'])) or 'empty'}." if d.get("inv") else "Research: NOTHING is being researched; the queue is empty.")
-        labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else "Labs: none.")
+        labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else f"Labs: none on the map{self._labs_guardados()}; place them with the labs action.")
         if tot and d_(d.get("gasta")):
             d["mayoria_sin_sitio"] = []; d["sin_sitio"] = self._sin_sitio(d, d["mayoria_sin_sitio"])
             if d["mayoria_sin_sitio"]: d["ciencias_hechas"] = list(self.W._ciencias_labs()[0])
@@ -309,7 +309,7 @@ class Partida:
         l.append("Technologies available now to research, grouped by the science packs they use up (x10 = 10 packs of each):"); l += [f"- use {k.replace('+', ' + ')} packs: {', '.join(v)}" for k, v in d_(d["tec"]).items()] or ["- none"]
         cf = self.C.d.get("con_fluido") or {}; d["hacer"] = [h + (" [no tool of yours can do this]" if h.startswith(tuple(f"{h.split(' (')[0]} (mine-entity {n} {o})" for o in cf for n in [h.split("mine-entity ")[-1].split(" ")[0]])) else "") for h in l_(d["hacer"])]      # menas que piden un fluido: mine no las saca
         if l_(d["hacer"]): l.append("Technologies unlocked by doing something: " + ", ".join(d["hacer"]))
-        l.append("Production (made / used per minute, last 10 min): " + ("; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:38]) or "nothing"))
+        l.append("Production (made / used per minute, average of the last 10 min, hand work included): " + ("; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:38]) or "nothing"))
         l.append("Machines by recipe at this very moment, base and your factories together (working/total). Idle with enough made is good: they start again by themselves when somebody takes more: " + ("; ".join(f"{k} {v['w']}/{v['n']}" + (f" ({v['falta']} lack {', '.join(d_(v.get('pide'))) or 'input'})" if v["falta"] else "") + (f" ({v['llena']} idle, enough made)" if v["llena"] else "") for k, v in sorted(d_(d["maq"]).items(), key=lambda q: -q[1]["n"])) or "none"))
         muda = f" Another {d['muda']:.1f} MW is built but gives nothing: its engines get no steam or are not connected." if d.get("muda") else ""
         mj = lambda v: f"{v:.0f}" if v >= 10 else f"{v:.1f}"
@@ -433,7 +433,7 @@ class Partida:
         if largo() and breves: cambia("These others work, with everything connected and nothing stopped:", "These others work, with everything connected and nothing stopped: " + "; ".join(f"{n} {'solar' if self._es_solar(self.W.F[n]) else self.W.F[n]['item'] if self.W.F[n]['clase'] in ('factory', 'mine', 'train') else self.W.F[n]['clase']}" for n in breves) + "." + ver)
         if largo() and len(vetas) > 6: cambia("Free ore patches known", "Free ore patches known in the explored map (no drills of yours on them): " + "; ".join(vetas[:6]) + f"; and {len(vetas) - 6} more. mine uses the nearest one with room.")
         if largo() and len(otras) > 4: cambia("Other free resources known", "Other free resources known in the explored map (mine places pumpjacks on fluid wells; no tool sets up fluid-mined ores, so the player has to set those up): " + "; ".join(otras[:4]) + f"; and {len(otras) - 4} more.")
-        if largo() and len(l_(d["flujo"])) > 15: cambia("Production ", f"Production (made / used per minute, last 10 min), top 15 of {len(l_(d['flujo']))}: " + "; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:15]))
+        if largo() and len(l_(d["flujo"])) > 15: cambia("Production ", f"Production (made / used per minute, average of the last 10 min, hand work included), top 15 of {len(l_(d['flujo']))}: " + "; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:15]))
         if largo() and len(M) > 15: cambia("Stock", f"Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts), the 15 largest of {len(M)} kinds: " + ", ".join(f"{a} {b}" for a, b in M[:15]))
         if largo() and d_(d["tec"]):
             for k, v in d_(d["tec"]).items():
@@ -709,7 +709,10 @@ class Partida:
         if k == "requirements" and self.C.id(a["item"]) == "rocket-part": return self.C.requisitos(a["item"], a["per_min"], a.get("available"))
         if k == "labs": return self._g(W.laboratorios(a["count"], self.corre, *args_zona))
         if k == "connect":
-            it = self.item(a["item"]); to = a["to"].strip(); low = to.lower(); lab = low.startswith("lab"); stk = low in ("stock", "chest", "chests"); d = self.W.J(ESTADO) if lab else {}; t = self._linea(it, "labs" if lab else "stock" if stk else self.fab(to), self.fab(a["from"]) if a.get("from") else None); v, w, tot = self.ritmo(d)
+            it = self.item(a["item"]); de_ = str(a.get("from") or "").strip().lower()
+            if de_ == "base": a = {**a, "from": None}      # sin "from" ya se busca en la base
+            elif de_ in ("stock", "chest", "chests", "inventory"): raise NoSePuede(f"connect lays a belt or a pipe, and it cannot start from the stock. Put {it} in by hand with feed, or make a steady source of it (mine or a factory) and connect that one")
+            to = a["to"].strip(); low = to.lower(); lab = low.startswith("lab"); stk = low in ("stock", "chest", "chests"); d = self.W.J(ESTADO) if lab else {}; t = self._linea(it, "labs" if lab else "stock" if stk else self.fab(to), self.fab(a["from"]) if a.get("from") else None); v, w, tot = self.ritmo(d)
             if lab and tot and w == tot == d_(d.get("packs")).get(it.replace("-science-pack", ""), 0): t += f" All {tot} labs were already working and had this science, so more of it does not make research faster by itself: it lasts longer, or lets you feed more labs."
             return t
         if k == "gather":
@@ -747,7 +750,7 @@ class Partida:
                 rotas = W.caidos(); esp = set(tipos) | ({"container", "train-stop"} if f and f["clase"] == "train" else set())
                 perd = [e for q in (rotas.values() if todos else (rotas.get(nom) or (),)) for e in q if e.get("tipo") in esp]
                 if perd: raise NoSePuede(f"{'there are no standing labs' if todos else f'{nom} has no standing {que}'} ({'enemies' if any(e.get('enemigo') for e in perd) else 'something, not enemies,'} destroyed {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in perd).most_common())}): use repair first")
-                if todos: raise NoSePuede("there are no labs")
+                if todos: raise NoSePuede(f"there are no labs on the map yet: place one with the labs action{self._labs_guardados()}, give it power, and then feed it")
                 if f["clase"] in ("defence", "labs", "power", "train") or any("furnace" in p[0] or "boiler" in p[0] for p in f.get("piezas", ())): raise NoSePuede(f"{nom} has no standing {que} left, and repair has none to put back")
                 raise NoSePuede(f"nothing there takes {it}")
             if not v["caben"]:
@@ -792,6 +795,7 @@ class Partida:
         propio = self._pasos_propios(a) if k == "build" else ""
         t, r = self.H.ejecuta(a)
         t += propio
+        if k == "build" and "PLAN REJECTED" in t: t += self._de_que_plan(a, t)
         if k == "report_issue": t = t.split(" Do not build this order again.")[0] + " Go on playing: try it in another way."
         if k == "build" and t.startswith("FACTORY DONE ("):      # aquí "hecha" es solo diseñada: en el mapa se pone todo junto al final
             H = self.H; maq = self.maquinas(compilar(r["diseno"])) if r and r.get("diseno") else {}; t += f" Machines in this design: {', '.join(f'{q} {i}' for i, q in maq.items())}." if maq else ""
@@ -865,7 +869,7 @@ class Partida:
 
     def _fabrica(self, it, n):
         tiempos = {}; g, hecho, seg, falta = self.W.cuentas({it: n}, fundir=True, tiempos=tiempos)
-        if falta or not hecho: raise NoSePuede(f"cannot make {n} {it} by hand: " + ("missing " + ", ".join(f"{b} {a}" for a, b in falta.items()) if falta and it not in falta else "it is not made by hand, or it is not unlocked, or it needs a stone-furnace in stock"))
+        if falta or not hecho: raise NoSePuede(f"cannot make {n} {it} by hand: " + ("missing " + ", ".join(f"{b} {a}" for a, b in falta.items()) if falta and it not in falta else self._por_que_no_a_mano(it)) + (": gather it first" if falta and it not in falta and all(i in self.C.d["crudos"] for i in falta) else ""))
         T = self.W.mod("materiales"); hornos = max(1, min(8, sum((T if isinstance(T, dict) else {}).get(h, 0) for h in ("stone-furnace", "steel-furnace")))); funde = any("smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"] for i in hecho)
         if self.W.mano_seg + self.W.segundos + seg > TOPE_MANO:
             caben = int(n * max(0, TOPE_MANO - self.W.mano_seg - self.W.segundos) / seg) if seg > 0 else 0
@@ -881,6 +885,26 @@ class Partida:
         i = self.C.id(x)
         if not i: raise NoSePuede(self.C.lee(x)[1])
         return i
+    def _de_que_plan(self, a, t):
+        """build sigue siempre el último requirements: si los pasos son de otra cosa, el rechazo solo no lo deja ver."""
+        P = getattr(self.H, "pide", None)
+        if not P: return ""
+        hace = [i for s in a.get("steps") or [] if isinstance(s, dict) and s.get("make") and (i := self.C.id(s["make"]))]; r = f" build always follows your last requirements, which was {P[1]:g}/min of {P[0]}."
+        if hace and "which is what was ordered" in t:
+            r += f" To make {hace[-1]} in a factory, send requirements for {hace[-1]} first."
+            if "lab" in hace: r += f" To put labs on the map use the labs action, not build{self._labs_guardados()}."
+            return r
+        if "Only these come from outside" in t: return r + " To bring something else from outside with connect, send requirements again with it in \"available\"; to make it inside, add a step for it."
+        return ""
+    def _labs_guardados(self):
+        n = d_(self.W.mod("materiales")).get("lab", 0); return f" (you have {n} lab in stock)" if n else ""
+    def _por_que_no_a_mano(self, it):
+        """Una sola causa, la de verdad, en vez de tres posibles."""
+        if self.W._bloqueado(it): return self.W._sin_abrir(it)
+        R = self.C.d["recetas"].get(self.C.receta(it) or "")
+        if not R: return "no recipe makes it" + (": use gather" if it in self.C.d["crudos"] and it not in self.C.d["fluidos"] else "")
+        if "smelting" in R["cat"]: return "smelting needs a stone-furnace in stock, and there is none: craft one first (5 stone)"
+        return "it is not made by hand, only in a machine: use requirements and build"
     def _pasos_propios(self, a):
         """Si el plan fabrica algo que la IA dio por disponible y connect no puede traer, manda el paso: si no, el diseño se lo saltaría y la fábrica quedaría sin ello."""
         H, P = self.H, [s for s in a.get("steps") or [] if isinstance(s, dict) and s.get("make")]; hace = {self.C.id(s["make"]): s for s in P}
@@ -935,7 +959,7 @@ class Partida:
         """Cuánto tarda lo que se acaba de poner en cola, para no tener que adivinar la espera."""
         d = self.W.J('''local f,s=game.forces.player,game.surfaces.nauvis local o={n=0,v=0,q={},p={},l={},w=0} local L=s.find_entities_filtered{force=f,type="lab"} o.n=#L for _,e in pairs(L) do local v,k=e.prototype.get_researching_speed(e.quality)*(1+(e.speed_bonus or 0)),{} o.v=o.v+v if e.status==defines.entity_status.working then o.w=o.w+1 end for _,i in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do o.p[i.name]=(o.p[i.name] or 0)+i.count k[#k+1]=i.name end o.l[#o.l+1]={v,e.energy>.05*(e.electric_buffer_size or 0),k} end
          for k,t in pairs(f.research_queue) do local c={} for _,i in pairs(t.research_unit_ingredients) do c[i.name]=i.amount end local u=t.research_unit_count*(1-(k==1 and f.research_progress or t.saved_progress or 0)) o.q[k]={t.name,u,u*t.research_unit_energy/3600,c} end rcon.print(helpers.table_to_json(o))''')
-        if not d["n"]: return ". You have no labs yet, so nothing is researched until you place some"
+        if not d["n"]: return f". You have no labs yet, so nothing is researched until you place one with the labs action{self._labs_guardados()}"
         if not d["v"] or not l_(d["q"]): return ""
         F, P = [], d_(d["p"])
         for n, u, e, c in l_(d["q"]): F.append(f"{n} {max(.1, e / d['v']):.1f} min ({', '.join(f'{u * k:.0f} {i}' for i, k in c.items())})")
@@ -956,6 +980,7 @@ class Partida:
     def _zona_obra(self, valor):
         if valor is None: return None
         s = valor.strip().lower() if isinstance(valor, str) else ""
+        if re.fullmatch(r"[(\[][^()\[\]]*[)\]]", s): s = s[1:-1].strip()      # "(30,-9)" es lo mismo que "30,-9"
         if s == "base": return ZonaObra(tuple(self.W.centro()))
         lados = {"north": (1, -1), "south": (1, 1), "east": (0, 1), "west": (0, -1)}
         if s in lados: return self.W.borde_obra(*lados[s])
