@@ -1459,6 +1459,70 @@ def con_juego(J, mira):
         except Exception: continue
         if max(Counter((e["x"], e["y"]) for e in P_.ents).values()) > 1: pis_.append(k_)
     mira("tubos: ninguna tubería pone dos piezas en la misma casilla", not pis_, pis_)
+    # MUROS: torretas lanzallamas con petróleo por tubo, y muros que cierran de verdad y dejan pasar lo que ya había
+    import math
+    vx_, vy_ = int(x) - 200, int(y) + 1900; Fv_ = dict(W.F); caja_v = (vx_ - 70, vy_ - 70, vx_ + 70, vy_ + 70)
+    W.L(S + 'for i=-3,3 do for j=-3,3 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() f.chart(s,{{%d,%d},{%d,%d}}) for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end for _,e in pairs(s.find_entities_filtered{position={%d,%d},radius=220,force="enemy"}) do e.destroy() end local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) rcon.print(1)' % (vx_, vy_, *caja_v, *caja_v, vx_, vy_, caja_v[0], caja_v[2], caja_v[1], caja_v[3]))
+    W.L(S + 'local X,Y=%d,%d for _,d in pairs{{.5,.5},{.5,40.5},{.5,-39.5}} do s.create_entity{name="iron-chest",position={X+d[1],Y+d[2]},force=f} end local e=s.create_entity{name="infinity-pipe",position={X-50.5,Y+.5},force=f} e.set_infinity_pipe_filter{name="crude-oil",percentage=1} for i=1,6 do s.create_entity{name="pipe",position={X-50.5+i,Y+.5},force=f} end for i=-20,20 do s.create_entity{name="transport-belt",position={X+i+.5,Y-36.5},direction=4,force=f} end for i=-10,9 do s.create_entity{name="straight-rail",position={X-3,Y-39+i*2},direction=0,force=f} end local n=s.create_entity{name="biter-spawner",position={X+62,Y+.5},force="enemy"} n.disabled_by_script=true local c=s.create_entity{name="steel-chest",position={X-60.5,Y+20.5},force=f} for n,k in pairs{["flamethrower-turret"]=6,["gun-turret"]=4,["firearm-magazine"]=100,["stone-wall"]=900,["gate"]=20,["pipe"]=200,["pipe-to-ground"]=40} do c.insert{name=n,count=k} end rcon.print(1)' % (vx_, vy_)); J.corre(.05)
+    cosas_ = ("flamethrower-turret", "gun-turret", "firearm-magazine", "stone-wall", "gate", "pipe", "pipe-to-ground"); hm_ = lambda: {k: (W.mod("materiales") or {}).get(k, 0) for k in cosas_}
+    fuego_ = lambda: W.J(S + 'local o={} for _,e in pairs(s.find_entities_filtered{type="fluid-turret",force=f,area={{%d,%d},{%d,%d}}}) do local q=e.get_fluid(1) o[#o+1]={e.position.x,e.position.y,e.direction,q and q.name or "-",q and q.amount or 0} end rcon.print(helpers.table_to_json(o))' % caja_v) or []
+    def cierra_(n, fuera=()):
+        """¿Está encerrada esa construcción? Desde sus piezas, andando en las ocho direcciones sin pisar muros ni puertas, no se llega lejos."""
+        M_ = {tuple(q) for q in W.J(S + 'local o={} for _,e in pairs(s.find_entities_filtered{type={"wall","gate"},force=f,area={{%d,%d},{%d,%d}}}) do o[#o+1]={math.floor(e.position.x),math.floor(e.position.y)} end rcon.print(helpers.table_to_json(o))' % caja_v) or []} | set(fuera)
+        p_ = [(math.floor(q[1]), math.floor(q[2])) for q in W.F[n]["piezas"] if "turret" in q[0] or "chest" in q[0]]; v_ = set(p_); pila_ = list(p_)
+        while pila_:
+            a_, b_ = pila_.pop()
+            if max(abs(a_ - p_[0][0]), abs(b_ - p_[0][1])) > 34: return False
+            for i_ in (-1, 0, 1):
+                for j_ in (-1, 0, 1):
+                    if (q_ := (a_ + i_, b_ + j_)) not in v_ and q_ not in M_: v_.add(q_); pila_.append(q_)
+        return bool(M_)
+    nuevo_ = lambda a: (lambda antes, r: (r, next((k for k in W.F if k not in antes), None)))(set(W.F), J.ejecuta(a))
+    try:
+        fa_, fb_, fc_ = (W.nueva(clase="factory", item="iron-gear-wheel", por_min=1, conectado=["power"], caja=[vx_, vy_ + d, vx_ + 1, vy_ + 1 + d], piezas=[["iron-chest", vx_ + .5, vy_ + .5 + d]]) for d in (0, 40, -40)); W.guarda(); h0_ = hm_()
+        rv_, la_ = nuevo_({"action": "defend", "factory": fa_, "turrets": 3, "kind": "flamethrower-turret"}); J.corre(.05); q_ = fuego_(); h1_ = hm_()
+        mira("lanzallamas: tres, mirando hacia el nido y sin gastar cargadores", rv_.startswith("PLACED") and len(q_) == 3 and all(v[2] == 4 for v in q_) and h1_["flamethrower-turret"] == 3 and h1_["firearm-magazine"] == h0_["firearm-magazine"] and "crude-oil" in rv_ and "magazine" not in rv_, (rv_, q_, h1_))
+        if la_:
+            iv_ = J.ejecuta({"action": "inspect", "item": la_}); mira("lanzallamas: dice que le falta el fluido y cuáles sirven", all(k in iv_ for k in ("crude-oil", "heavy-oil", "light-oil", "not connected")) and "magazine" not in iv_ and "electric" not in iv_ and la_ in J.fallos(), iv_)
+            h1_ = hm_(); rv_ = J.ejecuta({"action": "feed", "item": "firearm-magazine", "count": 10, "to": la_}); rw_ = J.ejecuta({"action": "power", "factory": la_}); mira("lanzallamas: ni cargadores ni luz", rv_.startswith("NOT DONE") and rw_.startswith("NOT DONE") and hm_() == h1_, (rv_, rw_))
+            rv_, ma_ = nuevo_({"action": "wall", "factory": la_, "layers": 2}); cer_ = cierra_(la_); n_ = h1_["stone-wall"] - hm_()["stone-wall"]
+            mira("muro: dos capas que cierran del todo y se pagan", rv_.startswith("PLACED") and ma_ and cer_ and W.F[ma_]["clase"] == "wall" and n_ == sum(p[0] == "stone-wall" for p in W.F[ma_]["piezas"]) > 40, (rv_, cer_, n_))
+            mira("muro: deja dos casillas libres hasta lo que rodea", bool(ma_) and min((max(abs(p[1] - t[1]), abs(p[2] - t[2])) for p in W.F[ma_]["piezas"] for t in W.F[la_]["piezas"] if "turret" in t[0]), default=0) >= 3.4, rv_)
+            rv_ = J.ejecuta({"action": "connect", "item": "crude-oil", "to": la_}); J.corre(.5); q_ = fuego_()
+            mira("lanzallamas: connect les lleva petróleo por debajo del muro, que sigue cerrado", rv_.startswith("CONNECTED") and len(q_) == 3 and all(v[3] == "crude-oil" and v[4] > 0 for v in q_) and cierra_(la_) and la_ not in J.fallos(), (rv_, q_, J.fallos().get(la_)))
+            rv_ = J.ejecuta({"action": "connect", "item": "light-oil", "to": la_}); mira("lanzallamas: no mezcla dos fluidos", rv_.startswith("NOT DONE"), rv_)
+            W.L(S + 'for i=-2,2 do s.create_entity{name="medium-biter",position={%d,%d+i*2},force="enemy"} end rcon.print(1)' % (vx_ + 38, vy_)); J.corre(.5)
+            viv_ = W.L(S + 'rcon.print(s.count_entities_filtered{name="medium-biter",area={{%d,%d},{%d,%d}}})' % caja_v); mira("lanzallamas: queman de verdad a los que vienen", viv_ == "0", viv_)
+            W.L(S + 'local e=s.find_entities_filtered{type="fluid-turret",force=f,area={{%d,%d},{%d,%d}}}[1] e.die("enemy") for i,e in pairs(s.find_entities_filtered{name="stone-wall",force=f,area={{%d,%d},{%d,%d}},limit=5}) do e.die("enemy") end rcon.print(1)' % (*caja_v, *caja_v)); J.corre(.05); iv_ = J.ejecuta({"action": "inspect", "item": ma_}) if ma_ else ""
+            rv_ = J.ejecuta({"action": "repair"}); J.corre(.5); q_ = fuego_()
+            mira("repair: repone la lanzallamas mirando al mismo lado, con su petróleo, y el muro", rv_.startswith("REPAIRED") and "magazine" not in rv_ and len(q_) == 3 and all(v[2] == 4 and v[4] > 0 for v in q_) and cierra_(la_), (rv_, q_)); mira("muro: el estado dice que le faltan piezas", "wall around" in iv_ and "missing" in iv_, iv_)
+            rv_ = J.ejecuta({"action": "wall", "factory": la_}); mira("muro: no pone otro encima del que ya hay", rv_.startswith("NOT DONE") and str(ma_) in rv_, rv_)
+        rv_, ga_ = nuevo_({"action": "defend", "factory": fb_, "turrets": 2}); rv_, mb_ = nuevo_({"action": "wall", "factory": ga_ or fb_}); e_ = J.estado()
+        mira("muro: alrededor de unas torretas de balas, de una capa", rv_.startswith("PLACED") and bool(ga_) and cierra_(ga_) and mb_ not in J.fallos() and str(mb_) in e_, (rv_, J.fallos().get(mb_)))
+        cinta_ = {(vx_ + i, vy_ - 37) for i in range(-20, 21)}; rv_, mc_ = nuevo_({"action": "wall", "factory": fc_}); q_ = W.J(S + 'local A={{%d,%d},{%d,%d}} rcon.print(helpers.table_to_json{s.count_entities_filtered{name="transport-belt",area=A},s.count_entities_filtered{name="straight-rail",area=A},s.count_entities_filtered{name="gate",area=A}})' % (vx_ - 21, vy_ - 70, vx_ + 21, vy_ - 15))
+        mira("muro: respeta la cinta y la vía que lo cruzan, con puertas en la vía", rv_.startswith("PLACED") and q_[0] == 41 and q_[1] == 20 and q_[2] >= 2 and cierra_(fc_, cinta_) and "walk in through the openings" in rv_ and "gate" in rv_, (rv_, q_))
+        if mb_ and ga_:
+            h2_ = hm_(); k_ = sum(p[0] == "stone-wall" for p in W.F[mb_]["piezas"]); rv_ = J.ejecuta({"action": "dismantle", "factory": ga_}); mira("muro: quitar lo que rodea lo deja en pie y lo dice", rv_.startswith("DISMANTLED") and mb_ in W.F and mb_ in rv_, rv_)
+            rv_ = J.ejecuta({"action": "dismantle", "factory": mb_}); mira("muro: dismantle lo devuelve entero", rv_.startswith("DISMANTLED") and hm_()["stone-wall"] == h2_["stone-wall"] + k_ and mb_ not in W.F, (rv_, h2_, hm_()))
+    finally:
+        W.F.clear(); W.F.update(Fv_); W.guarda(); W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_v)
+        W.mod("cobra", q={k: n for k, n in (W.mod("materiales") or {}).items() if k in cosas_}); J.C.refresca(); W.caidos()
+    # Las conexiones nuevas atraviesan cada grosor sin abrir el muro.
+    mat_mu_ = ("stone-wall", "transport-belt", "underground-belt", "pipe", "pipe-to-ground"); antes_mu_ = W.mod("materiales") or {}; cruces_mu_ = []
+    try:
+        W.L(S + 'local c=s.create_entity{name="steel-chest",position={%d+.5,%d+.5},force=f} for n,k in pairs{["stone-wall"]=300,["transport-belt"]=150,["underground-belt"]=30,pipe=120,["pipe-to-ground"]=30} do c.insert{name=n,count=k} end rcon.print(1)' % (vx_ - 45, vy_))
+        for capas_mu_, y_mu_ in enumerate((vy_ - 28, vy_, vy_ + 28), 1):
+            W.L(S + 'local X,Y=%d,%d local function p(n,x,y) return s.create_entity{name=n,position={X+x+.5,Y+y+.5},force=f,direction=4} end p("iron-chest",0,0) p("pipe",0,2) p("transport-belt",0,-2) local b=p("transport-belt",-24,-2) b.get_transport_line(1).insert_at_back{name="iron-ore",count=1} local e=p("infinity-pipe",-24,2) e.set_infinity_pipe_filter{name="crude-oil",percentage=1,mode="at-least"} p("pipe",-23,2) rcon.print(1)' % (vx_, y_mu_))
+            sal_mu_ = W.nueva(clase="mine", item="iron-ore", por_min=1, sale={"c": [vx_ - 24, y_mu_ - 2], "tipo": "transport-belt", "d": 4}, caja=[vx_ - 25, y_mu_ - 3, vx_ - 23, y_mu_], piezas=[["transport-belt", vx_ - 23.5, y_mu_ - 1.5]])
+            des_mu_ = W.nueva(item="iron-plate", entra=[{"c": [vx_, y_mu_ - 2], "tipo": "transport-belt", "lados": {"1": "iron-ore"}, "d": 4}], fluidos=[{"c": [vx_, y_mu_ + 2], "fluido": "crude-oil"}], caja=[vx_ - 1, y_mu_ - 2, vx_ + 1, y_mu_ + 3], piezas=[["iron-chest", vx_ + .5, y_mu_ + .5], ["transport-belt", vx_ + .5, y_mu_ - 1.5], ["pipe", vx_ + .5, y_mu_ + 2.5]])
+            r_mu_, m_mu_ = nuevo_({"action": "wall", "factory": des_mu_, "layers": capas_mu_}); J.corre(.05)
+            b_mu_ = J.ejecuta({"action": "connect", "item": "iron-ore", "from": sal_mu_, "to": des_mu_}); t_mu_ = J.ejecuta({"action": "connect", "item": "crude-oil", "to": des_mu_}); J.corre(.5)
+            q_mu_ = W.J(S + 'local X,Y=%d,%d local b=s.find_entity("transport-belt",{X+.5,Y-1.5}) local p=s.find_entity("pipe",{X+.5,Y+2.5}) local z=p and p.get_fluid(1) rcon.print(helpers.table_to_json{b and b.get_item_count("iron-ore") or 0,z and z.name or "-",z and z.amount or 0})' % (vx_, y_mu_))
+            cruces_mu_.append((bool(r_mu_.startswith("PLACED") and m_mu_ and b_mu_.startswith("CONNECTED") and t_mu_.startswith("CONNECTED") and q_mu_[0] > 0 and q_mu_[1] == "crude-oil" and q_mu_[2] > 0 and cierra_(des_mu_) and m_mu_ not in W.caidos()), r_mu_, b_mu_, t_mu_, q_mu_))
+        mira("muro: cintas y tubos posteriores cruzan una, dos y tres capas sin abrir el anillo", all(q[0] for q in cruces_mu_), cruces_mu_)
+    finally:
+        W.F.clear(); W.F.update(Fv_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % caja_v)
+        despues_mu_ = W.mod("materiales") or {}; dif_mu_ = {n: antes_mu_.get(n, 0) - despues_mu_.get(n, 0) for n in mat_mu_}; W.mod("cobra", q={n: -k for n, k in dif_mu_.items() if k < 0}, sale={n: k for n, k in dif_mu_.items() if k > 0}); J.C.refresca(); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

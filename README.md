@@ -26,7 +26,7 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 - **Power:** steam and solar plants. Solar plants get accumulators for the night if there are any.
 - **Research:** labs and a technology queue, with a forecast of what will run short.
 - **Exploration:** radars, and a list of the known free ore patches.
-- **Defence and attack:** turrets where the enemy has attacked, repairs, and clearing nests with waves of turrets that advance and are picked up again (`clear_nests`).
+- **Defence and attack:** gun, laser and flamethrower turrets where the enemy has attacked, walls around any construction, repairs, and clearing nests with waves of turrets that advance and are picked up again (`clear_nests`).
 - **Your blueprints:** it places them and connects their inputs and outputs.
 
 ## Where it stands
@@ -151,7 +151,7 @@ In round 6 the tools had no internal errors; they did refuse some actions, expla
 - **Radars.** `radar` places one with power on the side of the base that the AI chooses. It uncovers land little by little, up to about 450 tiles away, and the status says which free ore patches are known.
 - **Mods.** `inspect` shows the data of any item or machine in the game: recipes, tiles, energy, modules and fluid connections. `build` can only place machines from the normal game; those from mods are placed with your own blueprints.
 - **Your blueprints.** Leave them on the "Planos de la partida" (game blueprints) shelf, or as text (`.txt`) in the `planos` folder. The AI sees what they make and what they need, pays for them, places them and connects their inputs and outputs. It does not use your personal blueprints, or blueprints with rails or with higher-quality pieces; it does not insert modules. If a belt carries two mixed materials, you have to connect that input yourself.
-- **Basic defence.** What enemies destroy is left as a ghost, except drills with no ore under them. The status says so, a wait is cut short if there is a new attack, `repair` puts it back and `defend` places turrets with ammunition where they attacked. Ammunition is topped up by hand. It does not build walls or use robots, and it avoids building within 40 tiles of a nest.
+- **Basic defence.** What enemies destroy is left as a ghost, except drills with no ore under them. The status says so, a wait is cut short if there is a new attack, `repair` puts it back and `defend` places gun, laser or flamethrower turrets where they attacked and `wall` closes a ring of 1 to 3 layers around a construction, with gates over rails and openings where belts already pass. Ammunition is topped up by hand, all the gun turrets in one order if wanted; flamethrower turrets take oil through a pipe. It does not use land mines or robots, and it avoids building within 40 tiles of a nest.
 - **Clearing nests.** Only those already explored, within 150 tiles of one of its constructions. Turrets are lost, above all against big worms. It does not use tanks or artillery.
 - **Refinery.** The advanced one (`refinery`, 1 to 6 refineries) has cracking, a tank for each oil and pumps that open by level, so it does not stop while gas is being used. If nobody uses the gas, it fills up and everything stops; the status says so.
 - **Rocket silo.** It cannot use it yet.

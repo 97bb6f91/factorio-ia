@@ -169,8 +169,9 @@ end
 local function desmonta(s, f, d)
   local n, rotas, b, fuera = 0, 0, bolsa(), {}
   for _, p in pairs(d.piezas) do
-    fuera[p[1] .. p[2] .. "," .. p[3] .. (p[4] and "d" .. p[4] % 8 or "")] = true; sin_fantasma(s, f, p[1], p[2], p[3], nil, nil, p[4])
-    local e = p[4] and s.find_entities_filtered{ name = p[1], position = { p[2], p[3] }, radius = .1, direction = p[4] }[1] or not p[4] and s.find_entity(p[1], { p[2], p[3] })      -- donde dos vías se cruzan hay dos raíles en el mismo sitio
+    local dir = p[1] == "straight-rail" and p[4]
+    fuera[p[1] .. p[2] .. "," .. p[3] .. (dir and "d" .. dir % 8 or "")] = true; sin_fantasma(s, f, p[1], p[2], p[3], nil, nil, dir)
+    local e = dir and s.find_entities_filtered{ name = p[1], position = { p[2], p[3] }, radius = .1, direction = dir }[1] or not dir and s.find_entity(p[1], { p[2], p[3] })      -- donde dos vías se cruzan hay dos raíles en el mismo sitio
     if d.deshacer then      -- reposición de las piezas pagadas al iniciar una obra que no pudo terminar
       if e and e.force == f then e.destroy{ raise_destroy = true } end
       local q = { name = p[1], count = 1 }
@@ -288,16 +289,17 @@ local function caidos(s, f, d)
 end
 
 local function torretas(s, f, d)
-  local l, vis, n, m, v, k, sin_luz = {}, {}, 0, 0, 0, 0, 0
+  local l, vis, n, m, v, k, sin_luz, fluidos = {}, {}, 0, 0, 0, 0, 0, {}
   local tipo = d.tipo or "ammo-turret"
   if d.en then for _, p in pairs(d.en) do for _, e in pairs(s.find_entities_filtered{ force = f, type = tipo, position = p, radius = .3 }) do if not vis[e.unit_number or e] then vis[e.unit_number or e] = true; l[#l + 1] = e end end end
   else l = s.find_entities_filtered{ force = f, type = tipo, area = d.area } end
   for _, e in pairs(l) do
     n = n + 1; k = k + (e.kills or 0)
     if tipo == "ammo-turret" then local c = e.get_inventory(defines.inventory.turret_ammo).get_item_count(); m = m + c; if c < 3 then v = v + 1 end
+    elseif tipo == "fluid-turret" then local c = e.get_fluid(1); if c and c.amount > 0 then fluidos[c.name] = (fluidos[c.name] or 0) + 1 else v = v + 1 end
     elseif not e.is_connected_to_electric_network() or e.status == defines.entity_status.no_power or e.energy <= 0 then sin_luz = sin_luz + 1 end
   end
-  return { n = n, balas = m, vacias = v, muertos = k, sin_luz = sin_luz }
+  return { n = n, balas = m, vacias = v, muertos = k, sin_luz = sin_luz, fluidos = fluidos }
 end
 
 -- Meter objetos a mano en laboratorios, calderas, hornos o silos.
