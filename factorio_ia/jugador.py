@@ -551,7 +551,7 @@ class Partida:
         if k == "radar": return self._g(W.radar(a["toward"]))
         if k == "defend": return self._g(W.defiende(self.fab(a["factory"]), int(a["turrets"]), a.get("kind")))
         if k == "wall": return self._g(W.amuralla(self.fab(a["factory"]), 1 if a.get("layers") is None else a["layers"]))
-        if k == "clear_nests": return W.limpia_nidos(self.fab(a["near"]), a["turrets"], self.corre)
+        if k == "clear_nests": return W.limpia_nidos(f"{round(float(q[1]))},{round(float(q[2]))}" if (q := re.fullmatch(r"\s*\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?\s*", str(a["near"]))) else self.fab(a["near"]), a["turrets"], self.corre)
         if k == "repair":      # lo que rompen mientras se trabaja a mano se dice aquí: si no, parecería que ha pasado en la espera siguiente
             t0 = int(W.L("rcon.print(game.tick)")); r = self._g(W.repara()); C = W.caidos(); self._rotas = set(C)
             if (n := {q or "the rest of the base": z for q, L in C.items() if (z := sum((e.get("tick") or 0) > t0 for e in L))}): r += f" WARNING: during this repair, {sum(n.values())} more piece{'s were' if sum(n.values()) != 1 else ' was'} destroyed: {', '.join(f'{q} {z}' for q, z in sorted(n.items(), key=lambda q: -q[1])[:12])}{f' and {len(n) - 12} more' if len(n) > 12 else ''}."

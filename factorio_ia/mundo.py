@@ -2860,15 +2860,16 @@ class Mundo(Planoteca, Trenes):
     def limpia_nidos(self, n, k, corre):
         """Destruye un grupo de nidos y gusanos conocidos cerca de la construcción n, avanzando con oleadas de k torretas que se recogen al terminar."""
         if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 20: raise NoSePuede("turrets must be an integer between 1 and 20")
-        f = self.F[n]; x0, y0, x1, y1 = f["caja"]; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        punto = None if n in self.F else tuple(int(v) for v in n.split(",")); alcance = 60 if punto else 150      # un punto del mapa: solo lo que hay allí
+        x0, y0, x1, y1 = punto * 2 if punto else self.F[n]["caja"]; cx, cy = self.centro() if punto else ((x0 + x1) / 2, (y0 + y1) / 2)
         dist_c = lambda x, y: math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1))
-        en0 = self._enemigos(); lejos_de = dist_c
+        en0 = self._enemigos(); lejos_de = (lambda x, y: math.dist((x, y), (cx, cy))) if punto else dist_c      # a un punto se llega desde la base
         # primero los que impiden reponer lo que le destruyeron, aunque estén lejos de su centro: es a lo que manda repair
         tapa = [(math.dist(e[:2], (q["x"], q["y"])), e, q) for q in self.caidos().get(n, ()) for e in en0 if self._en_peligro(q["x"], q["y"], [e], q.get("tipo") in ("ammo-turret", "electric-turret") or "turret" in q["name"])]
         if tapa:
             _, seed, q = min(tapa, key=lambda z: z[0]); cx, cy = q["x"], q["y"]; malos = {e[:2] for _, e, _ in tapa}; lejos_de = lambda x, y: ((x, y) not in malos, math.dist((x, y), (cx, cy)))
-        else: seed = min((e for e in en0 if dist_c(e[0], e[1]) <= 150), key=lambda e: dist_c(e[0], e[1]), default=None)
-        if not seed: raise NoSePuede(f"no known enemy nest or worm within 150 tiles of {n}")
+        else: seed = min((e for e in en0 if dist_c(e[0], e[1]) <= alcance), key=lambda e: dist_c(e[0], e[1]), default=None)
+        if not seed: raise NoSePuede(f"no known enemy nest or worm within {alcance} tiles of {n}")
         grupo, resto, pila = [seed], [e for e in en0 if e is not seed], [seed]
         while pila:
             a = pila.pop(); vec = [e for e in resto if math.dist(e[:2], a[:2]) < 30]
@@ -2934,8 +2935,8 @@ class Mundo(Planoteca, Trenes):
         el = ataque_min; en_fin = self._enemigos(); vivos = quedan(en_fin)
         quienes = lambda L: ", ".join(f"{c} {nom}" for nom, c in Counter(e[4] for e in L).most_common())
         bal_txt = ", ".join(f"{c} {b}" for b, c in usadas.items() if c) or f"0 {ult_bala}"
-        otros = [e for e in en_fin if not es_de(e, grupo) and dist_c(e[0], e[1]) <= 150]
-        mas = f" ({len(otros)} more known enemy nests or worms remain within 150 tiles of {n}.)" if otros else ""
+        otros = [e for e in en_fin if not es_de(e, grupo) and dist_c(e[0], e[1]) <= alcance]
+        mas = f" ({len(otros)} more known enemy nests or worms remain within {alcance} tiles of {n}.)" if otros else ""
         if not vivos:
             return f"CLEARED: destroyed {quienes(grupo)} near {n} in {olas} wave{'s' * (olas != 1)} ({el:.1f} min). Lost {perdidas} gun-turret, used {bal_txt}.{mas}"
         pocas = ""

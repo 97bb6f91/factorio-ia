@@ -62,7 +62,7 @@ class Ronda:
         if k == "power" or k == "dismantle": return {"action": k, "factory": f()}
         if k == "defend": z = r.choice(("gun-turret", "laser-turret", "flamethrower-turret", "land-mine")); return {"action": k, "factory": f(), "turrets": r.randint(1, 50 if z == "land-mine" else 12), "kind": z}
         if k == "wall": return {"action": k, "factory": f(), "layers": r.randint(1, 3)}
-        if k == "clear_nests": return {"action": k, "near": f(), "turrets": r.randint(1, 20)}
+        if k == "clear_nests": return {"action": k, "near": f() if r.random() < .6 else f"{r.randint(-400, 400)},{r.randint(-400, 400)}", "turrets": r.randint(1, 20)}
         if k == "inspect": return {"action": k, "item": r.choice((f(), r.choice(FAB)))}
         if k == "feed": return {"action": k, "item": r.choice(("coal", "firearm-magazine", "automation-science-pack")), "count": r.choice((1, 10, 50)), "to": r.choice((f(), "labs", "turrets"))}
         if k == "expand": return {"action": k, "factory": f(), "make": r.choice(FAB)}

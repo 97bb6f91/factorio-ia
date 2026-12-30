@@ -152,7 +152,7 @@ class Trenes(Redes):
         N = sorted((math.dist((x, y), e[:2]), *e[:2]) for e in self._enemigos())
         if not N: return ""
         _, a, b = N[0]; F = sorted((math.dist((a, b), (min(max(a, q[0]), q[2]), min(max(b, q[1]), q[3]))), n) for n, f in self.F.items() if (q := f.get("caja")))
-        haz = f"clear_nests near {F[0][1]} attacks it" if F and F[0][0] <= 150 else "it is too far from your constructions for clear_nests"
+        haz = f"clear_nests near {F[0][1]} attacks it" if F and F[0][0] <= 150 else f'clear_nests with "near":"{a:.0f},{b:.0f}" attacks it, and other nests further along may block the way too'
         return f". Tracks keep about 40 tiles away from nests and worms, and the nearest one is around ({a:.0f},{b:.0f}): {haz}" + ('; or try another destination, such as "near":"base"' if cerca else "")
 
     def _pon_tren(self, des, total, item, pa, pb, ents, cables, casillas, largo, cinta, mueve, fuel, E, muro=()):
