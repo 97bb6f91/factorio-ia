@@ -7,6 +7,7 @@ PASO = {"type": "object", "properties": {"make": T, "machine": T, "count": {"typ
 MANO = " Missing pieces are made by hand first at a player's speed; a factory connected to stock avoids that wait."
 ACCIONES = {
  "status": ({}, "The whole base: research, labs, production, power, stock and your constructions."),
+ "combat_stats": ({}, "Compares your defences and the enemies with the damage and speed upgrades you have researched so far: health, range, damage and shots per second of each turret, ammunition, land mine and tank, and health, armour, healing, damage and speed of each biter, spitter, worm and nest, with the time that one of each defence needs to kill it. Also the enemy evolution and which ones are destroying your pieces."),
  "look": ({"x": NUM, "y": NUM}, "Terrain, ores, water, enemies and buildings around a point."),
  "search": ({"text": T}, "Finds the internal name of an item."),
  "inspect": ({"item": T}, "Everything about an item, fluid or machine, also of mods: recipes, what uses it, size in tiles, energy, modules, where its fluids go in and out, and if build can place it. With one of your constructions (\"item\":\"F1\") it gives its whole status."),

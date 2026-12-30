@@ -319,7 +319,10 @@ script.on_event(defines.events.on_entity_died, function(ev)
   if e.type == "mining-drill" then q.calidad = e.quality.name end
   q.id = e.unit_number; if sirve(e.surface, q) then l[#l + 1] = q; if #l > 10000 then table.remove(l, 1) end else inutil(q) end
   if not q.enemigo then return end
-  local a = storage.ataques or {}; storage.ataques = a; a[#a + 1] = { q.x, q.y, game.tick }; if #a > 300 then table.remove(a, 1) end
+  local a = storage.ataques or {}; storage.ataques = a; a[#a + 1] = { q.x, q.y, game.tick, ev.cause and ev.cause.valid and ev.cause.force.name == "enemy" and ev.cause.name or nil }; if #a > 300 then table.remove(a, 1) end
+  -- Cuántas veces vuelven a cada sitio: más de 5 minutos sin perder nada allí separan un ataque del siguiente.
+  local z = storage.sitios or {}; storage.sitios = z; local k = FL(q.x / 32) .. "," .. FL(q.y / 32); local v = z[k] or {}; z[k] = v; local u = v[#v]
+  if u and game.tick - u[2] < 18000 then u[2] = game.tick; u[3] = u[3] + 1 else v[#v + 1] = { game.tick, game.tick, 1 } end; if #v > 40 then table.remove(v, 1) end
 end)
 for _, n in pairs{ "on_player_mined_entity", "on_robot_mined_entity" } do script.on_event(defines.events[n], function(ev) tren.perdida(ev.entity) end, { { filter = "type", type = "straight-rail" }, { filter = "type", type = "half-diagonal-rail" }, { filter = "type", type = "curved-rail-a" }, { filter = "type", type = "curved-rail-b" }, { filter = "type", type = "rail-signal" }, { filter = "type", type = "rail-chain-signal" } }) end
 -- Y se deja su fantasma, para que nada ocupe el sitio y lo puedan reponer los robots. Si el juego ya pone el suyo, vale ese.
@@ -375,7 +378,8 @@ local function caidos(s, f, d)
       if hay[k] then l[hay[k]] = q else l[#l + 1] = q; hay[k] = #l end
     end
   end
-  storage.caidos = l; local a = {}; for _, q in pairs(storage.ataques or {}) do if game.tick - q[3] < 72000 then a[#a + 1] = q end end; return { l = l, ataques = a, inutiles = storage.inutiles or {} }
+  storage.caidos = l; local a = {}; for _, q in pairs(storage.ataques or {}) do if game.tick - q[3] < 72000 then a[#a + 1] = q end end; local si = {}; for k, v in pairs(storage.sitios or {}) do while v[1] and game.tick - v[1][2] > 648000 do table.remove(v, 1) end; if not v[1] then storage.sitios[k] = nil else si[#si + 1] = { k, v } end end
+  return { l = l, ataques = a, sitios = si, inutiles = storage.inutiles or {} }
 end
 
 local function torretas(s, f, d)

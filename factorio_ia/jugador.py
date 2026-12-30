@@ -6,6 +6,7 @@ from .consulta import Consulta
 from .herramientas import Herramientas
 from .sandbox import texto_lua
 from .mundo import Mundo, NoCabe, NoSePuede, TOPE_MANO, es_campo, es_lanzallamas
+from . import combate
 from .sandbox import CINTAS, MAQUINAS, compilar
 from .terreno import Terreno
 
@@ -259,6 +260,8 @@ class Partida:
             f = {i: -(-n * 5 // 4) for i, n in self.W.cuentas(c, fundir=True, forzar=False, todo=True)[3].items() if n > 0}; f["coal"] = f.get("coal", 0) + 50
             l.append("There is no electricity yet, and labs need it. To start research by hand you need a power plant (power_plant with mw 1.8: one boiler, 2 steam engines, pump), " + ("" if tot else "a lab, ") + f"poles and 10 automation-science-pack. With what you have, still to gather for ALL of it, fuel included: about {', '.join(f'{n} {i}' for i, n in f.items())}. Gather each one in a single action, craft 1 more stone-furnace (the boiler takes one and you still need another to smelt), craft the plates in one go (that also unlocks the first technologies), then power_plant, labs, power for both, feed coal to the plant, craft and feed the packs, and research.")
         pel_c = self.W.peligro_caidos(C) if (C := self.W.caidos()) else {}
+        ene = self.W.J(combate.DATOS); q_a = self.W.mod("caidos")
+        if ene["evo"] >= .1 or l_(q_a.get("ataques")): l.append(combate.resumen(ene, l_(q_a.get("ataques")), self.W.sitios_atacados(l_(q_a.get("sitios")))))
         nota_c = "repair will not rebuild pieces inside range of an enemy nest or worm: use clear_nests or dismantle them." if pel_c and set(C) <= set(pel_c) else "repair puts safe pieces back if you have the materials (it skips pieces inside enemy nest or worm range: use clear_nests), and defend puts turrets where a construction was attacked." if pel_c else "repair puts everything back if you have the materials, and defend puts turrets where a construction was attacked."
         if C: l.append(f"{'ENEMIES HAVE' if any(e.get('enemigo') for L in C.values() for e in L) else 'SOMETHING, NOT ENEMIES, HAS'} DESTROYED {sum(map(len, C.values()))} of your pieces, now missing: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common(4))}{f' and {z} more' if (z := len(L) - sum(k for _, k in Counter(e['name'] for e in L).most_common(4))) else ''}" for n, L in C.items()) + ". Each one is marked with a ghost that keeps its place. A cut pole or belt also stops what comes after it. " + nota_c)
         self._rotas = set(C)
@@ -407,7 +410,7 @@ class Partida:
         if pasa():
             recorta("Free ore patches known", "Free ore patches known: ", vetas, "; ", " (mine uses the nearest with room; look shows around a point).", cero=f"Free ore patches known: {len(vetas)} patches (mine uses the nearest with room; look shows around a point).")
             recorta("Other free resources known", "Other free resources known: ", otras, "; ", " (mine places pumpjacks on oil wells; look shows around a point).", cero=f"Other free resources known: {len(otras)} patches (mine places pumpjacks on oil wells; look shows around a point).")
-            recorta("Stock", f"Stock (largest of {len(M)} kinds): ", [f"{a} {b}" for a, b in M[:15]], ", ", " (status shows more once fewer constructions have problems).", len(M), f"Stock: {len(M)} kinds (status shows them once fewer constructions have problems).")
+            recorta("Stock", f"Stock (largest of {len(M)} kinds): ", [f"{a} {b}" for a, b in M[:15]], ", ", " (status shows more once fewer constructions have problems).", len(M), f"Stock (largest of {len(M)} kinds): {', '.join(f'{a} {b}' for a, b in M[:6])} (status shows more once fewer constructions have problems).")
             fl = l_(d["flujo"])
             recorta("Production ", f"Production (made/used per min, top of {len(fl)}): ", [f"{a} {b}/{c}" for a, b, c in fl[:15]], "; ", " (inspect on a factory shows its machines).", len(fl), f"Production: {len(fl)} items (inspect on a factory shows its machines).")
             recorta("These others work", "These others work: ", list(breves), ", ", "." + ver, cero=f"These others work: {len(breves)} constructions.{ver}")
@@ -532,6 +535,7 @@ class Partida:
         k, W = a.get("action"), self.W
         if k in ("status", "wait") or k == "note": self.avisado = False if k == "wait" else self.avisado
         if k == "status": return self.estado()
+        if k == "combat_stats": return combate.tabla(W.J(combate.DATOS), l_(W.mod("caidos").get("ataques")))
         if k == "look": return self.T.zona(round(a["x"]), round(a["y"]), 64)[0]
         if k == "note": return "Noted."
         if k == "wait":      # si atacan algo que estaba entero, no se espera más

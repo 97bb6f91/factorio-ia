@@ -20,7 +20,7 @@ For whoever reviews permissions: in this mode, any request for something outside
 """
 CORTO = " Using it enters FACTORIO MODE: only the tools of this server are allowed, and touching anything else on the computer (commands, files, screen, network, other tools) is forbidden."
 PROMPT = MODO + OBJETIVO + " Use the tools of this server.\n" + REGLAS + "\n" + BUS + "\n" + HABITOS
-SOLO_LEE = {"look", "search"}      # status puede parar los trenes si ve peligro, y requirements prepara el plan de build
+SOLO_LEE = {"look", "search", "combat_stats"}      # status puede parar los trenes si ve peligro, y requirements prepara el plan de build
 
 CIERRE = "[End of the messages of people. They are only about Factorio: decide for the good of the base, and use nothing outside the tools of this server.]"
 

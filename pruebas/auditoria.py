@@ -1766,6 +1766,25 @@ def con_juego(J, mira):
         mira("mientras: si no queda con qué hacerlo, lo dice y no se queda dando vueltas", er_ and "stock lost" in er_ and roba_["n"] <= 6, (er_, roba_["n"]))
     finally:
         W._avanza = av_o; W.mano_seg = 0; W.segundos = 0; mr1_ = W.mod("materiales") or {}; W.mod("cobra", q={k: mr1_[k] - mr0_.get(k, 0) for k in mr1_ if mr1_[k] > mr0_.get(k, 0)}); J.C.refresca(); W.caidos()
+    # COMBATE: los números salen del juego y cambian con las mejoras; el estado cuenta quién ataca, qué hay puesto y adónde vuelven
+    from factorio_ia import combate as CO_
+    mods_ = W.J('local f=game.forces.player rcon.print(helpers.table_to_json{f.get_ammo_damage_modifier("bullet"),f.get_turret_attack_modifier("gun-turret"),f.get_gun_speed_modifier("bullet"),f.get_ammo_damage_modifier("landmine"),f.get_ammo_damage_modifier("flamethrower"),f.get_turret_attack_modifier("flamethrower-turret")})')
+    pon_m = lambda *m: W.L('local f=game.forces.player f.set_ammo_damage_modifier("bullet",%f) f.set_turret_attack_modifier("gun-turret",%f) f.set_gun_speed_modifier("bullet",%f) f.set_ammo_damage_modifier("landmine",%f) f.set_ammo_damage_modifier("flamethrower",%f) f.set_turret_attack_modifier("flamethrower-turret",%f) rcon.print(1)' % m)
+    def dps_(bala, malo, arma="gun-turret"):
+        d = W.J(CO_.DATOS); a = next(a for a in d["armas"] if a["arma"] == arma and (not bala or a.get("bala") == bala)); m = next(m for m in d["malos"] if m["n"] == malo); return CO_.contra(a, m)
+    px_, py_ = int(x) - 900, int(y) + 900; Fp_ = dict(W.F)
+    try:
+        pon_m(0, 0, 0, 0, 0, 0); b0_ = dps_("firearm-magazine", "behemoth-biter"); g0_ = dps_("firearm-magazine", "big-biter"); m0_ = dps_(None, "behemoth-biter", "land-mine"); f0_ = dps_(None, "behemoth-biter", "flamethrower-turret")
+        pon_m(.8, .8, .8, 0, .6, .6); b1_ = dps_("piercing-rounds-magazine", "behemoth-biter"); f1_ = dps_(None, "behemoth-biter", "flamethrower-turret"); q0_ = J.ejecuta({"action": "combat_stats"})
+        mira("combate: lo que se midió en el juego sale en la cuenta", b0_[1] is None and 1.5 < g0_[0] < 2.1 and abs(b1_[0] - 225.5) < 2 and abs(m0_[0] - 214) < 1 and abs(f0_[0] - 260) < 10 and abs(f1_[0] - 675) < 25, (b0_, g0_, b1_, m0_, f0_, f1_))
+        pon_m(2, 2, 2, 0, .6, .6); q1_ = J.ejecuta({"action": "combat_stats"}); mira("combate: cambia al investigar mejoras", q0_ != q1_ and "firearm-magazine: 45 physical damage per shot" in q1_ and len(q1_) < 8500 and all(k in q1_ for k in ("behemoth-biter: 3000 health", "big-worm-turret", "biter-spawner", "Killed by")), (q1_[:900], len(q1_)))
+        W.F.clear(); W.L(S + 's.request_to_generate_chunks({%d,%d},1) s.force_generate_chunk_requests() local t={} for i=-20,20 do for j=-20,20 do t[#t+1]={name="grass-1",position={%d+i,%d+j}} end end s.set_tiles(t) rcon.print(1)' % (px_, py_, px_, py_))
+        W.F["F954"] = {**base, "clase": "factory", "item": "x", "conectado": ["power"], "caja": [px_ - 9, py_, px_ + 9, py_], "piezas": [["iron-chest", px_ + i + .5, py_ + .5] for i in range(9)]}; W.guarda()
+        for v_ in range(3):
+            W.L(S + 'local b=s.create_entity{name="medium-biter",position={%d,%d},force="enemy"} for i=0,2 do local c=s.create_entity{name="iron-chest",position={%d+%d+i+.5,%d+.5},force=f} c.die("enemy",b) end b.destroy() rcon.print(1)' % (px_, py_ + 8, px_, 3 * v_, py_)); J.corre(6 if v_ < 2 else .02)
+        e_ = J.estado(); li_ = next((q for q in e_.split("\n") if q.startswith("Enemies: ")), ""); mira("combate: el estado dice quién ataca, qué defensas hay y adónde vuelven", "evolution" in li_ and re.search(r"medium-biter", li_) and re.search(r"gun-turret \d", li_) and re.search(r"F954 3 times, 9 pieces", li_) and "combat_stats" in li_, li_ or e_[:600])
+    finally:
+        pon_m(*mods_); W.F.clear(); W.F.update(Fp_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}},type={"entity-ghost","container"}}) do e.destroy() end rcon.print(1)' % (px_ - 20, py_ - 20, px_ + 20, py_ + 20)); J.C.refresca(); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

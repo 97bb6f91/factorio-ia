@@ -705,6 +705,7 @@ class Mundo(Planoteca, Trenes):
             C, L = self._libres(item, a)
             if de not in C: raise NoSePuede(f"{de} does not deliver {item}")
             L = [de] if de in L else []
+        elif de in self.F and a in self.F and de != a and self.F[a]["clase"] != "labs" and item in self.F[a]["conectado"] and item not in self.C.d["fluidos"] and de in (q := self._libres(item, a))[0] and de not in q[1]: return self._reparte(item, a, de)      # 'a' ya lo recibe: refuerzo con lo que le sobra a esa
         elif de: C, L = self._solo_de(item, a, de)
         if a == "stock": return self._stock(item, de)
         if not de: C, L = self._libres(item, a)
@@ -849,13 +850,16 @@ class Mundo(Planoteca, Trenes):
         P = [q[1:3] for q in f.get("piezas", ()) if any(k in q[0] for k in ("mining-drill", "furnace", "assembling-machine", "chemical-plant", "centrifuge"))]
         r = self.J('''local s,e=game.surfaces.nauvis,defines.entity_status local n,k=0,0 for _,p in pairs{%s} do local m=s.find_entities_filtered{position=p,radius=.3,force="player",type={"mining-drill","furnace","assembling-machine"}}[1] if m then n=n+1 if m.status==e.waiting_for_space_in_destination or m.status==e.full_output then k=k+1 end end end rcon.print(helpers.table_to_json{n=n,k=k})''' % ",".join(f"{{{x},{y}}}" for x, y in P)) if P else {"n": 0, "k": 0}
         return r["n"] > 0 and r["k"] * 2 >= r["n"]
-    def _reparte(self, item, a):
+    def _reparte(self, item, a, de=None):
         """'a' ya tiene ese material pero le falta: lo que le sobra a otra mina o fábrica nuestra, que ya sirve a alguien, sale por un divisor hacia la línea de 'a'."""
         if (z := self.sin_cinta().get(a)): raise NoSePuede(f"{item} is already connected to {a}, but {len(z)} belts of its lines are gone, around ({z[0]['x']:.0f},{z[0]['y']:.0f}), so what comes after them gets nothing. More {item} would not help: use repair first")
         L = self.F[a].get("lineas", {}).get(item) or []; ya = set(self.alimenta(a, item)) | (set(self._duenos(L[-1], item)) if L else set())
         B = self._bocas(a, item); B = {tuple(c): set(self._duenos(c, item)) for c in B} if len(B) > 1 else {}      # entradas a las que no llega lo de una fábrica que ya sirve a 'a'
         D = [k for k, f in self.F.items() if f["item"] == item and f["sale"] and k != a and (k not in ya or any(k in q for q in B.values()) and not all(k in q for q in B.values())) and self._ociosa(k)]
         D.sort(key=lambda k: k not in ya)
+        if de:
+            if de not in D: raise NoSePuede(f"{item} is already connected to {a}, and " + (f"{de} already feeds all its inputs" if de in ya else f"the output of {de} already goes to {self.F[de].get('destino') or 'another place'}, with no {item} to spare now: everything it makes is being used") + (f"; {', '.join(D[:4])} has some to spare" if D else ""))
+            D = [de]
         if not D: raise NoSePuede(f"{item} is already connected to {a}, and none of your other constructions has {item} to spare. If it gets too little, {self.otra(item)}, give it power and send this same connect again: it joins the line that {a} already has")
         ult = ""
         for n in D:
@@ -2899,7 +2903,7 @@ class Mundo(Planoteca, Trenes):
             normal, explosiva = "cannon-shell", "explosive-cannon-shell"
             bala = next((b for minimo in (60, 20) for b in (normal, explosiva) if T.get(b, 0) >= minimo * k), normal)
             hay = T.get(bala, 0); cantidades = (min(60 * k, hay),) if hay >= 20 * k else (60 * k, 20 * k)
-            fuentes = [i for i in orden if i in ("rocket-fuel", "solid-fuel", "coal", "wood") and self.C.receta(i)] if any(deficits) else [None]
+            fuentes = [i for i in ("coal", "solid-fuel", "rocket-fuel", "wood") if i in orden] if any(deficits) else [None]
             if not fuentes: raise NoSePuede("not enough burnable fuel for the tank trip")
             ultimo = None
             for total in cantidades:
@@ -3101,6 +3105,22 @@ class Mundo(Planoteca, Trenes):
         f = self.F[n]; k = self.minas_vivas(n) if vivas is None else vivas; protege = f" that protect {f['destino']}" if f.get("destino") else ""
         return f"{k} of {f['por_min']} land mines left{protege}. The repair action lays spent mines again"
     agotados = {}; usa_plano = None      # usa_plano: el que se está conectando, que sí puede usar sus casillas reservadas
+    def sitios_atacados(self, S):
+        """[(construcción, ataques separados, piezas)] de los sitios donde el enemigo ha vuelto en las últimas 3 horas, de más a menos."""
+        S = {tuple(int(v) for v in k.split(",")): L for k, L in S or []}; r = {}
+        if not S: return []
+        C = {k: Counter() for k in S}
+        for n, f in self.F.items():
+            for q in f["piezas"]:
+                if (k := (math.floor(q[1] / 32), math.floor(q[2] / 32))) in C: C[k][n] += 1
+        for k, c in C.items():
+            if c: r.setdefault(c.most_common(1)[0][0], []).extend(S[k])
+        o = []
+        for n, L in r.items():      # el mismo ataque puede romper en dos trozos del mapa a la vez
+            a, fin = 0, None
+            for q in sorted(L): a += fin is None or q[0] - fin >= 18000; fin = max(fin or 0, q[1])
+            if a > 1: o.append((n, a, sum(q[2] for q in L)))
+        return sorted(o, key=lambda q: (-q[1], -q[2]))
     def caidos(self, gastadas=False):
         """Piezas que siguen faltando. Las minas gastadas solo se incluyen al reponerlas."""
         m = self.mod("caidos"); L = m["l"] or []; de = {(q[1], q[2]): n for n, f in self.F.items() for q in f["piezas"] if q[0] != "land-mine"}; r = {}

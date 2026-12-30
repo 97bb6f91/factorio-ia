@@ -44,7 +44,7 @@ class Ronda:
     def fabrica(self, clase=None):
         F = [n for n, f in self.J.W.F.items() if not clase or f["clase"] in clase]; return self.r.choice(F) if F else None
     def orden(self):
-        r, J, W = self.r, self.J, self.J.W; F = list(W.F); P = [("mine", 6), ("fabrica", 9), ("power_plant", 3), ("research", 1), ("look", 1), ("radar", 1), ("train", 1), ("labs", 2), ("refinery", 1), ("craft", 2), ("gather", 1), ("wait", 3), ("repair", 1), ("silo", .3), ("status", 1)]
+        r, J, W = self.r, self.J, self.J.W; F = list(W.F); P = [("mine", 6), ("fabrica", 9), ("power_plant", 3), ("research", 1), ("look", 1), ("combat_stats", 1), ("radar", 1), ("train", 1), ("labs", 2), ("refinery", 1), ("craft", 2), ("gather", 1), ("wait", 3), ("repair", 1), ("silo", .3), ("status", 1)]
         if F: P += [("connect", 22), ("power", 9), ("defend", 3), ("wall", 2), ("expand", 3), ("dismantle", 3), ("inspect", 2), ("feed", 1), ("clear_nests", 2 if self.enemigos else 0)]
         k = r.choices([p[0] for p in P], [p[1] for p in P])[0]; f = self.fabrica
         if k == "mine": return {"action": k, "item": r.choice(CRUDOS), "per_min": r.choice((30, 60, 120, 300, 600))}
@@ -58,7 +58,7 @@ class Ronda:
         if k == "craft": return {"action": k, "item": r.choice(FAB), "count": r.choice((1, 5, 20, 100))}
         if k == "gather": return {"action": k, "item": r.choice(("wood", "stone", "coal", "iron-ore")), "count": r.choice((5, 30))}
         if k == "wait": return {"action": k, "minutes": r.choice((1, 1, 2, 5)), "keep_waiting": r.random() < .5}
-        if k in ("repair", "silo", "status"): return {"action": k}
+        if k in ("repair", "silo", "status", "combat_stats"): return {"action": k}
         if k == "power" or k == "dismantle": return {"action": k, "factory": f()}
         if k == "defend": z = r.choice(("gun-turret", "laser-turret", "flamethrower-turret", "land-mine")); return {"action": k, "factory": f(), "turrets": r.randint(1, 50 if z == "land-mine" else 12), "kind": z}
         if k == "wall": return {"action": k, "factory": f(), "layers": r.randint(1, 3)}
