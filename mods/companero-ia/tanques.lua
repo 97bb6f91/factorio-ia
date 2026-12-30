@@ -221,10 +221,21 @@ local function cruza(p, q, b, m)
   end
   return true
 end
-local function libre(a, q, p, fin, margen)
+-- Un tanque pasa por encima de vías y cintas: solo estorba lo que choca con él.
+local choca = {}
+local function estorba(e)
+  local r = choca[e.name]
+  if r == nil then
+    r = false; local suyas = prototypes.entity.tank.collision_mask.layers
+    for k in pairs(e.prototype.collision_mask.layers) do if suyas[k] then r = true end end
+    choca[e.name] = r
+  end
+  return r
+end
+local function libre(a, q, p, fin, margen, todo)
   for _, e in pairs(a.s.find_entities_filtered{area=caja(p, fin, margen), force=a.f}) do
     if e ~= q.tanque and e ~= q.chofer and e.type ~= "entity-ghost" and e.type ~= "tile-ghost"
-      and cruza(p, fin, e.bounding_box, margen) then return false, e.name end
+      and (todo or estorba(e)) and cruza(p, fin, e.bounding_box, margen) then return false, e.name end
   end
   return true
 end
@@ -232,7 +243,8 @@ local function puede_disparar(a, q, p, e, r)
   local objetivo = e.position; local d = dist(p, objetivo)
   if d < .1 or d > r then return false end
   local fin = {x=p.x + 42*(objetivo.x-p.x)/d, y=p.y + 42*(objetivo.y-p.y)/d}
-  return libre(a, q, p, fin, a.bala == "explosive-cannon-shell" and 6 or .8)
+  local explota = a.bala == "explosive-cannon-shell"      -- la que explota sí rompe vías y cintas
+  return libre(a, q, p, fin, explota and 6 or .8, explota)
 end
 local function parar(e)
   maneja(e, M.straight, math.abs(e.speed) > .005 and A.braking or A.nothing)
