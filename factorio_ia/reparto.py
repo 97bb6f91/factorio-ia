@@ -35,7 +35,7 @@ def reparte(orden, pide, entra, maquina, fluidos, ajustes=(), cintas=("transport
             if not copias: no[o] = "too much for one factory"
             else:
                 probados = set()
-                while len(dentro) < 5 and time.time() < fin:
+                while len(dentro) < 7 and time.time() < fin:
                     # Un ingrediente se hace aquí mismo solo si no lo necesita nadie más.
                     g = next((g for g in reversed(orden) if g not in probados | set(dentro) | set(no) | set(fluidos) and usan[g] and usan[g] <= set(dentro)), None)
                     if not g: break
@@ -48,7 +48,7 @@ def reparte(orden, pide, entra, maquina, fluidos, ajustes=(), cintas=("transport
 def texto(fabricas, no, total):
     """Lo mismo, contado a la IA."""
     if len(fabricas) == 1 and fabricas[0]["copias"] == 1 and not no: return "\nBUILD: all of it fits in one factory."
-    s = "\nBUILD: this is too much for one factory."
+    s = "\nBUILD: this does not fit in one factory" + (" (the rate is not the problem: it has too many different parts to lay them all out together)" if fabricas and not no and all(f["copias"] == 1 for f in fabricas) else "") + "."
     if fabricas:
         s += " Split already checked, build in this order (for each one: requirements with its item and rate, with what comes from outside in \"available\", and then build):"
         for k, f in enumerate(fabricas, 1):

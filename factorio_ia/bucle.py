@@ -1,10 +1,11 @@
 """El modelo juega: mira, decide y actúa hasta que se acaban los turnos. Tras cada informe sigue con el contexto limpio."""
 import json, time
-from .acciones import ACCIONES, SISTEMA
+from .acciones import ACCIONES, INFORMAN, SISTEMA
 from .config import RESULTADOS
 from .bucles import sospechas
 from .herramientas import accion, guarda_sospecha
 
+SEGUIDAS = 12      # consultas gratis sin hacer nada entre medias; a partir de ahí gastan, para que un modelo atascado no pregunte para siempre
 INICIO = "Take a look at the base, decide what comes next and try to move it forward. "
 
 def _recuerda(p, tope=1200):
@@ -21,14 +22,18 @@ def juega(J, M, turnos, nombre, di=print):
     """J: Partida, M: Modelo. Devuelve la lista de jugadas."""
     todo, informes, notas, tok, ia, dudas, cortes = [], [], [], 0, 0.0, 0, 0; RESULTADOS.mkdir(exist_ok=True); f = RESULTADOS / f"{nombre}.json"
     def empieza(quedan):
-        t = INICIO + f"You have {quedan} actions in total; each reply uses one, answer included. "
+        t = INICIO + f"You have {quedan} actions in total; each reply that does something in the game uses one, answer included. Looking things up is free ({', '.join(k for k in ACCIONES if k in INFORMAN)}): ask instead of guessing. "
         if informes: t += "The user is away and wants you to keep playing: choose the next goal, different from what is already done. Your earlier reports: " + " || ".join(informes[-3:]) + "\n"
         if notas: t += "Your notes: " + " || ".join(notas[-3:]) + "\n"
         return [{"role": "system", "content": SISTEMA}, {"role": "user", "content": t + "Current state:\n" + J.estado()}]
-    msgs = empieza(turnos)
-    for i in range(turnos):
-        t0 = time.time(); m, u = M.pregunta(msgs); ia += time.time() - t0; tok += u.get("completion_tokens") or 0; quedan = turnos - i - 1; fallo = None
-        a = accion(m)
+    msgs = empieza(turnos); gastadas = seguidas = libres = 0
+    while gastadas < turnos:
+        i = len(todo); quedan = turnos - gastadas - 1
+        t0 = time.time(); m, u = M.pregunta(msgs); ia += time.time() - t0; tok += u.get("completion_tokens") or 0; fallo = None
+        a = accion(m); mira = bool(a) and a["action"] in INFORMAN; gratis = mira and seguidas < SEGUIDAS
+        seguidas = seguidas + 1 if mira else 0; libres += gratis
+        if gratis: quedan += 1
+        else: gastadas += 1
         if not a: res, a = "Invalid action. Send exactly one JSON action, for example {\"action\":\"status\"}.", {"action": "?"}
         else:
             if a["action"] == "answer" and not quedan: J.avisado = True      # último turno: el informe sale ya, con lo que haya comprobado el programa
@@ -51,6 +56,6 @@ def juega(J, M, turnos, nombre, di=print):
             informes.append(a["text"])
             if quedan < 6: break
             msgs = empieza(quedan); continue
-        msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False), **_recuerda(m["reasoning_content"])}, {"role": "user", "content": "Result: " + res + _quedan(quedan)}]
+        msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False), **_recuerda(m["reasoning_content"])}, {"role": "user", "content": "Result: " + res + _quedan(quedan) + (f"\n({SEGUIDAS} look-ups in a row: the next ones use up actions until you do something in the game.)" if gratis and seguidas == SEGUIDAS else "")}]
         if sum(len(x["content"]) + len(x.get("reasoning_content", "")) for x in msgs) > 90000: msgs = [msgs[0], {"role": "user", "content": "Summary of your last moves: " + " | ".join(json.dumps(x["accion"], ensure_ascii=False)[:160] + " -> " + x["resultado"].split("\n")[0][:140] for x in todo[-14:]) + "\nCurrent state:\n" + J.estado() + _quedan(quedan)}]
-    di(f"FIN: {len(todo)} turnos, {tok} tokens, IA {ia:.0f}s, {sum(bool(x['fallo']) for x in todo)} errores de las herramientas" + (f"\nAVISOS: {dudas} turnos con sospechas sobre las herramientas, guardados en resultados/avisos.jsonl" if dudas else "") + (f"\nCORTES: {cortes} veces se cortó o falló un turno; míralos con: python ia.py avisos" if cortes else "")); return todo
+    di(f"FIN: {len(todo)} turnos ({libres} consultas gratis), {tok} tokens, IA {ia:.0f}s, {sum(bool(x['fallo']) for x in todo)} errores de las herramientas" + (f"\nAVISOS: {dudas} turnos con sospechas sobre las herramientas, guardados en resultados/avisos.jsonl" if dudas else "") + (f"\nCORTES: {cortes} veces se cortó o falló un turno; míralos con: python ia.py avisos" if cortes else "")); return todo

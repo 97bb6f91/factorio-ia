@@ -37,7 +37,7 @@ def sin_juego(mira):
     # el aviso de última acción sobrevive al resumen
     from factorio_ia import bucle; V = []
     class M:
-        def pregunta(self, m): V.append(m[-1]["content"]); return {"content": '{"action":"status"}', "reasoning_content": ""}, {}
+        def pregunta(self, m): V.append(m[-1]["content"]); return {"content": '{"action":"wait","minutes":1}', "reasoning_content": ""}, {}
     class J2:
         avisado = False
         def estado(self): return "ESTADO"
@@ -2192,6 +2192,19 @@ def con_juego(J, mira):
         W.cuentas = lambda *q, **z: ({}, {}, 0, {"iron-ore": 7}); t_ = J.ejecuta({"action": "inspect", "item": "lab"}); mira("coste: inspect da el total, lo que falta y quién lo pone", "takes 36 iron-plate, 15 copper-plate" in t_ and "missing 7 iron-ore" in t_ and "The labs action puts it on the map" in t_, t_)
         W.cuentas = lambda *q, **z: ({}, {}, 0, {}); t_ = J._coste_total("iron-gear-wheel"); mira("coste: si llega lo dice y no repite la receta", "is enough for 1" in t_ and "parts included" not in t_, t_)
     finally: W.cuentas = cu_
+    # la ciencia verde se hace con una fábrica menos, y esa fábrica funciona en el simulador
+    H_ = J.H
+    try:
+        r_ = J.ejecuta({"action": "requirements", "item": "logistic-science-pack", "per_min": 10, "available": ["iron-plate", "iron-gear-wheel"]}); mira("reparto: la ciencia verde cabe entera si le traen placas y engranajes", "all of it fits in one factory" in r_, r_)
+        ps_ = [{"make": i, "machine": m, "count": 1} for i, m in re.findall(r"^- ([\w-]+): [\d.]+/min = \d+ x ([\w-]+)", r_, re.M)]
+        for k_ in range(3):
+            r2_ = J.H.ejecuta({"action": "build", "steps": ps_})[0]
+            for i_, n_ in re.findall(r"([\w-]+): \d+ machines are not enough, (\d+) needed", r2_):
+                for p_ in ps_: p_["count"] = int(n_) if p_["make"] == i_ else p_["count"]
+            if "NOT BUILT" not in r2_: break
+        mira("reparto: y en el simulador entrega lo pedido", "FACTORY DONE" in r2_ or "ORDER COMPLETE" in r2_, r2_[:900]); J.H.hecho = False
+        r_ = J.ejecuta({"action": "requirements", "item": "lab", "per_min": 1, "available": []}); mira("reparto: explica que no es por la cantidad", "the rate is not the problem" in r_, r_)
+    finally: J.ejecuta({"action": "dismantle", "factory": "plan"})
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

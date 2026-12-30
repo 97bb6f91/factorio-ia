@@ -15,7 +15,7 @@ ACCIONES = {
  "inspect": ({"item": T}, "Everything about an item, fluid or machine, also of mods: recipes, what uses it, size in tiles, energy, modules, where its fluids go in and out, and if build can place it. With one of your constructions (\"item\":\"F1\") it gives its whole status."),
  "blueprints": ({}, "Lists the blueprints that the player has left for you, with what each one makes and takes. It is the way to use machines of mods that build cannot place."),
  "place_blueprint": ({"name": T, "near": T}, "Places one of those blueprints whole on a free spot, paid from the stock. It then works like a factory of yours: give it power and connect what it takes." + CERCA + MANO),
- "requirements": ({"item": T, "per_min": NUM, "available": L}, "Full chain for an item at a rate: machine counts, inputs, missing technologies and how to split it into factories. \"available\": items you will bring from outside with connect; if an item has several recipes, the one made from them is used. Needed before build."),
+ "requirements": ({"item": T, "per_min": NUM, "available": L}, "Full chain for an item at a rate: machine counts, inputs, missing technologies and how to split it into factories. \"available\": items you will bring from outside with connect; if an item has several recipes, the one made from them is used. Needed before build. With per_min 1 it is also the exact cost of one, all its parts included."),
  "build": ({"steps": {"type": "array", "items": PASO, "minItems": 1, "maxItems": 20}, "near": T}, "Designs a factory from the last requirements and tests it in a simulator. If the order has several factories, send one build for each; the last one joins them. The result is paid from the stock and placed on a free spot, without power or inputs until you connect them." + CERCA[:-1] + ", and the last value in the order sets where the factories go together." + MANO),
  "expand": ({"factory": T, "make": T, "per_min": NUM}, "Builds a factory near the named source to make an item that directly uses its output. Connects power, inputs and output to stock. Optional per_min defaults to what the source has spare, capped at 60/min." + MANO),
  "refinery": ({"refineries": {"type": "integer", "minimum": 1, "maximum": 6}, "near": T}, "Places an advanced oil processing complex (1 to 6 refineries) with heavy and light oil cracking, a storage tank for each oil, and circuit-controlled pumps so cracking runs above 10000 and heavy or light oil never stall petroleum gas. Give it power and connect water and crude-oil; connect then takes heavy-oil, light-oil or petroleum-gas from it." + CERCA + MANO),
@@ -49,6 +49,7 @@ def esquema(n):
 def _molde(n):
     p = {k: {"anyOf": [t, {"type": "null"}]} if k in OPCIONALES.get(n, ()) else t for k, t in ACCIONES[n][0].items()}
     return {"type": "object", "properties": {"action": {"const": n}, **p}, "required": ["action", *p], "additionalProperties": False}
+INFORMAN = {"status", "combat_stats", "ore_left", "look", "search", "inspect", "blueprints", "requirements", "note", "report_issue"}      # solo miran o apuntan: no cambian nada en la partida, así que no gastan turno
 MOLDE = {"type": "json_schema", "json_schema": {"name": "action", "strict": True, "schema": {"anyOf": [_molde(n) for n in ACCIONES]}}}
 
 def _ej(n):

@@ -240,11 +240,11 @@ def pasa(mira):
     J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; dice, pens = [], iter(["All good.", "This is a contradiction between build and status.", "All good."])
     with tempfile.TemporaryDirectory() as d_:
         bucle.RESULTADOS = pathlib.Path(d_); v_, he_.AVISOS = he_.AVISOS, pathlib.Path(d_) / "avisos.jsonl"
-        try: T_ = bucle.juega(J, N(pregunta=lambda m: ({"content": '{"action":"status"}', "reasoning_content": next(pens)}, {})), 3, "x", di=dice.append); av = [json.loads(l) for l in he_.AVISOS.read_text(encoding="utf-8").splitlines()]
+        try: T_ = bucle.juega(J, N(pregunta=lambda m: ({"content": '{"action":"wait","minutes":1}', "reasoning_content": next(pens)}, {})), 3, "x", di=dice.append); av = [json.loads(l) for l in he_.AVISOS.read_text(encoding="utf-8").splitlines()]
         finally: bucle.RESULTADOS = f_; he_.AVISOS = v_
     mira("sospecha: se guarda sola", len(av) == 1 and av[0]["turno"] == 2 and av[0]["tipo"] == "sospecha" and len(av[0]["historia"]) == 2 and len(T_) == 3 and "AVISOS: 1" in dice[-1], (av, dice[-1]))
     # cortes, falta de espacio y respuestas no válidas quedan apuntados con su motivo y el pensamiento
-    J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; dice = []; ok_ = '{"action":"status"}'
+    J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; dice = []; ok_ = '{"action":"wait","minutes":1}'
     resp = iter([(ok_, "vueltas", {"corte": "cambia de opinión 15 veces"}), ("", "a medias", {"fin": "length"}), (ok_, "bien", {"fin": "stop"})])
     with tempfile.TemporaryDirectory() as d_:
         bucle.RESULTADOS = pathlib.Path(d_); v_, he_.AVISOS = he_.AVISOS, pathlib.Path(d_) / "avisos.jsonl"
@@ -254,12 +254,24 @@ def pasa(mira):
     mira("cortes: el resumen los enseña", "3 avisos" in resu and "1 corte" in resu and "15 veces" in resu, resu)
     # la IA sabe siempre cuántas acciones le quedan y que la última es para el informe
     J = finge("bien"); J.estado = lambda: "x"; J.H = None; J.W.nuevas = []; J.W.segundos = 0; J.pausa = lambda: None; J._hace = lambda a: "ok"; vistos = []
-    M = N(pregunta=lambda msgs: vistos.append(msgs[-1]["content"]) or ({"content": '{"action":"status"}', "reasoning_content": ""}, {}))
+    M = N(pregunta=lambda msgs: vistos.append(msgs[-1]["content"]) or ({"content": '{"action":"wait","minutes":1}', "reasoning_content": ""}, {}))
     with tempfile.TemporaryDirectory() as d_:
         bucle.RESULTADOS = pathlib.Path(d_)
         try: bucle.juega(J, M, 8, "x", di=lambda *_: None)
         finally: bucle.RESULTADOS = f_
     mira("turnos: se dicen todos", "8 actions in total" in vistos[0] and all(f"({8 - i} actions left" in v for i, v in enumerate(vistos[1:-1], 1)) and "keep the last one" in vistos[-2] and "keep the last one" not in vistos[1], vistos); mira("turnos: el último se dice claro", "LAST ACTION" in vistos[-1] and sum("LAST ACTION" in v for v in vistos) == 1, vistos[-1])
+    # informarse no gasta acciones; encadenar demasiadas consultas sin hacer nada, sí
+    def juega_(pide, n):
+        V_ = []; g_ = iter(pide)
+        with tempfile.TemporaryDirectory() as d_:
+            bucle.RESULTADOS = pathlib.Path(d_)
+            try: return bucle.juega(J, N(pregunta=lambda msgs: V_.append(msgs[-1]["content"]) or ({"content": next(g_), "reasoning_content": ""}, {})), n, "x", di=lambda *_: None), V_
+            finally: bucle.RESULTADOS = f_
+    mi_, ha_ = '{"action":"status"}', '{"action":"wait","minutes":1}'
+    T_, V_ = juega_([mi_, mi_, ha_, mi_, ha_], 2); mira("consultas: no gastan acciones", len(T_) == 5 and "Looking things up is free" in V_[0] and "(2 actions left" in V_[1] and "(2 actions left" in V_[2] and "LAST ACTION" in V_[3] and "LAST ACTION" in V_[4], V_)
+    T_, V_ = juega_([mi_] * 99, 3); mira("consultas: preguntar sin parar acaba gastando", len(T_) == bucle.SEGUIDAS + 3 and "look-ups in a row" in V_[bucle.SEGUIDAS] and sum("look-ups in a row" in v for v in V_) == 1, (len(T_), V_[-3:]))
+    T_, V_ = juega_(([mi_] * 11 + [ha_]) * 3, 3); mira("consultas: al hacer algo vuelven a ser gratis", len(T_) == 36, len(T_))
+    mira("consultas: solo las que no cambian nada", not bucle.INFORMAN & {"build", "connect", "craft", "gather", "wait", "research", "feed", "answer"} and bucle.INFORMAN <= set(ACCIONES))
     # "listo para traer" solo si de verdad cabe el divisor
     W = Mundo.__new__(Mundo); W.F = {}; W.C = N(d={"fluidos": []}); W.centro = lambda: (0, 0); W.hay_divisor = lambda: True; W.tomas = lambda i, c: [[5, 5, 4, 8, "transport-belt", 0]]; W.ajenos = lambda t, i: []; W._pura = lambda t, i: True; W.caudal = lambda t, i: (60, 0)
     lleno = {(x, y) for x in range(12) for y in range(12)}; W.mapa = lambda c: N(lleno=lleno); mira("traer: una cinta sin sitio al lado no vale", not W.traible("x")); W.mapa = lambda c: N(lleno={(5, 5)}); mira("traer: con sitio al lado sí", W.traible("x"))
