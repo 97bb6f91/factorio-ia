@@ -79,9 +79,9 @@ class Server:
         if (surplus_items := [k for k in a if k not in ACTION_SPECS[n][0]]): return f"Unknown field: {', '.join(surplus_items)}. Fields of {n}: {_ej(n)}", True
         try:
             d = {"action": n, **a}; t = self.game_session().execute_action(d); return t or "Report accepted." + str(d.get("text", ""))[len(str(a.get("text", ""))):], t.startswith(("NOT DONE", "NOT BUILT", "TOOL ERROR")) or "NOT PLACED" in t
-        except config.MissingAmount as e: return str(e), True
-        except ConnectionError as e: traceback.print_exc(file=sys.stderr); self._release_item(); return f"TOOL ERROR (the program failed, not you): lost connection to Factorio ({str(e)[:300]}). Try again.", True
-        except Exception as e: traceback.print_exc(file=sys.stderr); self._release_item(); return f"TOOL ERROR (the program failed, not you): {type(e).__name__}: {str(e)[:400]}", True
+        except config.MissingAmount as e: print(e, file=sys.stderr, flush=True); return config.without_paths(e, 2000), True
+        except ConnectionError as e: traceback.print_exc(file=sys.stderr); self._release_item(); return f"TOOL ERROR (the program failed, not you): lost connection to Factorio ({config.without_paths(e, 300)}). Try again.", True
+        except Exception as e: traceback.print_exc(file=sys.stderr); self._release_item(); return f"TOOL ERROR (the program failed, not you): {type(e).__name__}: {config.without_paths(e)}", True
     def handle_request(self, m):
         """Response to a JSON-RPC message, or None for a notification."""
         q, p = m.get("method"), m.get("params") or {}

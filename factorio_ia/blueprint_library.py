@@ -51,7 +51,10 @@ class BlueprintLibrary:
     # --- blueprints
     def _text_bodies(self):
         c = config.ROOT_DIR / "blueprints"
-        return [{"n": p.stem, "t": p.read_text(encoding="utf-8-sig").strip()} for p in sorted(c.glob("*.txt"))] if c.is_dir() else []
+        def read_one(p):
+            try: return p.read_text(encoding="utf-8-sig").strip()
+            except (OSError, UnicodeDecodeError): return None      # deleted, locked or not text: the others still work
+        return [{"n": p.stem, "t": t} for p in sorted(c.glob("*.txt")) if (t := read_one(p)) is not None] if c.is_dir() else []
     def _balance(self, p):
         """What a blueprint consumes and produces per minute at full speed: (inputs, outputs, locked recipes, any furnaces without a recipe?)."""
         n = Counter(); wrong_ones = set(); doubt = False

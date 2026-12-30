@@ -224,7 +224,7 @@ local function components(s, f, d)
     undo_mines()
     return { ok = false, wrong_ones = wrong_ones }
   end
-  for _, b in pairs(old_belts) do inventory_bag().insert{ name = b.name, count = 1 }; for _, i in pairs(b.items) do inventory_bag().insert{ name = i[3], count = i[4] } end end
+  for _, b in pairs(old_belts) do tanks_used.return_items(s, f, { name = b.name, count = 1 }); for _, i in pairs(b.items) do tanks_used.return_items(s, f, { name = i[3], count = i[4] }) end end
   if d.enemy_attack then storage.enemy_attack = storage.enemy_attack or {}; for _, x in pairs(completed_tasks) do storage.enemy_attack[x.unit_number] = x end end
   if #mine_sites > 0 then
     local is_outside, l = {}, {}; for _, p in ipairs(mine_sites) do is_outside[p[1] .. "," .. p[2]] = true end
@@ -353,7 +353,10 @@ local function tear_down(s, f, d)
     elseif e and e.force == f and e.type == "land-mine" then
       local item_quality = e.quality.name; if e.destroy{ raise_destroy = true } then return_mines(b, 1, item_quality); n = n + 1 end
     elseif e and e.force == f and e.can_be_destroyed() then
-      if e.mine{ inventory = b, force = true, raise_destroyed = true } then n = n + 1 else broken_entities = broken_entities + 1; e.destroy{ raise_destroy = true } end
+      -- A nearly full bag would lose what does not fit, and a chest alone can hold 48 stacks: then it goes through a spare inventory to the bag, the chests or the overflow
+      local spare = b.count_empty_stacks() < 60 and game.create_inventory(200)
+      if e.mine{ inventory = spare or b, force = true, raise_destroyed = true } then n = n + 1 else broken_entities = broken_entities + 1; e.destroy{ raise_destroy = true } end
+      if spare then for k = 1, #spare do if spare[k].valid_for_read then tanks_used.return_items(s, f, spare[k]) end end spare.destroy() end
     end
   end
   for _, k in pairs{ "fallen_pieces", "useless_items" } do local l = {}; for _, q in pairs(storage[k] or {}) do local c = q.name .. q.x .. "," .. q.y; if not is_outside[c] and not (q.dir and is_outside[c .. "d" .. q.dir % 8]) then l[#l + 1] = q end end storage[k] = l end

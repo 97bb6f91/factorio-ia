@@ -1,10 +1,19 @@
 """Configuration and paths. Reads config.toml and looks in the usual places for anything missing."""
-import functools, os, pathlib, re, secrets, shutil, sys, tomllib
+import errno, functools, os, pathlib, re, secrets, shutil, sys, tomllib
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parent.parent
 DATA_DIR = pathlib.Path(os.environ.get("FACTORIO_AI_DATA") or ROOT_DIR / "data")
 RESULTS = pathlib.Path(os.environ.get("FACTORIO_AI_RESULTS") or ROOT_DIR / "results")
 class MissingAmount(Exception): """An issue the user needs to fix, explained in plain language."""
+
+_FOLDERS = re.compile(r"""(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|(?<![\w.:/<])~?/(?=[\w.~-]+/))[^'"\n]*""")
+def without_paths(e, upper_cap=400):
+    """An error as the model may read it. With a cloud model it leaves this computer, and a path carries the name of the user. The full text stays in the local logs."""
+    if isinstance(e, OSError) and e.errno is not None and not isinstance(e, ConnectionError): return f"the computer refused a file or a connection ({errno.errorcode.get(e.errno, 'unknown')})"
+    t = _FOLDERS.sub("(path on this computer)", str(e))
+    for p in {pathlib.Path.home().name, os.environ.get("USERNAME") or "", os.environ.get("USER") or ""}:
+        if len(p) > 2: t = re.sub(rf"(?<!\w){re.escape(p)}(?!\w)", "(user)", t, flags=re.I)
+    return t[:upper_cap]
 
 _LEGACY_SECTIONS = {"modelo": "model", "partida": "game", "puertos": "ports"}
 _LEGACY_KEYS = {

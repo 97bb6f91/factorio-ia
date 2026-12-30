@@ -4,9 +4,9 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 **The AI decides what to do. The program does the maths and places the pieces.** It does not use ready-made blueprints. Each factory is designed on the spot, tested in a simulator, and only then paid for with your materials and placed on the map.
 
-> **Very early stage.** Expect bugs, rough edges and big changes. Any suggestion or contribution is a great help: see [CONTRIBUTING.md](CONTRIBUTING.md).
+> **This is a personal hobby experiment, made for fun and out of curiosity:** how far can an AI get in Factorio if it is given the right tools? It is not a finished product, a benchmark or a statement about AI, and it is not an official Factorio project.
 
-> Version 0.1, in development. **It never touches your save:** it always works on a copy.
+> **Very early alpha (0.1).** Expect bugs, rough edges and big changes. Suggestions and contributions are very welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). **It never touches your save:** it always works on a copy.
 
 > **100% of this project's code was written by AI.** The author brings the idea, makes the decisions and tries it out, but has not written the code. Details in [Made with AI](#made-with-ai).
 
@@ -123,7 +123,7 @@ Copy the output into your program's settings.
 ## What it costs and what it sends
 
 - **Tokens or quota.** Every turn sends the state of the base and the rules to the model. The actions that only look are free inside the game, but they use tokens too. With a paid provider, start with a few turns and look at the bill.
-- **What leaves your computer.** With a model on your own computer, nothing. With a provider, it receives what the AI reads and writes: the state of the game, the names of stations and blueprints, and messages from players. The program sends no telemetry.
+- **What leaves your computer.** With a model on your own computer, nothing. With a provider, it receives what the AI reads and writes: the state of the game, the names of stations and blueprints, and messages from players. Errors are sent without folder paths or your user name; the full text stays in `results/errors.log`. The program sends no telemetry. If the provider is not on your own computer, use an address that starts with `https://`, so that nobody on the way can read the key.
 - **What stays.** `results/` keeps each game, the reasoning of the model, errors and warnings; `data/` keeps the copies and the logs of the server. You can delete both folders when the program is stopped, and the copies go with them. Look inside before sharing any of it.
 
 ## Achievements
@@ -169,7 +169,7 @@ In round 6 the tools had no internal errors; they did refuse some actions, expla
 - **Radars.** `radar` places one with power on the side of the base that the AI chooses. It uncovers land little by little, up to about 450 tiles away, and the status says which free ore patches are known.
 - **Mods.** `inspect` shows the data of any item or machine in the game: recipes, tiles, energy, modules and fluid connections. `build` can only place machines from the normal game; those from mods are placed with your own blueprints.
 - **Your blueprints.** Leave them on the "Game blueprints" shelf, or as text (`.txt`) in the `blueprints/` folder. The AI sees what they make and what they need, pays for them, places them and connects their inputs and outputs. It does not use your personal blueprints, or blueprints with rails or with higher-quality pieces; it does not insert modules. If a belt carries two mixed materials, you have to connect that input yourself.
-- **Basic defence.** What enemies destroy is left as a ghost, except drills with no ore under them. The status says so, a wait is cut short if there is a new attack, `repair` puts it back and `defend` places gun, laser or flamethrower turrets, or a field of up to 50 land mines, where they attacked and `wall` closes a ring of 1 to 3 layers around a construction, with gates over rails and openings where belts already pass. Ammunition is topped up by hand, all the gun turrets in one order if wanted; flamethrower turrets take oil through a pipe. It does not use tanks, grenades or robots, and it avoids building within 40 tiles of a nest.
+- **Basic defence.** What enemies destroy is left as a ghost, except drills with no ore under them. The status says so, a wait is cut short if there is a new attack, `repair` puts it back and `defend` places gun, laser or flamethrower turrets, or a field of up to 50 land mines, where they attacked and `wall` closes a ring of 1 to 3 layers around a construction, with gates over rails and openings where belts already pass. Ammunition is topped up by hand, all the gun turrets in one order if wanted; flamethrower turrets take oil through a pipe. Tanks are only for clearing nests (next point), and it does not use grenades or robots. It avoids building within 40 tiles of a nest.
 - **Clearing nests.** Only those already explored, within 150 tiles of one of its constructions or around a point of the map it chooses. It attacks with waves of gun turrets, or with 1 to 4 tanks that drive there and come back. Turrets are lost, above all against big worms, and tanks do not survive very crowded nests. It does not use grenades or artillery.
 - **Refinery.** The advanced one (`refinery`, 1 to 6 refineries) has cracking, a tank for each oil and pumps that open by level, so it does not stop while gas is being used. If nobody uses the gas, it fills up and everything stops; the status says so.
 - **Rocket silo.** `silo` places it and `launch` launches the rocket. The AI has done it once, in the split test above; it still has to do it in one clean run.

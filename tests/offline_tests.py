@@ -1,5 +1,5 @@
 """Tests that do not need Factorio: configuration, the model client with a mock server, MCP protocol, and repository hygiene."""
-import contextlib, http.server, io, json, math, os, pathlib, re, socket, struct, subprocess, sys, threading, urllib.request
+import contextlib, errno, http.server, io, json, math, os, pathlib, re, socket, struct, subprocess, sys, tempfile, threading, types, urllib.request
 from . import temporary_workspace
 from factorio_ia import config, mcp, model_client
 from factorio_ia.action_specs import ACTION_SPECS, SCHEMA_TEMPLATE, SYSTEM_INSTRUCTIONS, action_schema
@@ -347,6 +347,29 @@ ritmo = 2
     try: Rcon(o.getsockname()[1]); check_that("port held by another copy: explains the conflict", False)
     except config.MissingAmount as e: check_that("port held by another copy: explains the conflict", "another copy" in str(e), e)
     finally: config.rcon_key = key_name_; o.close()
+    # an error may carry a path, and with it the name of the user: the model, which may be in the cloud, never gets it
+    u_ = pathlib.Path.home().name; bad_ = [r"C:\Users\Jane Doe\blueprints\a b.txt", "/home/jane/factorio/x.txt", r"\\server\jane\x.txt", str(pathlib.Path.home() / "x.txt")]
+    E_ = [k(errno.ENOENT, "No such file", p) for p in bad_ for k in (FileNotFoundError, PermissionError)] + [ValueError(f"cannot read {p}") for p in bad_] + [config.MissingAmount(f"Factorio is missing from {bad_[0]}")]
+    leak_ = [t for e in E_ if re.search(r"jane|Users|home/|" + re.escape(u_), t := config.without_paths(e), re.I)]; keep_ = "game refused http://127.0.0.1:80/x at 3/4, 10 iron/min"
+    check_that("privacy: errors for the model carry no paths or user name, and keep the rest", not leak_ and config.without_paths(ValueError(keep_)) == keep_, (leak_, config.without_paths(ValueError(keep_))))
+    class Broken_:
+        def __init__(self, e): self.e = e
+        def execute_action(self, a): raise self.e
+    out_ = []
+    for e in E_:
+        m_ = mcp.Server(); m_.J = Broken_(e)
+        with contextlib.redirect_stderr(io.StringIO()): out_.append(m_.invoke_handler("status", {})[0])
+    check_that("privacy: MCP answers carry no paths or user name", not [t for t in out_ if re.search(r"jane|Users|home/", t, re.I)], out_)
+    # the same with an API key: everything the loop sends to the model, turn after turn
+    from factorio_ia import action_loop; sent_, r0_ = [], action_loop.RESULTS
+    def ask_(msgs): sent_.append(json.dumps(msgs, ensure_ascii=False)); return {"content": '{"action":"status"}', "reasoning_content": ""}, {}
+    def fail_(a): raise E_[len(sent_) % len(E_)]
+    with tempfile.TemporaryDirectory() as d_:
+        action_loop.RESULTS = pathlib.Path(d_); s0_ = action_loop.save_suspicion; action_loop.save_suspicion = lambda *a, **k: None
+        try: action_loop.play_game(types.SimpleNamespace(execute_action=fail_, pause_seconds=lambda: None, current_status=lambda: "ok", notified=False), types.SimpleNamespace(question_text=ask_), 6, "x", di=lambda *_: None)
+        finally: action_loop.RESULTS, action_loop.save_suspicion = r0_, s0_
+        log_ = (pathlib.Path(d_) / "errors.log").read_text(encoding="utf-8")
+    check_that("privacy: an API model never receives a path from an error, and the local log keeps it", len(sent_) > 6 and "TOOL ERROR" in sent_[-1] and not [t for t in sent_ if re.search(r"jane|Users|home/", t, re.I)] and re.search("jane", log_, re.I), sent_[-1][:900])
     # repository hygiene
     try: L = subprocess.run(["git", "ls-files"], cwd=config.ROOT_DIR, capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     except (OSError, subprocess.CalledProcessError): L = []

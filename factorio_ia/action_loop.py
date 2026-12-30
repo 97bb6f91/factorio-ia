@@ -1,7 +1,7 @@
 """The model plays: it observes, decides, and acts until it runs out of turns. It starts with a fresh context after each report."""
-import json, time
+import json, time, traceback
 from .action_specs import ACTION_SPECS, REPORTING_ACTIONS, SYSTEM_INSTRUCTIONS
-from .config import RESULTS
+from .config import RESULTS, without_paths
 from .loop_detection import recorded_suspicions
 from .toolbox import action_details, save_suspicion
 
@@ -39,7 +39,8 @@ def play_game(J, M, turn_count, name_text, di=print):
             if a["action"] == "answer" and not still_remaining: J.notified = True      # last turn: send the report now with whatever the program has verified
             try: res = J.execute_action(a)
             except Exception as e:
-                failure_detail = f"{type(e).__name__}: {str(e)[:400]}"; res = f"TOOL ERROR (the program failed, not you): {failure_detail}"
+                failure_detail = f"{type(e).__name__}: {str(e)[:400]}"; res = f"TOOL ERROR (the program failed, not you): {type(e).__name__}: {without_paths(e)}"
+                with open(RESULTS / "errors.log", "a", encoding="utf-8") as log: log.write(f"{time.ctime()} {json.dumps(a, ensure_ascii=False, default=str)}\n{traceback.format_exc()}\n")
                 try: J.pause_seconds()
                 except Exception: pass
             if "TOOL ERROR" in res: failure_detail = failure_detail or res[:400]

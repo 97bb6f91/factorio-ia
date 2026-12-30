@@ -3,7 +3,7 @@ Read `PROJECT.md` first: goal, roadmap and state. If `data/workshop/README.md` e
 
 - Talk to the user in Spanish, clearly and without jargon.
 - **The repository is in English** (user's decision, 2026-12-29): documents, commit messages and everything new. Use English for code, comments, settings, commands, and file names. Preserve the Spanish locale and Spanish item-name aliases.
-- The repository is private and stays that way. Never upload personal data, paths of this computer, saves, models, keys or Factorio files.
+- Only the owner decides whether the repository is public or private: never change it on your own. Never upload personal data, paths of this computer, saves, models, keys or Factorio files.
 - Never touch the user's original save or the Factorio folder: only copies, in `data/`.
 - Do not change the evaluator, or lower tests so that something passes.
 - The AI that plays decides: fix tools and texts, but give it no hints about a particular base.

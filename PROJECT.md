@@ -20,12 +20,12 @@ The general advice that the program itself gives (habits, the main bus, the step
 ## Versions
 | Version | What it means |
 |---|---|
-| 0.1 | The current one, private |
-| 0.x | Nauvis is completed in the tests: it can be published |
+| 0.1 | The current one: a very early alpha, to show the experiment and ask for ideas |
+| 0.x | Nauvis is completed in one clean run (the final exam) |
 | +0.1 | For each of the other planets |
 | 1.0 | All the planets |
 
-Nothing is published, and the repository is not made public, without the owner's express permission at that moment.
+This file is a plan and a diary, not a list of promises. What works today is in the [README](README.md). Nothing is published anywhere, such as the mod portal, without the owner's express permission at that moment.
 
 ## What the AI is not told (user's idea, 2026-12-30)
 The tools say well how things are now, but little about where they are heading. A small model gets stuck where information is missing, and a big one fills the gap by itself and says nothing, so the doubts of the small ones are the guide. The whole game has to be reviewed for important facts that are missing, one subject at a time.
@@ -52,9 +52,9 @@ One tool at a time: it is added, polished by playing, and only then comes the ne
 - [x] 4. Advanced refinery (`refinery`): it gives three fluids at once and would stop if one filled up, so it cracks what is left over. Needed for lubricant (yellow science) and rocket fuel. The AI has built it and doubled its blue science
 - [x] 5. Trains for crude oil and other fluids (user's idea), for very distant fields or several at once: tank wagons, pumps and tanks at the stations. The AI still has to play with them
 - [x] Repair also puts back destroyed trains
-- [ ] 6. Purple and yellow science: the AI has built purple science by itself and it reaches the new labs. Yellow is still to be played
-- [ ] 7. Power for all of that: measure how much, and whether more steam is enough
-- [x] 8. Silo and launch (`silo`, `launch`): place it, bring it the three parts and launch. Tested in the game; the AI still has to get there by playing
+- [x] 6. Purple and yellow science: the AI has built both, and the rocket was researched with them
+- [x] 7. Power for all of that: the base of the first rocket had 59 MW, steam and solar
+- [x] 8. Silo and launch (`silo`, `launch`): place it, bring it the three parts and launch. The AI launched its first rocket on 2026-12-30, in the split test game
 - [ ] 9. Final exam: new game in a forest, through MCP, with the real Factorio
 
 ### What the game asks for up to the rocket (researched on 2026-12-29)
@@ -147,5 +147,5 @@ Warning for MCP users: programs such as Claude Code or Codex have tools of their
 3. Every change passes all the tests and is reviewed before it is uploaded.
 4. Tests are not lowered so that something passes. Games are always played on copies.
 
-## State (2026-12-29)
-The long test game is at stage 83, almost 22 game hours in: blue science, plastic, advanced circuits, trains, distant mines, solar power and an advanced refinery. Most of its 41 labs lacked some science; the new lab block is ready, and next it has to play with it.
+## State (2026-12-30)
+The long test game ended with the first rocket: 150 stages and about 47 hours of game time, with the tools being fixed between stages. Next: faster science, a defence that holds without constant repairs, and the final exam, one clean run from zero.
