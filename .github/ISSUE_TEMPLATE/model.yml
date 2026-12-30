@@ -1,0 +1,17 @@
+name: I tried another model
+description: Tell us how far it got
+labels: [model report]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Model, and how it was run
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: How far did it get, and where did it get stuck?
+      description: Game hours, number of turns and technologies help to compare.
+    validations:
+      required: true

@@ -1,0 +1,37 @@
+name: Something went wrong
+description: A tool that fails, a wrong message, or an AI that gets stuck
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! This project is at a very early stage, so every report helps. **Issues are public: remove names, paths, keys and server addresses before you paste anything.**
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: last
+    attributes:
+      label: The last moves and what the tool answered
+      description: If `results/warnings.jsonl` has lines about it, paste them here.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Factorio version and operating system
+      placeholder: 2.1.28, Windows 11
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: AI model, and how it connects
+      placeholder: model name, through MCP / API / llama.cpp
+  - type: input
+    id: mods
+    attributes:
+      label: Mods
+      placeholder: none

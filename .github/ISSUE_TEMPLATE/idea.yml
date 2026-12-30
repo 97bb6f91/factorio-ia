@@ -1,0 +1,19 @@
+name: Idea or suggestion
+description: A better way to do something, or something nobody has tried
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: You do not need to know how to program it. Completely different approaches are welcome too.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it improve?
+  - type: input
+    id: links
+    attributes:
+      label: Links to similar work, if you know any
