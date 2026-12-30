@@ -2009,6 +2009,58 @@ def con_juego(J, mira):
         t_ = J._de_donde("F980", "iron-plate", {}); mira("raíz: dice quién la manda y cuántas más la comparten", "F981 (it works, planned for 60/min, and 1 more construction takes from it)" in t_, t_)
         t_ = J._de_donde("F980", "iron-plate", {"F981": "x"}); mira("raíz: dice si quien la manda tiene su propio problema", "F981 (it has a problem of its own)" in t_, t_)
     finally: W.F.clear(); W.F.update(Fr_); W.guarda()
+    # LAGO: si cerca no hay camino, se busca más lejos antes de rendirse
+    from factorio_ia.mundo import NoSePuede
+    X_, Y_ = 1600, 1600
+    sr_ = W.C.d["recetas"]["landfill"]; so_ = sr_["ok"]; sr_["ok"] = False      # sin relleno de tierra solo queda rodear
+    W.L(S + 'for i=-3,3 do for j=-3,3 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() local t={} for x=%d,%d do for y=%d,%d do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}}}) do if e.type~="character" and e.valid then e.destroy() end end t={} for x=%d,%d do for y=%d,%d do t[#t+1]={name="deepwater",position={x,y}} end end s.set_tiles(t) rcon.print(1)' % (X_, Y_, X_ - 40, X_ + 70, Y_ - 95, Y_ + 95, X_ - 40, Y_ - 95, X_ + 70, Y_ + 95, X_ + 10, X_ + 25, Y_ - 60, Y_ + 60))
+    va_ = lambda: W.lleva("iron-plate", [((X_ + 35, Y_), 4)], ((X_, Y_), 4))
+    try: va_(); e_ = "encuentra camino"
+    except NoSePuede as e: e_ = str(e)
+    mira("lago: la búsqueda normal no llega", "no free path" in e_, e_)
+    try: r_ = W.con_rodeo(va_)[0]
+    except Exception as e: r_ = repr(e)
+    mira("lago: lo rodea al mirar más lejos", isinstance(r_, list) and max(abs(e["y"] - Y_) for e in r_) > 60 and W.margen == 45, r_ if isinstance(r_, str) else len(r_))
+    n_ = []
+    def mal_(): n_.append(W.margen); raise NoSePuede("cannot bring x: no free path from the belts at 1,1")
+    try: W.con_rodeo(mal_)
+    except NoSePuede: pass
+    def otro_(): n_.append(W.margen); raise NoSePuede("not enough materials")
+    try: W.con_rodeo(otro_)
+    except NoSePuede: pass
+    mira("lago: solo se repite cuando lo que falta es camino", n_ == [45, 160, 45] and W.margen == 45, n_); sr_["ok"] = so_
+    # BALAS: cuánta munición queda, a qué ritmo se dispara y cuánto dura
+    from factorio_ia import combate as CB_
+    v_ = W.J(CB_.DATOS); X_, Y_ = lx, ly
+    q_ = W.J(S + 'local q=s.find_non_colliding_position("gun-turret",{%d,%d},100,1) local t=s.create_entity{name="gun-turret",position=q,force=f} t.insert{name="uranium-rounds-magazine",count=10} t.destructible=false for i=1,6 do s.create_entity{name="behemoth-biter",position=s.find_non_colliding_position("behemoth-biter",{q.x+9,q.y},12,1),force="enemy"} end rcon.print(helpers.table_to_json{q.x,q.y})' % (X_, Y_))
+    try: J.corre(.1); n_ = W.J(CB_.DATOS); k_ = W.L(S + 'local t=s.find_entity("gun-turret",{%s,%s}) rcon.print(t.get_inventory(defines.inventory.turret_ammo).get_item_count())' % tuple(q_))
+    finally: W.L(S + 'local t=s.find_entity("gun-turret",{%s,%s}) if t then t.destroy() end for _,e in pairs(s.find_entities_filtered{name="behemoth-biter",position={%s,%s},radius=60}) do e.destroy() end rcon.print(1)' % (*q_, *q_))
+    g_ = n_["gasto"].get("uranium-rounds-magazine", 0) if isinstance(n_["gasto"], dict) else 0; min_ = min(60, max(1, int(W.L("rcon.print(game.tick)")) / 3600)); gas_ = 10 - int(k_)
+    mira("balas: el gasto es lo que dispararon las torretas", gas_ > 0 and abs(g_ * min_ - gas_) <= .35 * gas_ + .5, (gas_, g_, min_, n_["gasto"])); mira("balas: cuenta lo que hay dentro", n_["dentro"] - v_.get("dentro", 0) <= int(k_) and n_["puestas"]["gun-turret"] - v_["puestas"]["gun-turret"] == 1, (n_.get("dentro"), v_.get("dentro"), k_))
+    D_ = {"puestas": {"gun-turret": 10}, "armas": [{"arma": "gun-turret", "bala": "firearm-magazine"}], "dentro": 60, "pocas": 2, "gasto": {"firearm-magazine": 2}, "hechas": []}
+    t_ = CB_.municion(D_, {"firearm-magazine": 300}); mira("balas: dice cuánto dura dentro y con el almacén", "hold 60 magazines, and 2 of them have fewer than 3" in t_ and "lasts 30 min, and with the stock 3.0 h" in t_ and "you made none a minute" in t_, t_)
+    t_ = CB_.municion({**D_, "gasto": []}, {}); mira("balas: sin gasto no inventa una duración", "almost nothing" in t_ and "lasts" not in t_, t_); mira("balas: sin torretas no dice nada", CB_.municion({**D_, "puestas": {}}, {}) == "")
+    # TIERRA: cruzar un lago con parches de dos casillas y cinta subterránea entre ellos
+    from factorio_ia.mundo import NoSePuede as NT_
+    X_, Y_ = 2100, 2100; pre_ = W.L('rcon.print(tostring(game.forces.player.recipes["landfill"].enabled))'); ok_ = W.C.d["recetas"]["landfill"]["ok"]
+    W.L(S + 'for i=-3,4 do for j=-4,4 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() local t={} for x=%d,%d do for y=%d,%d do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}}}) do if e.valid and e.type~="character" then e.destroy() end end t={} for x=%d,%d do for y=%d,%d do t[#t+1]={name="deepwater",position={x,y}} end end s.set_tiles(t) rcon.print(1)' % (X_, Y_, X_ - 40, X_ + 80, Y_ - 110, Y_ + 110, X_ - 40, Y_ - 110, X_ + 80, Y_ + 110, X_ + 10, X_ + 33, Y_ - 90, Y_ + 90))
+    va_ = lambda: (lambda L: ("ok", L))(W.lleva("iron-plate", [((X_ + 45, Y_), 4)], ((X_, Y_), 4))[0])
+    def pone_(): L = W.lleva("iron-plate", [((X_ + 45, Y_), 4)], ((X_, Y_), 4))[0]; g = W.construye(L); return "ok", (L, g)
+    try:
+        W.C.d["recetas"]["landfill"]["ok"] = False; r_ = W.con_rodeo(va_)[1]; mira("tierra: sin investigarla, rodea", not any(e.get("tierra") for e in r_) and max(abs(e["y"] - Y_) for e in r_) > 85, len(r_))
+        W.C.d["recetas"]["landfill"]["ok"] = True; W.L('game.forces.player.recipes["landfill"].enabled=true rcon.print(1)')
+        r_ = W.con_rodeo(va_)[1]; n_ = sum(len(e.get("tierra", ())) for e in r_); mira("tierra: cruza recto en vez de rodear", max(abs(e["y"] - Y_) for e in r_) < 5 and 4 <= n_ <= 10, (len(r_), n_))
+        mira("tierra: después de cruzar, la búsqueda vuelve a la normal", W.margen == 45 and not W.tierra, (W.margen, W.tierra))
+        F_ = sorted(q[0] for e in r_ for q in e.get("tierra", ())); mira("tierra: los parches son de dos en dos", len(F_) % 2 == 0 and all(b == a + 1 for a, b in zip(F_[::2], F_[1::2])) and all(b - a > 2 for a, b in zip(F_[1::2], F_[2::2])), F_)
+        ag_ = lambda: int(W.L(S + 'rcon.print(s.count_tiles_filtered{area={{%d,%d},{%d,%d}},collision_mask="water_tile"})' % (X_ + 5, Y_ - 5, X_ + 40, Y_ + 5))); a0_ = ag_()
+        W.L(S + 'local p={%d.5,%d.5} s.set_tiles{{name="landfill",position={%d,%d}}} s.create_entity{name="steel-chest",position=p,force=f} rcon.print(1)' % (X_ + 20, Y_ + 3, X_ + 20, Y_ + 3)); a0_ = ag_()
+        mal_ = W.mod("piezas", ents=[{"name": "transport-belt", "x": X_ + 15.5, "y": Y_ + 3.5, "dir": 4, "tierra": [[X_ + 15, Y_ + 3]]}, {"name": "transport-belt", "x": X_ + 20.5, "y": Y_ + 3.5, "dir": 4}], quita=[], tierra=[[X_ + 15, Y_ + 3]]); mira("tierra: si algo no cabe, el agua vuelve a su sitio", not mal_["ok"] and ag_() == a0_, (mal_, a0_, ag_()))
+        c_ = W.L(S + 'local c=s.create_entity{name="steel-chest",position={%d.5,%d.5},force=f} c.insert{name="landfill",count=40} c.insert{name="transport-belt",count=100} c.insert{name="underground-belt",count=50} rcon.print(1)' % (X_ - 5, Y_ - 5))
+        t_, (L_, g_) = W.con_rodeo(pone_); mira("tierra: se coloca, se cobra y se dice", g_.get("landfill") == n_ and ag_() == a0_ - n_ and f"on {n_} tiles of landfill" in t_, (t_, dict(g_), a0_, ag_()))
+        W.L(S + 'local b=s.find_entities_filtered{position={%d.5,%d.5},radius=.3,type="transport-belt"}[1] for i=1,8 do b.get_transport_line(1).insert_at_back{name="iron-plate",count=1} game.tick_paused=false end rcon.print(1)' % (X_ + 1, Y_)); J.corre(.7)
+        k_ = int(W.L(S + 'local n=0 for _,b in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}},type="transport-belt"}) do n=n+b.get_item_count("iron-plate") end rcon.print(n)' % (X_ + 36, Y_ - 6, X_ + 47, Y_ + 6))); mira("tierra: la placa llega a la otra orilla", k_ > 0, k_)
+    finally:
+        W.C.d["recetas"]["landfill"]["ok"] = ok_; W.L(S + 'f.recipes["landfill"].enabled=%s for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}},force=f}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (pre_, X_ - 40, Y_ - 110, X_ + 80, Y_ + 110)); W.margen, W.tierra = 45, False
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

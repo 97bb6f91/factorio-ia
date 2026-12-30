@@ -24,7 +24,7 @@ class Plano:
     def cinta(self, desde, dire, meta, dir_meta, tipo, nom, tope=None):
         """Traza una cinta: sale de la casilla 'desde' mirando a 'dire' y su última pieza está en 'meta' mirando a 'dir_meta'. tope: casillas repasadas antes de rendirse (cada paso repasa todo su camino)."""
         salto, nombre = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo], tipo.replace("transport-belt", "underground-belt")
-        h = lambda c: abs(c[0] - meta[0]) + abs(c[1] - meta[1])
+        h = lambda c: abs(c[0] - meta[0]) + abs(c[1] - meta[1]); agua = getattr(self, "relleno", ())
         libre = lambda c: self.dentro(c) and (c not in self.lleno or c == meta)
         cola, coste, de, k, hecho = [(h(desde), 0, desde, dire, 0)], {(desde, dire): 0}, {}, 0, 0
         while cola:
@@ -33,12 +33,12 @@ class Plano:
             if g > coste[c, d] or c == meta: continue
             dx, dy = PASO[d]; n = (c[0] + dx, c[1] + dy); ops = []
             if libre(n):
-                ops = [(n, d2, 1 + (d2 != d) * .6, None) for d2 in PASO if d2 != (d + 8) % 16 and (n != meta or d2 == dir_meta)]
+                ops = [(n, d2, 1 + (d2 != d) * .6 + (8 if n in agua else 0), None) for d2 in PASO if d2 != (d + 8) % 16 and (n != meta or d2 == dir_meta)]
                 if n != meta:
                     for j in range(2, salto + 1):
                         s = (n[0] + dx * j, n[1] + dy * j); eje = d % 8
                         if any((eje, (n[0] + dx * i, n[1] + dy * i)) in self.tramos for i in range(j + 1)): break
-                        if libre(s) and (s != meta or d == dir_meta): ops.append((s, d, 5 + j * .5, (n, s)))
+                        if libre(s) and (s != meta or d == dir_meta): ops.append((s, d, 5 + j * .5 + 8 * ((n in agua) + (s in agua)), (n, s)))
             mias, bajo_mio, z = {desde}, set(), (c, d)                  # por dónde ha pasado ya este camino: no puede pisarse a sí mismo
             while z in de:
                 mias.add(z[0]); a0, a1, b = de[z]

@@ -290,6 +290,7 @@ class Partida:
         pel_c = self.W.peligro_caidos(C) if (C := self.W.caidos()) else {}
         ene = self.W.J(combate.DATOS); q_a = self.W.mod("caidos")
         if ene["evo"] >= .1 or l_(q_a.get("ataques")): l.append(combate.resumen(ene, l_(q_a.get("ataques")), self.W.sitios_atacados(l_(q_a.get("sitios")))))
+        if (q_b := combate.municion(ene, d_(self.W.mod("materiales")))): l.append(q_b)
         nota_c = "repair will not rebuild pieces inside range of an enemy nest or worm: use clear_nests or dismantle them." if pel_c and set(C) <= set(pel_c) else "repair puts safe pieces back if you have the materials (it skips pieces inside enemy nest or worm range: use clear_nests), and defend puts turrets where a construction was attacked." if pel_c else "repair puts everything back if you have the materials, and defend puts turrets where a construction was attacked."
         if C: l.append(f"{'ENEMIES HAVE' if any(e.get('enemigo') for L in C.values() for e in L) else 'SOMETHING, NOT ENEMIES, HAS'} DESTROYED {sum(map(len, C.values()))} of your pieces, now missing: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common(4))}{f' and {z} more' if (z := len(L) - sum(k for _, k in Counter(e['name'] for e in L).most_common(4))) else ''}" for n, L in C.items()) + ". Each one is marked with a ghost that keeps its place. A cut pole or belt also stops what comes after it. " + nota_c)
         self._rotas = set(C)
@@ -861,12 +862,13 @@ class Partida:
         return r[0] + "".join(f" This made the network too long, so it was fixed: {q}" for q in b) + "".join(f" WARNING: {q}; use repair." for q in m), dict(Counter(r[1]) + Counter(g))
     def _linea(self, it, a, de=None, ramal=False):
         """Conecta. Otra línea desde una fábrica nuestra recién puesta falla porque su cinta sigue vacía: si ya tiene todo, se la deja llenar y se repite."""
-        def pide():
+        def pide_una():
             foto = self.W.foto_mezclas(a) if hasattr(self.W, "foto_mezclas") else None
             try: return self.W.conecta(it, a, *([de] if de else []), **({"ramal": True} if ramal else {}))
             except NoSePuede:
                 if foto: self.W.deshaz_mezclas(a, foto)
                 raise
+        pide = lambda: self.W.con_rodeo(pide_una) if hasattr(self.W, "con_rodeo") else pide_una()
         def conecta():
             try: return self._sin_cortar(it, pide())
             except NoSePuede as e:      # con la cinta rápida no se puede pagar: se prueba con la normal antes de rendirse

@@ -17,7 +17,9 @@ DATOS = '''local f=game.forces.player local s=game.surfaces.nauvis local fe=game
  local t=prototypes.item["tank-cannon"] if t then for _,n in pairs{"cannon-shell","explosive-cannon-shell"} do local i=prototypes.item[n] local p=i and busca(i.get_ammo_type("vehicle").action,"projectile") local h=p and prototypes.entity[p] if h then local d=dano(h.attack_result,{}) pcall(function() dano(h.final_attack_result,d) end) o.armas[#o.armas+1]={arma="tank",bala=n,ok=abierta("tank") and abierta(n),d=d,por=1+mod("cannon-shell"),ritmo=60/t.attack_parameters.cooldown*(1+vel("cannon-shell"))} end end end
  for _,ty in pairs{"unit","turret","unit-spawner"} do for n,e in pairs(prototypes.get_entity_filtered{{filter="type",type=ty}}) do if e.get_max_health()>0 and (ty~="turret" or n:find("worm")) then local a=e.attack_parameters local d,ac={},nil if a and a.ammo_type then d=dano(a.ammo_type.action,{}) local st=busca(a.ammo_type.action,"stream") local h=st and prototypes.entity[st] if h then pcall(function() dano(h.initial_action,d) end) ac=true end end
   local r={} for k,v in pairs(e.resistances or {}) do r[k]={v.decrease,v.percent} end o.malos[#o.malos+1]={n=n,tipo=ty,vida=e.get_max_health(),cura=(e.healing_per_tick or 0)*60,r=r,vel=e.speed and e.speed*60,alcance=a and a.range,d=d,por=a and (a.damage_modifier or 1),cada=a and a.cooldown/60} end end end
- for _,e in pairs(s.find_entities_filtered{name="gun-turret",force=f}) do local c=e.get_inventory(defines.inventory.turret_ammo).get_contents()[1] local k=c and c.name or "empty" o.carga[k]=(o.carga[k] or 0)+1 end
+ for _,e in pairs(s.find_entities_filtered{name="gun-turret",force=f}) do local c=e.get_inventory(defines.inventory.turret_ammo).get_contents()[1] local k=c and c.name or "empty" o.carga[k]=(o.carga[k] or 0)+1 local n=0 for _,q in pairs(e.get_inventory(defines.inventory.turret_ammo).get_contents()) do n=n+q.count end o.dentro=(o.dentro or 0)+n if n<3 then o.pocas=(o.pocas or 0)+1 end end
+ local z=f.get_item_production_statistics(s) local function rit(n,c) return z.get_flow_count{name=n,category=c,precision_index=defines.flow_precision_index.one_hour,count=false}*60/math.max(1,math.min(60,game.tick/3600)) end o.gasto,o.hechas={},{}
+ for n,i in pairs(prototypes.get_item_filtered{{filter="type",type="ammo"}}) do if i.ammo_category and i.ammo_category.name=="bullet" then local g=rit(n,"output") if g>0 then for _,r in pairs(prototypes.get_recipe_filtered{{filter="has-ingredient-item",elem_filters={{filter="name",name=n}}}}) do local a,p,m=0 for _,x in pairs(r.ingredients) do if x.name==n then a=x.amount end end p=r.products[1] m=p and p.type=="item" and p.name~=n and (p.amount or 1) if m and a>0 and not r.name:find("recycling") then g=g-rit(p.name,"input")*a/m end end if g>.005 then o.gasto[n]=g end end local h=rit(n,"input") if h>.05 then o.hechas[n]=h end end end
  rcon.print(helpers.table_to_json(o))'''
 
 
@@ -76,6 +78,17 @@ def tabla(d, ataques):
             f.append(f"{nombre(a)} " + ("never, it heals faster" if k is None else f"{k} mine{'s' * (k != 1)}" if a.get("una") else "under 0.1 s" if k < .1 else f"{k:.1f} s" if k < 100 else f"{k / 60:.0f} min"))
         l.append(f"- {m['n']}" + (f" [destroyed {quien[m['n']]} of your pieces in the last 20 minutes]" if quien.get(m["n"]) else "") + ": " + ", ".join(t) + ". Killed by: " + "; ".join(f) + ".")
     return "\n".join(l)
+
+
+def municion(d, stock):
+    """Cuánta munición queda en las torretas y en el almacén, cuánta se dispara y cuánto dura a ese paso."""
+    n = d["puestas"].get("gun-turret", 0)
+    if not n: return ""
+    B = sorted({a["bala"] for a in d["armas"] if a["arma"] == "gun-turret"}); hay = {b: stock[b] for b in B if stock.get(b)}; dic = lambda q: q if isinstance(q, dict) else {}; g = dic(d.get("gasto")); h = dic(d.get("hechas")); dentro, pocas = d.get("dentro", 0), d.get("pocas", 0); u = sum(g.values())
+    t = f"Ammunition: your {n} gun turrets hold {dentro} magazines" + (f", and {pocas} of them have fewer than 3 left" if pocas else "") + "; in stock: " + (", ".join(f"{k} {b}" for b, k in hay.items()) or "none") + ". "
+    if u < .05: return t + "They have fired almost nothing in the last hour."
+    dura = lambda m: f"{m / 60:.1f} h" if m >= 120 else f"{m:.0f} min"
+    return t + f"In the last hour they fired {num(u)} a minute ({', '.join(f'{num(v)} {b}' for b, v in g.items())}) and you made {', '.join(f'{num(v)} {b}' for b, v in h.items()) or 'none'} a minute. At that pace what is inside lasts {dura(dentro / u)}" + (f", and with the stock {dura((dentro + sum(hay.values())) / u)}" if hay else "") + "; the ones attacked most run out long before. Turrets do not take magazines from the stock by themselves: feed loads them."
 
 
 def resumen(d, ataques, sitios):

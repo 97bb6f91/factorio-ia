@@ -56,6 +56,8 @@ for _,e in pairs(s.find_entities(A)) do if not libre[e.type] and not (minas and 
 for _,t in pairs(s.find_tiles_filtered{area=A,collision_mask="water_tile"}) do o.agua[#o.agua+1]={t.position.x,t.position.y} end
 rcon.print(helpers.table_to_json(o))'''
 
+TIERRA = 8      # lo que pesa echar tierra en una casilla (50 de piedra) frente a una casilla de cinta
+
 class Mapa(Plano):
     """Un trozo del mapa real como el papel del trazador."""
     def __init__(self, r, caja, propias=False, aparta=(), huella_mineral=False):
@@ -66,7 +68,7 @@ class Mapa(Plano):
         d = json.loads(t); l = lambda k: d.get(k) or []
         for a, b, c, e in l("b"): self.lleno.update((x, y) for x in range(a, c + 1) for y in range(b, e + 1))
         self.propias = {(x, y) for a, b, c, e in l("p") for x in range(a, c + 1) for y in range(b, e + 1)}
-        self.natural = {tuple(c) for c in l("agua")}; self.lleno |= self.natural; self.vias_curvas = set()
+        self.natural = {tuple(c) for c in l("agua")}; self.agua = self.natural - self.lleno; self.lleno |= self.natural; self.vias_curvas = set()
         for x1, y1, x2, y2, ori, acantilado in l("r"):
             cx, cy, hx, hy = (x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) / 2, (y2 - y1) / 2
             ang = ori * 2 * math.pi; ca, sa = math.cos(ang), math.sin(ang); rx, ry = abs(ca) * hx + abs(sa) * hy, abs(sa) * hx + abs(ca) * hy; th = .4; p = th * (abs(ca) + abs(sa))
@@ -77,14 +79,18 @@ class Mapa(Plano):
                         self.lleno.add((x, y)); (self.natural if acantilado else self.vias_curvas).add((x, y))
         self.fijo = set(self.lleno); self.delante = {tuple(c) for c in l("q")}; self.lleno |= self.delante
         for x, y, f in l("t"): self.tubos[x, y] = f
-        self.puertos = {tuple(c) for c in l("f")}; self.mineral = {tuple(c) for c in l("m")}
+        self.agua -= self.delante; self.puertos = {tuple(c) for c in l("f")}; self.mineral = {tuple(c) for c in l("m")}
         for k, a, b, c, e in l("u"):
             (a, b), (c, e) = sorted(((a, b), (c, e))); q = {((4 if b == e else 0), (x, y)) for x in range(a, c + 1) for y in range(b, e + 1)}
             (self.tubo_bajo if k else self.tramos).update(q)
+    relleno = frozenset()      # casillas de agua que se pueden pisar echando tierra
+    def con_tierra(self):
+        """Deja pisar el agua libre, a su precio: el trazador cruza por debajo todo lo que puede y solo sale en parches de dos casillas."""
+        self.relleno = frozenset(self.agua & self.lleno); self.lleno -= self.relleno; self.fijo -= self.relleno
     def larga(self, desde, dire, meta, dir_meta, tipo, nom):
         """Como 'cinta', para distancias grandes: primero sin vigilar los cruces consigo misma, y si los hay, con cuidado."""
         salto = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo]; h = lambda c: 1.15 * (abs(c[0] - meta[0]) + abs(c[1] - meta[1])); cola, coste, de, k, fin = [(h(desde), 0, 0, desde, dire)], {(desde, dire): 0}, {}, 0, None
-        libre = lambda c: c == meta or c not in self.lleno and self.dentro(c); caro = getattr(self, "mineral", ()); tapa = lambda c: 3 if c in caro else 0      # una cinta encima del mineral quita sitio a los taladros: mejor rodearlo o ir por debajo
+        libre = lambda c: c == meta or c not in self.lleno and self.dentro(c); caro = {**dict.fromkeys(getattr(self, "mineral", ()), 3), **dict.fromkeys(self.relleno, TIERRA)}      # una cinta encima del mineral quita sitio a los taladros: mejor rodearlo o ir por debajo
         if abs(desde[0] - meta[0]) + abs(desde[1] - meta[1]) > 80 and (tope := self.llega(desde, meta, dir_meta, salto)):      # destino encerrado: sin esto se recorre medio mapa para nada
             self.paro = (tope, False); raise NoSeUne(nom)
         # el mismo recorrido de siempre, sin llamadas en el bucle: en una línea de 400 casillas se pasa por aquí millones de veces
@@ -98,7 +104,7 @@ class Mapa(Plano):
             if g > coste[c, d] or c == meta: continue
             dx, dy = PASO[d]; nx, ny = n = (c[0] + dx, c[1] + dy)
             if not (visto[n] if n in visto else hueco(n)): continue
-            t_n = 3 if n in caro else 0; hn = 1.15 * (abs(nx - mx) + abs(ny - my)); es = n == meta
+            t_n = caro.get(n, 0); hn = 1.15 * (abs(nx - mx) + abs(ny - my)); es = n == meta
             for d2, q in giros[d]:
                 if es and d2 != dir_meta: continue
                 g2 = g + (q + t_n); st = n, d2
@@ -110,7 +116,7 @@ class Mapa(Plano):
                 s = (nx + dx * j, ny + dy * j)
                 if (e8, s) in tramos: break
                 if s != meta and (visto[s] if s in visto else hueco(s)):
-                    g2 = g + (6 + j * .6 + t_n + (3 if s in caro else 0)); st = s, d
+                    g2 = g + (6 + j * .6 + t_n + caro.get(s, 0)); st = s, d
                     if g2 < coste.get(st, INF): coste[st] = g2; de[st] = (c, d, (n, s)); k += 1; mete(cola, (g2 + 1.15 * (abs(s[0] - mx) + abs(s[1] - my)), g2, k, s, d))
         if not fin:
             self.paro = ((desde[0] + PASO[dire][0], desde[1] + PASO[dire][1]), True) if len(coste) == 1 else (min(coste, key=lambda st: abs(st[0][0] - meta[0]) + abs(st[0][1] - meta[1]))[0], False)
@@ -362,15 +368,20 @@ class Mundo(Planoteca, Trenes):
         largo = "; what takes longest is " + ", ".join(f"{h_[i]:g} {i} ({m:.0f} min)" for i, m in lento.most_common(3) if m >= .5) + ": craft some of it first in separate actions, or take it from a factory"
         tarde = f"; however, making it by hand would take {s_ / 60:.0f} minutes (over the {TOPE_MANO // 60}-minute limit per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" + largo if s_ > TOPE_MANO else ""
         return (f". Everything still to gather by hand for {para}: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ((f"; there is no furnace left to smelt {qu}: craft 1 stone-furnace, and then try this again" + tarde) if not horno else tarde if tarde else "" if not funde else f"; {qu} {'are' if pl else 'is'} then smelted on the spot, no need to craft {'them' if pl else 'it'}")
+    def _con_tierra(self, ents):
+        """Lo que cuestan unas piezas, con la tierra que haya que echar debajo."""
+        n = sum(len(e.get("tierra", ())) for e in ents); self.echada = n or self.echada
+        return Counter(self._cuesta(ents)) + Counter({"landfill": n}) if n else self._cuesta(ents)
     def construye(self, ents, quita=(), de=None, extra=None, ataque=False, antes=None, stock_de=None, al_colocar=False):
         """Fabrica a mano lo que falte (dejando pasar el tiempo), pone las piezas, o ninguna, y las cobra. 'de': la fábrica a la que pertenecen, para poder desmontarlas."""
-        c = self._cuesta(ents)
+        c = self._cuesta(ents); tierra = [q for e in ents for q in e.get("tierra", ())]
+        if tierra: c = Counter(c) + Counter({"landfill": len(tierra)}); self.echada = len(tierra)
         if extra: c.update(extra)
         gasto, prepara, cobra = self._paga(c, al_colocar=al_colocar); hechas = prepara()
         if antes: antes()
         if stock_de: self._quita_stock(stock_de)
         minas = self._puestos_minas() if any(e["name"] != "land-mine" for e in ents) else []
-        r = self.mod("piezas", ents=ents, quita=[list(c) for c in quita], **({"ataque": True} if ataque else {}), **({"aparta_minas": minas} if minas else {}))
+        r = self.mod("piezas", ents=ents, quita=[list(c) for c in quita], **({"ataque": True} if ataque else {}), **({"aparta_minas": minas} if minas else {}), **({"tierra": tierra} if tierra else {}))
         if not r["ok"]:
             aviso = ""
             if stock_de:
@@ -474,6 +485,25 @@ class Mundo(Planoteca, Trenes):
             return [{"name": tipo.replace("transport-belt", "splitter"), "x": x + .5 + lx / 2, "y": y + .5 + ly / 2, "dir": d, "cambia": True, "id": nom}, {"name": tipo, "x": b[0] + .5, "y": b[1] + .5, "dir": d, "id": nom}], (a, b), d
         return None
 
+    tierra = False; echada = 0      # si se puede echar tierra al agua en la conexión que se busca ahora, y cuánta lleva
+    margen = 45      # casillas que se miran más allá de los dos extremos de una cinta
+    def con_rodeo(self, f):
+        """Hace una conexión buscando cerca, y solo si no hay camino, otra vez mirando mucho más lejos: un lago o un acantilado largo se rodean."""
+        try: return f()
+        except NoSePuede as e:
+            if "no free path from the belts" not in str(e) or self.margen != 45: raise
+            falta = ("not enough materials", "by hand would take"); corto = ""; self.margen = 160
+            try:
+                if self.C.d["recetas"].get("landfill", {}).get("ok") or (self.mod("materiales") or {}).get("landfill"):      # el camino más barato entre rodear el agua y cruzarla con parches de tierra
+                    self.tierra = True; self.echada = 0
+                    try:
+                        t, g = f(); return t + (f" It crosses water on {self.echada} tiles of landfill, underground between them." if self.echada else ""), g
+                    except NoSePuede as e2:
+                        if self.echada and any(q in str(e2) for q in falta): corto = f" A shorter way across the water needs {self.echada} landfill (50 stone each), more than you can pay now."
+                    finally: self.tierra = False
+                r = f(); return (r[0] + corto, r[1]) if corto else r
+            except NoSePuede as e2: raise (e2 if any(q in str(e2) for q in falta) else e) from None      # hay camino y lo que falta es material: eso es lo útil
+            finally: self.margen = 45
     def _caja(self, *p, m=45): X, Y = [c[0] for c in p], [c[1] for c in p]; return (min(X) - m, min(Y) - m, max(X) + m, max(Y) + m)
 
     def _tapa_cinta(self, c, exacto=False):
@@ -529,8 +559,9 @@ class Mundo(Planoteca, Trenes):
         for t, p, tp in intentos():
             self.usa_sale = tuple(origen[0]) if origen else None
             try:
-                caja = self._caja(p, *[m[0] for m in metas])
+                caja = self._caja(p, *[m[0] for m in metas], m=self.margen)
                 M = self.mapa(caja)
+                if self.tierra: M.con_tierra()
             finally: self.usa_sale = None
             M.lleno -= {tuple(c) for c in quita}
             for e in extra: M.pon(dict(e))
@@ -566,7 +597,11 @@ class Mundo(Planoteca, Trenes):
                                 if fallos == 8: break
                                 puede = puede or M.llegan(m, dm, tp)      # cada búsqueda fallida recorre medio mapa: desde aquí solo se prueban las casillas desde las que se llega
                         if not ok: raise NoSeUne(nom)
-                return [e for e in M.ents if e["name"] != "vieja"], p
+                L = [e for e in M.ents if e["name"] != "vieja"]
+                for e in L if M.relleno else ():
+                    w, h = ((2, 1) if e["dir"] % 8 == 0 else (1, 2)) if "splitter" in e["name"] else (1, 1)
+                    if (c_ := [[x, y] for x in range(math.floor(e["x"] - w / 2 + .01), math.ceil(e["x"] + w / 2 - .01)) for y in range(math.floor(e["y"] - h / 2 + .01), math.ceil(e["y"] + h / 2 - .01)) if (x, y) in M.relleno]): e["tierra"] = c_
+                return L, p
             except NoSeUne:
                 ult = f"no free path from the belts at {p[0]},{p[1]}" + (". With underground-belt it could pass below what is in the way, but it is not unlocked:" + self._bloqueado("underground-belt") if tipo in M.sin_salto else "")
                 if getattr(M, "paro", None): paro = (p, M.paro)
@@ -817,9 +852,9 @@ class Mundo(Planoteca, Trenes):
             try:
                 ents, p = self.lleva(item, metas, ((self.F[k]["sale"]["c"][0], self.F[k]["sale"]["c"][1]), self.F[k]["sale"].get("d", E)) if k else None, "transport-belt" if not k or k in lenta else self.F[k]["sale"]["tipo"], quita=self._c_stock(k) if k else (), pide=pide, tomas=T)
                 if k and k not in lenta and self.F[k]["sale"]["tipo"] != "transport-belt":      # el camino de verdad puede salir más largo que la cuenta de antes
-                    try: self._paga(self._cuesta(ents))
+                    try: self._paga(self._con_tierra(ents))
                     except NoSePuede: ents, p = self.lleva(item, metas, ((self.F[k]["sale"]["c"][0], self.F[k]["sale"]["c"][1]), self.F[k]["sale"].get("d", E)), "transport-belt", quita=self._c_stock(k), pide=pide); lenta[k] = self.F[k]["sale"]["tipo"]
-                if k: self._paga(self._cuesta(ents))      # si este camino no se puede pagar, se prueba con la fábrica siguiente
+                if k: self._paga(self._con_tierra(ents))      # si este camino no se puede pagar, se prueba con la fábrica siguiente
                 n = k; break
             except NoSePuede as e: mal.append((k, str(e)))
             finally: self.usa_plano = self.usa = None

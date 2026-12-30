@@ -158,7 +158,7 @@ local function piezas(s, f, d)
     for k in pairs(u) do l[#l + 1] = k end
     return #l > 0 and ("blocked by " .. table.concat(l, ", ")) or s.count_tiles_filtered{ area = a, collision_mask = "water_tile", limit = 1 } > 0 and "water" or "cannot be placed there"
   end
-  local minas, vivas = {}, {}
+  local minas, vivas, suelo = {}, {}, {}
   for _, e in ipairs(d.ents) do
     if not prototypes.entity[e.name] then repon_fantasmas(s, tapados) return { ok = false, mal = { "unknown entity " .. e.name } } end
     if e.recipe and not (f.recipes[e.recipe] and f.recipes[e.recipe].enabled) then repon_fantasmas(s, tapados) return { ok = false, mal = { "recipe not researched: " .. e.recipe } } end
@@ -183,7 +183,11 @@ local function piezas(s, f, d)
       end end
     end end
   end
-  local function deshace_minas() for _, m in ipairs(vivas) do s.create_entity(m) end; repon_fantasmas(s, tapados) end
+  if d.tierra then      -- tierra sobre el agua, solo debajo de las piezas; si algo falla vuelve el agua
+    local t = {}; for _, c in ipairs(d.tierra) do suelo[#suelo + 1] = { name = s.get_tile(c[1], c[2]).name, position = { c[1], c[2] } }; t[#t + 1] = { name = "landfill", position = { c[1], c[2] } } end
+    s.set_tiles(t, false)
+  end
+  local function deshace_minas() if #suelo > 0 then s.set_tiles(suelo, false) end for _, m in ipairs(vivas) do s.create_entity(m) end; repon_fantasmas(s, tapados) end
   for _, e in ipairs(d.ents) do
     if e.name ~= "train-stop" and e.name ~= "gate" and not e.name:find("signal$") and not q[FL(e.x) .. "," .. FL(e.y)] and not s.can_place_entity{ name = e.name, position = { e.x, e.y }, direction = e.dir, force = f, type = e.boca, build_check_type = defines.build_check_type.manual_ghost, forced = true } then
       mal[#mal + 1] = e.name .. " " .. e.x .. "," .. e.y .. " (" .. estorbo(e) .. ")" end
