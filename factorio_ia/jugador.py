@@ -763,7 +763,12 @@ class Partida:
         return r[0] + "".join(f" This made the network too long, so it was fixed: {q}" for q in b) + "".join(f" WARNING: {q}; use repair." for q in m), dict(Counter(r[1]) + Counter(g))
     def _linea(self, it, a, de=None, ramal=False):
         """Conecta. Otra línea desde una fábrica nuestra recién puesta falla porque su cinta sigue vacía: si ya tiene todo, se la deja llenar y se repite."""
-        pide = lambda: self.W.conecta(it, a, *([de] if de else []), **({"ramal": True} if ramal else {}))
+        def pide():
+            foto = self.W.foto_mezclas(a) if hasattr(self.W, "foto_mezclas") else None
+            try: return self.W.conecta(it, a, *([de] if de else []), **({"ramal": True} if ramal else {}))
+            except NoSePuede:
+                if foto: self.W.deshaz_mezclas(a, foto)
+                raise
         def conecta():
             try: return self._sin_cortar(it, pide())
             except NoSePuede as e:      # con la cinta rápida no se puede pagar: se prueba con la normal antes de rendirse

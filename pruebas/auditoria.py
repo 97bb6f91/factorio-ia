@@ -1665,6 +1665,26 @@ def con_juego(J, mira):
             except NoSePuede as e: rr_.append(str(e))
         mira("cintas: si la rápida no se puede pagar, connect usa la normal y lo dice", a1_ == [False, True] and "transport-belt" in r1_.split("Paid")[0] and "23 minutes" in rr_[0] and rr_[1] == "no free path" and vi_ == [False, True, False] and not getattr(W, "solo_normal", False), (r1_, a1_, rr_, vi_))
     finally: W.conecta, W.cintas_pagables = co_, cp_
+    # DESHAZ: un connect que no se hace no deja cintas puestas ni cobradas, y después se puede repetir; y la mina usa la cinta más lenta que basta
+    zx_, zy_ = int(x) - 250, int(y) - 2300; Fz_ = dict(W.F); caja_z = (zx_ - 60, zy_ - 45, zx_ + 60, zy_ + 45); hz0_ = W.mod("materiales") or {}; cb_z = ("transport-belt", "underground-belt", "splitter", "electric-mining-drill", "small-electric-pole")
+    W.L(S + 'for i=-3,3 do for j=-3,3 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end for _,e in pairs(s.find_entities_filtered{position={%d,%d},radius=150,force="enemy"}) do e.destroy() end local c=s.create_entity{name="steel-chest",position={%d+.5,%d+.5},force=f} c.insert{name="transport-belt",count=400} c.insert{name="underground-belt",count=60} c.insert{name="splitter",count=10} c.insert{name="electric-mining-drill",count=60} c.insert{name="small-electric-pole",count=60} s.create_entity{name="transport-belt",position={%d+.5,%d+.5},direction=4,force=f} rcon.print(1)' % (zx_, zy_, caja_z[0], caja_z[2], caja_z[1], caja_z[3], *caja_z, zx_, zy_, zx_ - 50, zy_ - 40, zx_ + 30, zy_))
+    try:
+        W.F.clear(); W.F["F977"] = {**base, "clase": "factory", "item": "iron-gear-wheel", "por_min": 30, "conectado": ["power"], "entra": [{"c": [zx_ + 30, zy_], "tipo": "transport-belt", "lados": {"1": "copper-ore", "2": "iron-ore"}, "mezcla": None}], "caja": [zx_ + 31, zy_ - 1, zx_ + 34, zy_ + 2], "piezas": [["transport-belt", zx_ + 30.5, zy_ + .5]]}; W.guarda()
+        n_z = lambda: int(W.L(S + 'rcon.print(s.count_entities_filtered{type={"transport-belt","underground-belt","splitter"},area={{%d,%d},{%d,%d}}})' % caja_z)); m0_, c0_ = W.mod("materiales"), n_z(); tz_ = W.lleva
+        def no_(*a, **k): raise NoSePuede_z("no free path")
+        from factorio_ia.mundo import NoSePuede as NoSePuede_z
+        W.lleva = no_
+        try: r1_ = J.ejecuta({"action": "connect", "item": "iron-ore", "to": "F977"})
+        finally: W.lleva = tz_
+        m1_, c1_ = W.mod("materiales"), n_z(); mira("deshaz: connect que no se hace no deja cintas puestas ni cobradas", r1_.startswith("NOT DONE") and c1_ == c0_ and all(m1_.get(k, 0) == m0_.get(k, 0) for k in cb_z) and len(W.F["F977"]["piezas"]) == 1 and not W.F["F977"]["entra"][0]["mezcla"], (r1_, c0_, c1_, {k: (m0_.get(k), m1_.get(k)) for k in cb_z}, W.F["F977"]))
+        g_ = W.mezclas("F977"); mira("deshaz: después se puede volver a poner", bool(W.F["F977"]["entra"][0]["mezcla"]) and n_z() > c0_, (g_, W.F["F977"]["entra"]))
+        W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" and e.type~="container" then e.destroy() end end end for i=-40,10 do for j=-10,10 do s.create_entity{name="copper-ore",position={%d+i,%d+j},amount=9000} end end rcon.print(1)' % (*caja_z, zx_, zy_)); W.F.clear(); W.guarda(); ce_z = W.centro; W.centro = lambda: (zx_, zy_); cp_z = W.cintas_pagables
+        try: t1_, _ = W.mina("copper-ore", 900); k1_ = W.F[list(W.F)[-1]]["sale"]["tipo"]; W.desmonta(list(W.F)[-1]); W.cintas_pagables = lambda: ("transport-belt",); t2_, _ = W.mina("copper-ore", 1500); k2_ = W.F[list(W.F)[-1]]["sale"]["tipo"]
+        finally: W.centro = ce_z; W.cintas_pagables = cp_z
+        mira("mina: 900/min caben en cinta normal, y sin cinta rápida pagable se hace con la normal", k1_ == k2_ == "transport-belt", (k1_, k2_, t1_[:200], t2_[:200]))
+    finally:
+        W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_z)
+        W.F.clear(); W.F.update(Fz_); W.guarda(); hz1_ = W.mod("materiales") or {}; W.mod("cobra", q={k: hz1_[k] - hz0_.get(k, 0) for k in cb_z if hz1_.get(k, 0) > hz0_.get(k, 0)}); J.C.refresca(); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

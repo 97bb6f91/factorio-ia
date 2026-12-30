@@ -532,6 +532,22 @@ class Mundo(Planoteca, Trenes):
                     gasto.update(self._mezcla(n, e, None))
         finally: self.guarda()
         return gasto
+    def foto_mezclas(self, n):
+        f = self.F.get(n); return ([list(p) for p in f["piezas"]], [(e.get("mezcla"), e.get("tramo")) for e in f.get("entra") or ()]) if f else None
+    def deshaz_mezclas(self, n, foto):
+        """La línea no se pudo hacer: el tramo que se puso delante de las entradas vuelve al almacén, y lo que quitó, a su sitio."""
+        f = self.F.get(n)
+        if not f or not foto or [e.get("mezcla") for e in f.get("entra") or ()] == [m for m, _ in foto[1]]: return
+        k = lambda p: (p[0], p[1], p[2]); antes = {k(p) for p in foto[0]}; ahora = {k(p) for p in f["piezas"]}; quita = [p for p in f["piezas"] if k(p) not in antes]; pon = [p for p in foto[0] if k(p) not in ahora]
+        dirs = {(e["c"][0] + .5, e["c"][1] + .5): e.get("d", E) for e in f["entra"]}
+        if quita: self.mod("desmonta", piezas=quita)
+        if pon: self.construye([{"name": p[0], "x": p[1], "y": p[2], "dir": dirs.get((p[1], p[2]), E)} for p in pon])
+        f["piezas"] = foto[0]
+        for e, (m, t) in zip(f["entra"], foto[1]):
+            e["mezcla"] = m
+            if t is None: e.pop("tramo", None)
+            else: e["tramo"] = t
+        self.guarda()
     def _mezcla(self, n, e, salvo):
         """El tramo de una entrada. salvo: ella misma, para poder usar las casillas que tiene reservadas delante."""
         x, y = e["c"]; seco = e["tipo"] in self.sin_salto(); M = self.mapa((x - 38, y - 30, x + 6, y + 30), salvo); mx, bajo, quita = x - 1, [], []
@@ -1814,8 +1830,8 @@ class Mundo(Planoteca, Trenes):
         if item not in self.C.d["crudos"] or item in self.C.d["fluidos"]: raise NoSePuede(f"{item} is not an ore that drills can mine" + ("; use requirements and build to make it in a factory" if self.C.recetas(item) else ""))
         if not R.get("ok") and self.mod("materiales").get(T, 0) < 2: raise NoSePuede(f"{T} is not researched yet; gather by hand meanwhile")
         cx, cy = self.centro()
-        cinta = max((c for c in self.C.cintas()), key=lambda c: {"transport-belt": 1, "fast-transport-belt": 2, "express-transport-belt": 3}[c]) if por_min > 850 else "transport-belt"
-        tope = {"transport-belt": 900, "fast-transport-belt": 1800, "express-transport-belt": 2700}[cinta]
+        LLEVA = {"transport-belt": 900, "fast-transport-belt": 1800, "express-transport-belt": 2700}; hay_c = sorted(self.cintas_pagables(), key=LLEVA.get) if por_min > 900 else ["transport-belt"]
+        cinta = next((c for c in hay_c if LLEVA[c] >= por_min), hay_c[-1]); tope = LLEVA[cinta]      # la más lenta que basta, y nunca una que no se pueda pagar
         vistos, mejor, mal_cerca, V, d, quiero, junta, junto, poco = {}, None, None, [], None, 1, False, False, None
         for rad in (450, 1000):
             d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local it="%s" local o={v={},x={},n={},r=0} for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy",position={%d,%d},radius=%d}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o.n[#o.n+1]={e.position.x,e.position.y} end end local p=prototypes.entity["electric-mining-drill"] local mt=1
