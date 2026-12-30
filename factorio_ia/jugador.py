@@ -188,6 +188,33 @@ class Partida:
         for i in sorted({v for e in self.W.F[n].get("entra") or () for v in e["lados"].values()}):
             t.append(q[2:] if (q := self._de_donde(n, i, mal)) else f"Its {i} comes from a belt of the base that is not one of your constructions" if i in self.W.F[n]["conectado"] else f"Nothing sends it {i} yet: use connect")
         return "\n  " + ". ".join(t) + "." if t else ""
+    QUIEN_LO_PONE = {"lab": "labs", "electric-mining-drill": "mine", "boiler": "power_plant", "steam-engine": "power_plant", "offshore-pump": "power_plant", "rocket-silo": "silo", **{f"assembling-machine-{n}": "build" for n in (1, 2, 3)}}
+    def _desde_placas(self, i):
+        """Lo que cuesta una tanda de la receta contada en placas y materias primas, con todas las piezas de en medio. None si no se hace a mano."""
+        D = self.C.d; total, sobra = Counter(), Counter()
+        def baja(x, n, nivel):
+            r = self.C.receta(x); R = D["recetas"].get(r or "")
+            if nivel and (not R or x in D["crudos"] or "smelting" in R["cat"]): total[x] += n; return True
+            if nivel > 9 or not R or "crafting" not in R["cat"] or any(g in D["fluidos"] for g in (*R["e"], *R["p"])): return False
+            ya = min(n, sobra[x]); sobra[x] -= ya; n -= ya
+            if n <= 0: return True
+            v = math.ceil(n / R["p"][x] - 1e-9); sobra[x] += v * R["p"][x] - n
+            return all(baja(a, v * q, nivel + 1) for a, q in R["e"].items())
+        R = D["recetas"].get(self.C.receta(i) or "")
+        return (R["p"][i], dict(total)) if R and i in R["p"] and baja(i, R["p"][i], 0) else None
+    def _coste_total(self, texto):
+        """inspect da la receta de un solo paso; quien suma de memoria las piezas de en medio se equivoca y recoge de más."""
+        i = self.C.id(texto)
+        if not i: return ""
+        t = ""; c = self._desde_placas(i)
+        if c:
+            sal, tot = c; R = self.C.d["recetas"][self.C.receta(i)]
+            if set(R["e"]) != set(tot): t += f"\nAll its parts included, {sal:g} {i} take{'s' if sal == 1 else ''} {', '.join(f'{n:g} {x}' for x, n in tot.items())}; craft makes the parts on the way."
+            if R["ok"]:
+                falta = self.W.cuentas({i: sal}, fundir=True)[3]
+                t += f"\nBy hand right now: " + (f"for {sal:g} you are missing {', '.join(f'{n} {x}' for x, n in falta.items())}." if falta else f"your stock is enough for {sal:g} or more.")
+        if i in self.QUIEN_LO_PONE: t += f"\nThe {self.QUIEN_LO_PONE[i]} action puts it on the map and makes by itself the parts that are missing: no need to craft it before."
+        return t
     def _en_tu_base(self, texto):
         """Quién hace y quién gasta ese material en la base, para no tener que ir preguntando construcción por construcción."""
         try: i = self.item(texto)
@@ -676,7 +703,7 @@ class Partida:
             x = self.H.lista[-1]["sale"]; self.H.lista, self.H.hechas, self.H.disenos, self.H.cerca = [], set(), {}, None; return f"PLAN DROPPED: the plan for {x} is forgotten; nothing of it was on the map. build now makes the last requirements on its own."
         if k == "inspect" and (n := str(a["item"]).strip().upper()) in self.W.F:
             self.estado(); f = W.F[n]; return self.detalle[n] + (self._abastece_silo(n) if f.get("silo") else "") + (f"\n  {v}" if f["clase"] == "mine" and not (f["sale"] and f["sale"]["tipo"] == "pipe") and (v := W.veta(n)) else "")
-        if k == "inspect": return W.ficha(a["item"]) + self._en_tu_base(a["item"])
+        if k == "inspect": return W.ficha(a["item"]) + self._coste_total(a["item"]) + self._en_tu_base(a["item"])
         if k == "blueprints": return W.lista_planos()
         if k == "place_blueprint": return self._g(W.coloca_plano(str(a["name"]), zona=zona) if zona else W.coloca_plano(str(a["name"])))
         if k == "radar": return self._g(W.radar(a["toward"]))

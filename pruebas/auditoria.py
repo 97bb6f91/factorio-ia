@@ -2183,6 +2183,15 @@ def con_juego(J, mira):
         t_ = J.ejecuta({"action": "connect", "item": "coal", "to": "F9999", "from": "base"}); mira("claro: from base se entiende", "unknown construction BASE" not in t_, t_)
         mira("claro: near con paréntesis", vars(J._zona_obra("(30,-9)")) == vars(J._zona_obra("30,-9")), vars(J._zona_obra("(30,-9)")))
     finally: J.H, W.cuentas, W._bloqueado = H_, cu_, bl_
+    # inspect: lo que cuesta una cosa contando sus piezas
+    c_ = J._desde_placas("lab"); mira("coste: un laboratorio son 36 de hierro y 15 de cobre", c_ == (1, {"iron-plate": 36, "copper-plate": 15}), c_)
+    c_ = J._desde_placas("transport-belt"); mira("coste: una tanda de cinta son 3 de hierro", c_ == (2, {"iron-plate": 3}), c_)
+    mira("coste: con fluidos o fundido no se cuenta", J._desde_placas("sulfur") is None and J._desde_placas("processing-unit") is None and J._coste_total("no existe esto") == "")
+    cu_ = W.cuentas
+    try:
+        W.cuentas = lambda *q, **z: ({}, {}, 0, {"iron-ore": 7}); t_ = J.ejecuta({"action": "inspect", "item": "lab"}); mira("coste: inspect da el total, lo que falta y quién lo pone", "takes 36 iron-plate, 15 copper-plate" in t_ and "missing 7 iron-ore" in t_ and "The labs action puts it on the map" in t_, t_)
+        W.cuentas = lambda *q, **z: ({}, {}, 0, {}); t_ = J._coste_total("iron-gear-wheel"); mira("coste: si llega lo dice y no repite la receta", "is enough for 1" in t_ and "parts included" not in t_, t_)
+    finally: W.cuentas = cu_
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
