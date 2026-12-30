@@ -98,7 +98,7 @@ class Ronda:
         W = self.J.W; C = {(q["name"], q["x"], q["y"]) for L in W.caidos(**({"gastadas": True} if hasattr(W, "_puestos_minas") else {})).values() for q in L} | {(q["name"], q["x"], q["y"]) for L in (getattr(W, "agotados", None) or {}).values() for q in L}
         P = [[k, p[0], p[1], p[2]] for k, f in W.F.items() for p in f["piezas"]]; o = []
         for i in range(0, len(P), 1500):
-            z = W.J(S + 'local o={} for i,q in ipairs(helpers.json_to_table([==[%s]==])) do if prototypes.entity[q[2]] and s.count_entities_filtered{name=q[2],position={q[3],q[4]},radius=.6,force=f}==0 then o[#o+1]=i end end rcon.print(helpers.table_to_json(o))' % json.dumps(P[i:i + 1500])); o += [P[i + j - 1] for j in (z if isinstance(z, list) else [])]
+            z = W.J(S + 'local o={} for i,q in ipairs(helpers.json_to_table([==[%s]==])) do local p=prototypes.entity[q[2]] local c=p and p.type:find("belt",1,true) local z={area={{q[3]-.1,q[4]-.1},{q[3]+.1,q[4]+.1}},force=f} if c then z.type={"transport-belt","underground-belt","splitter"} else z.name=q[2] end if p and s.count_entities_filtered(z)==0 then o[#o+1]=i end end rcon.print(helpers.table_to_json(o))' % json.dumps(P[i:i + 1500])); o += [P[i + j - 1] for j in (z if isinstance(z, list) else [])]
         return [q for q in o if (q[1], q[2], q[3]) not in C]
     def haz(self, a):
         J = self.J; m0, n0, p0, t0 = self.foto(); t = time.time()

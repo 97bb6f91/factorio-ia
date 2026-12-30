@@ -1282,6 +1282,7 @@ class Mundo(Planoteca, Trenes):
         return t
     def _labs(self, item, n, bloque=None):
         """Lleva una ciencia a los laboratorios. bloque: solo a ese grupo nuestro, y entonces puede salir de una cinta de la base."""
+        if item in self.C.d["fluidos"]: raise NoSePuede(f"the labs do not take {item}: it is a fluid")
         t = self._cintas_labs(item)
         if not t["acepta"]: raise NoSePuede(f"the labs do not take {item}")
         if not n and not bloque: raise NoSePuede(f"no factory of yours delivers {item}; build one first")
@@ -1434,8 +1435,8 @@ class Mundo(Planoteca, Trenes):
     def _llegan(self, item, bloque):
         """Si ya está conectada, lo que de verdad quiere saber es por qué no llega."""
         x0, y0, x1, y1 = self.F[bloque]["caja"]; suyos = [p[1:3] for p in self.F[bloque].get("piezas", ()) if p[0] == "lab"]      # en su caja puede haber laboratorios de un vecino
-        d = self.J('''local s=game.surfaces.nauvis local a={{%d,%d},{%d,%d}} local n,t,c=0,0,0 local mios,hay={},false for _,p in pairs{%s} do mios[p[1]..","..p[2]]=true hay=true end for _,l in pairs(s.find_entities_filtered{name="lab",area=a}) do if not hay or mios[l.position.x..","..l.position.y] then t=t+1 if l.get_inventory(defines.inventory.lab_input).get_item_count("%s")>0 then n=n+1 end end end
-         for _,b in pairs(s.find_entities_filtered{type={"transport-belt","underground-belt"},area=a}) do for l=1,2 do c=c+b.get_transport_line(l).get_item_count("%s") end end rcon.print(helpers.table_to_json{n=n,t=t,c=c})''' % (x0, y0, x1 + 1, y1 + 1, ",".join(f"{{{x},{y}}}" for x, y in suyos), item, item))
+        d = self.J('''local s=game.surfaces.nauvis local a={{%d,%d},{%d,%d}} local n,t,c=0,0,0 local mios,hay={},false for _,p in pairs{%s} do mios[p[1]..","..p[2]]=true hay=true end for _,l in pairs(s.find_entities_filtered{name="lab",area=a}) do if not hay or mios[l.position.x..","..l.position.y] then t=t+1 local si=l.get_inventory(defines.inventory.lab_input).get_item_count("%s")>0 local r=game.forces.player.current_research if not si and r and (l.status==defines.entity_status.working or l.status==defines.entity_status.low_power) then for _,i in pairs(r.research_unit_ingredients) do if i.name=="%s" then si=true end end end if si then n=n+1 end end end
+         for _,b in pairs(s.find_entities_filtered{type={"transport-belt","underground-belt"},area=a}) do for l=1,2 do c=c+b.get_transport_line(l).get_item_count("%s") end end rcon.print(helpers.table_to_json{n=n,t=t,c=c})''' % (x0, y0, x1 + 1, y1 + 1, ",".join(f"{{{x},{y}}}" for x, y in suyos), item, item, item))      # el que trabaja lleva dentro el último frasco que cogió
         if d["n"] == d["t"]: return f", and all its {d['t']} labs have it. If they are not working, they lack another science"
         if tapa := self._tapon(item, bloque): return f": but its line to {bloque} is BLOCKED by {tapa}, so waiting does not help. Dismantle {bloque} and build the labs again, or feed them by hand"
         return f": {d['n']} of its {d['t']} labs have it now, and there are {d['c']} on its belts. " + ("They are arriving; wait" if d["c"] > 4 * d["t"] else f"Few or none arrive: either the belt is still filling (wait a few minutes) or what feeds it does not give enough. Compare made and used of {item} in the status; if it falls short, build a factory of it and connect that to labs")
