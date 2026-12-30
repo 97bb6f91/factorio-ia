@@ -2537,11 +2537,11 @@ class Mundo(Planoteca, Trenes):
             n = self.nueva(clase="power", item="electricity", por_min=round(k * 1.8, 1), entra=[{"c": [X - 1, Y + 14], "tipo": "transport-belt", "lados": {"1": "coal"}, "mezcla": None}], conectado=["water"], caja=self._caja_de(ents), piezas=self._lista(todo))
             dist_a = round(math.hypot(X - sh[0], Y + 12 - sh[1]))
             if primer_lago and en_orilla and not nb and dist_a <= 65:
-                return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n, zona)} with its own water pump. It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", dict(g)
+                return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n, zona)} with its own water pump. It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}, which joins it to the network that the rest will use.", dict(g)
             pb = f" ({nb} pump{'s' * (nb != 1)} on the pipe)" if nb else ""
             ag = f"with water piped from a shore {dist_a} tiles away{pb}" if dist_a > 60 or not en_orilla or nb else "with its own water pump"
             luz_b = (self._luz_bombas(n, nb, g) + f" Water will not reach the boilers until its pump{'s' * (nb != 1)} {'have' if nb > 1 else 'has'} electricity from the base network (a plant without water cannot start itself).") if nb else ""
-            return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n, zona)} {ag}.{luz_b} It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", dict(g)
+            return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n, zona)} {ag}.{luz_b} It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}, which joins it to the network that the rest will use.", dict(g)
         if zona:
             for dist, X, Y, sh, ents, agua, nb in self._vapor_cerca(k, ancho, alto, tope, zona):
                 zona.comprueba(dist, en=(X, Y))

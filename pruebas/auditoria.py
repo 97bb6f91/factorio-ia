@@ -1986,6 +1986,16 @@ def con_juego(J, mira):
         W.F.clear(); W.F["F981"] = {**base, "clase": "factory", "item": "iron-plate", "conectado": ["power"], "caja": [vx_ - 62, vy_ - 2, vx_ - 58, vy_ + 2], "piezas": [["steel-chest", vx_ - 60.5, vy_ + .5]]}; W.guarda(); J.C.refresca(); J.corre(.01); a_ = piez_()
         r_ = J.ejecuta({"action": "clear_nests", "near": "F981", "tanks": 1}); b_ = piez_(); mira("tanques: cruza las vías y las cintas de la base sin romperlas", a_ == [57, 117, 1] and r_.startswith("CLEARED") and b_ == [57, 117, 0], (r_[:500], a_, b_))
     finally: W.F.clear(); W.F.update(Fr_); W.guarda()
+    # INICIO: lo que hizo dudar a un modelo pequeño en sus primeros minutos
+    r_ = J.ejecuta({"action": "research", "names": ["electronic-circuit"]}); mira("inicio: un objeto no es una tecnología, y dice cuál lo abre", "does not exist" in r_ and "is an item, not a technology" in r_ and "electronics" in r_, r_)
+    r_ = J.ejecuta({"action": "research", "names": ["no-such-thing-zz"]}); mira("inicio: un nombre sin parecido no inventa nada", "does not exist" in r_ and "nearest" not in r_, r_)
+    Fi_ = dict(W.F)
+    try:
+        p_ = W.J(S + 'local q=s.find_non_colliding_position("boiler",{%d,%d},100,1) local b=s.create_entity{name="boiler",position=q,direction=0,force=f} b.insert{name="coal",count=27} rcon.print(helpers.table_to_json{b.position.x,b.position.y})' % (lx, ly))
+        W.F["F970"] = {**base, "clase": "power", "item": "electricity", "por_min": 1.8, "conectado": ["power"], "sale": None, "caja": [lx - 3, ly - 3, lx + 3, ly + 3], "piezas": [["boiler", *p_]]}
+        c_ = J._carbon()["F970"]; mira("inicio: dice cuánto dura el carbón puesto a mano", "27 fuel left" in c_ and " 1 min at full power" in c_, c_); W.F["F970"]["conectado"].append("coal"); mira("inicio: con el carbón conectado no lo dice", "F970" not in J._carbon())
+    finally: W.L(S + 'local b=s.find_entity("boiler",{%s,%s}) if b then b.destroy() end rcon.print(1)' % tuple(p_)); W.F.clear(); W.F.update(Fi_); W.guarda()
+    W.mano_min = 2.0; t_ = J._cobra_tiempo(); mira("inicio: el trabajo a mano dice qué hora es", re.search(r"took 2\.0 minutes\. Game time now: [\d.]+ (min|h)\.$", t_), t_)
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

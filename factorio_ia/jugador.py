@@ -1,5 +1,5 @@
 """Junta los ojos y las manos: ejecuta cada acción de la IA en la copia de la partida y le cuenta el resultado."""
-import json, math, re, time
+import difflib, json, math, re, time
 from collections import Counter
 from . import config
 from .consulta import Consulta
@@ -145,7 +145,7 @@ class Partida:
                 if (m := self.W.revisa_tren(n)[1]): r[n] = m
                 elif (z := self.W.sin_luz(n)): r[n] = f"{len(z)} of its arms, around ({z[0][0]:.0f},{z[0][1]:.0f}), get no electricity"
             elif f["clase"] in ("mine", "power", "labs") and D and not any(m["w"] or m["llena"] for m in D.values()):
-                r[n] = "none of its machines works: " + ", ".join({k for m in D.values() for k in d_(m["otros"])})
+                r[n] = "its labs have nothing to research: queue a technology with research" if {k for m in D.values() for k in d_(m["otros"])} == {"no_research_in_progress"} else "none of its machines works: " + ", ".join({k for m in D.values() for k in d_(m["otros"])})
             if n not in r and (z := cortes.get(n)): r[n] = f"{len(z)} belts of its lines are gone, around ({z[0]['x']:.0f},{z[0]['y']:.0f}), so what comes after them gets nothing (broken before anyone was watching, or removed by the player). " + ("Use repair to put them back" if any("dir" in e for e in z) else "Dismantle it and build it again")
             if n not in r and f["clase"] in ("factory", "power") and (k := sum(d_(m["otros"]).get("no_fuel", 0) for m in D.values())) * 2 >= sum(m["n"] for m in D.values() if d_(m["otros"]).get("no_fuel")) > 0:
                 r[n] = f"{k} of its machines have no fuel: " + ("too little coal reaches it, so give it more coal (another coal mine, or feed it by hand meanwhile)" if "coal" in f["conectado"] else "connect coal to it or feed it by hand")
@@ -256,7 +256,8 @@ class Partida:
         muda = f" Another {d['muda']:.1f} MW is built but gives nothing: its engines get no steam or are not connected." if d.get("muda") else ""
         mj = lambda v: f"{v:.0f}" if v >= 10 else f"{v:.1f}"
         sol = f" of steam, solar panels ({d['sol']:.1f} MW at midday, {d['sol'] * 0.7:.1f} MW average) and accumulators ({mj(d.get('acc', 0))}/{mj(d['acccap'])} MJ)" if d.get("sol") and d.get("acccap") else f" of steam, and solar panels that give {d['sol']:.1f} MW at midday and nothing at night" if d.get("sol") else f" of steam, and accumulators ({mj(d.get('acc', 0))}/{mj(d['acccap'])} MJ)" if d.get("acccap") else ""
-        l.append(f"Power: {d.get('mw', 0):.1f} MW used of {d['cap']:.1f} MW capacity{sol}.{muda} Drills on ore: {', '.join(f'{k} {v[0]}' for k, v in d_(d['menas']).items()) or 'none'}; {d['secos']} drills with nothing left to mine.")
+        pide = " Nothing asks for electricity now, which does not mean that the plants fail: they burn and give only what the machines use." if d.get("mw", 0) < .05 and d["cap"] and tot else ""
+        l.append(f"Power: {d.get('mw', 0):.1f} MW used of {d['cap']:.1f} MW capacity{sol}.{muda}{pide} Drills on ore: {', '.join(f'{k} {v[0]}' for k, v in d_(d['menas']).items()) or 'none'}; {d['secos']} drills with nothing left to mine.")
         M = sorted(d_(self.W.mod("materiales")).items(), key=lambda q: -q[1]); l.append(("Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts): " if len(M) <= 40 else f"Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts), the 40 largest of {len(M)} kinds: ") + (", ".join(f"{a} {b}" for a, b in M[:40]) or "empty"))
         if not d["cap"] and not muda and not d.get("sol"):                           # sin electricidad no hay investigación: la lista entera, para no ir a por cada cosa por separado
             c = {"offshore-pump": 1, "boiler": 1, "steam-engine": 2, "burner-inserter": 1, "pipe": 4, "small-electric-pole": 12, "automation-science-pack": 10, "stone-furnace": 1, **({} if tot else {"lab": 1, "transport-belt": 40, "inserter": 1})}
@@ -269,7 +270,7 @@ class Partida:
         if C: l.append(f"{'ENEMIES HAVE' if any(e.get('enemigo') for L in C.values() for e in L) else 'SOMETHING, NOT ENEMIES, HAS'} DESTROYED {sum(map(len, C.values()))} of your pieces, now missing: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common(4))}{f' and {z} more' if (z := len(L) - sum(k for _, k in Counter(e['name'] for e in L).most_common(4))) else ''}" for n, L in C.items()) + ". Each one is marked with a ghost that keeps its place. A cut pole or belt also stops what comes after it. " + nota_c)
         self._rotas = set(C)
         if (G := getattr(self.W, "agotados", None)): l.append("Destroyed and NOT marked, because no ore is left under them: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).items())}" for n, L in G.items()) + ".")
-        l.append(("Your constructions (their required power and inputs are connected, and nothing is stopped, unless their line says so):" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); reserva = self.W.reservas(); secas = {n: sum(map(len, r.values())) for n, r in reserva.items() if n and not any(a > 0 for L in r.values() for a, _, _ in L)}; refs = {n: self.W.estado_refineria(n) for n, f in self.W.F.items() if f.get("refineria")}; silos = {n: self.W.estado_silo(n) for n, f in self.W.F.items() if f.get("silo")}; mal = {n: q for n, q in self.fallos(D, refs, silos).items() if n not in secas or n in C}; breves, medias, filas, cortos = {}, {}, {}, {}
+        l.append(("Your constructions (their required power and inputs are connected, and nothing is stopped, unless their line says so):" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); carga = self._carbon(); reserva = self.W.reservas(); secas = {n: sum(map(len, r.values())) for n, r in reserva.items() if n and not any(a > 0 for L in r.values() for a, _, _ in L)}; refs = {n: self.W.estado_refineria(n) for n, f in self.W.F.items() if f.get("refineria")}; silos = {n: self.W.estado_silo(n) for n, f in self.W.F.items() if f.get("silo")}; mal = {n: q for n, q in self.fallos(D, refs, silos).items() if n not in secas or n in C}; breves, medias, filas, cortos = {}, {}, {}, {}
         def usan(n):
             u = []
             while mas := [k for k, q in self.W.F.items() if q.get("via") in (n, *u) and k not in u]: u += mas
@@ -299,6 +300,7 @@ class Partida:
             es_ref = bool(f.get("refineria")); laser = f["clase"] == "defence" and f["item"] == "laser-turret"
             t = {"factory": f"advanced refinery ({f['refineria']['R']} refineries with cracking): makes heavy-oil, light-oil and petroleum-gas (up to {f['por_min']:g}/min gas)" if es_ref else f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": (f"{np_ or 1} pumpjack{'s' * (np_ != 1)} on {f['item']} wells, up to {self.ritmo_mina(f, D[n]):.0f}/min" if pozo else f"mine of {f['item']}, up to {self.ritmo_mina(f, D[n]):.0f}/min") + (f" ({f['por_min']:g}/min when it was placed)" if self.ritmo_mina(f, D[n]) < f['por_min'] * .99 else ""), "radar": "radar", "blueprint": f"the player's blueprint \"{f.get('plano')}\"", "power": f"solar power plant of {f['por_min']:g} MW average ({np_s} solar panels, {f'{na_s} accumulators' if na_s else 'no accumulators'})" if es_sol else f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets" + (f" that protect {f['destino']}" if f.get("destino") else "")}[f["clase"]]
             filas[n] = len(l); cortos[n] = corto = (f"{n} solar {f['por_min']:g} MW" if es_sol else f"{n} refinery (heavy-oil, light-oil, petroleum-gas)" if es_ref else f"{n} {f['item'] if f['clase'] in ('factory', 'mine', 'train') else f['clase']}{' ' + ('wells' if pozo else f['clase']) if f['clase'] in ('mine', 'train') else ''}") + (f" {self.ritmo_mina(f, D[n]) if f['clase'] == 'mine' else f['por_min']:.4g}/min" if f["sale"] else "") + (" to " + ", ".join([f["destino"], *f.get("ramas", ())]) if f.get("destino") and f["clase"] != "defence" else " to the labs" if "labs" in c else "") + (f" via {via}" if via else "") + (f" ({'pipe' if tubo else 'belt'} used by {', '.join(u)})" if u else "")
+            if n in carga: t += carga[n]
             l.append(f"- {n}: {t}, {sitio}." + (f" {self.W.texto_reserva(max(reserva[n].values(), key=len))}." if f["clase"] == "mine" and n in reserva and not (n in secas and n not in mal) else "") + (" Power: NOT connected." if 'power' not in c else " Power: joined to the network, but no electricity arrives." if any(d_(m['otros']).get('no_power') for m in D[n].values()) and not any(m['w'] for m in D[n].values()) else "") + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if fal else f" Takes {', '.join(ent)}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
                      + ("" if f["clase"] in ("power", "labs", "radar", "blueprint") else (" Output: goes to the labs" if "labs" in c else f" Output: goes to {f['destino']}{', and branches of its ' + ('pipe' if tubo else 'belt') + ' also feed ' + ', '.join(f['ramas']) if f.get('ramas') else ''}{f' (via {via})' if via else ''}" if f.get("destino") else " Output: not connected") + (f"; {', '.join(u)} also {'use' if len(u) > 1 else 'uses'} its {'pipe' if tubo else 'belt'}" if u else "") + "."))
             cerr = set(l_((refs.get(n) or {}).get("cerradas"))) if es_ref else set()
@@ -466,6 +468,15 @@ class Partida:
                     quita = min(sobra, len(msg) - 42); l[i] = f"{cab}: PROBLEM: {msg[:len(msg) - quita - 14]}... (inspect)."; sobra -= quita
         return "\n".join(l)
 
+    def _carbon(self):
+        """Lo que dura el combustible puesto a mano en cada central de vapor."""
+        C = {n: {(p[1], p[2]) for p in f["piezas"] if p[0] == "boiler"} for n, f in self.W.F.items() if f["clase"] == "power" and not self._es_solar(f) and "coal" not in f["conectado"]}; C = {n: v for n, v in C.items() if v}
+        if not C: return {}
+        d = self.W.J('''local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{name="boiler",force="player"}) do local b=e.burner local j,k=b.remaining_burning_fuel,0 for _,i in pairs(b.inventory.get_contents()) do j=j+i.count*prototypes.item[i.name].fuel_value k=k+i.count end o[#o+1]={e.position.x,e.position.y,j/1e6,k} end rcon.print(helpers.table_to_json(o))'''); r = {}
+        for n, v in C.items():
+            L = [q for q in l_(d) if (q[0], q[1]) in v]; k = sum(q[3] for q in L); j = min((q[2] for q in L), default=0); m = j / 1.8 / 60
+            r[n] = f" with {k} fuel left in its boilers, put in by hand: {f'{m:.0f} min' if m >= 1 else 'less than 1 min'} at full power, and longer the less is used" if k or j else " with no fuel in its boilers"
+        return r
     def menas(self, reserva, secas):
         """Cuánto mineral pueden dar los taladros ahora y más adelante, según se agota lo que tienen debajo, qué minas se acaban pronto y cuáles ya no tienen nada."""
         T, W = {}, self.W
@@ -502,7 +513,17 @@ class Partida:
         s, m = self.W.segundos, self.W.mano_min
         if s >= 1: self.W.segundos = 0.0; m += self.corre(s / 60)
         self.W.mano_seg = self.W.mano_min = 0.0
-        return f" The hand work took {m:.1f} minutes." if m else ""
+        if not m: return ""
+        t = int(self.W.L("rcon.print(game.tick)")) / 3600; return f" The hand work took {m:.1f} minutes. Game time now: " + (f"{t:.0f} min." if t < 120 else f"{t / 60:.1f} h.")
+    def _no_existe(self, pedidas, r):
+        """Para cada nombre que no es una tecnología: qué tecnología abre ese objeto, o cuáles se le parecen."""
+        mal = [n for n in pedidas if isinstance(n, str) and f"{n}: does not exist" in r][:4]
+        if not mal: return ""
+        T = d_(self.W.J('''local o={} for n,t in pairs(game.forces.player.technologies) do if t.enabled then local r={} for _,e in pairs(t.prototype.effects or {}) do if e.type=="unlock-recipe" then r[#r+1]=e.recipe end end o[n]={t.researched,r} end end rcon.print(helpers.table_to_json(o))''')); t = []
+        for n in mal:
+            if (q := [k for k, (_, L) in T.items() if n in l_(L)]): t.append(f"{n} is an item, not a technology: " + (f"{q[0]} unlocked it and it is already researched" if any(T[k][0] for k in q) else f"the technology that unlocks it is {q[0]}"))
+            elif (q := difflib.get_close_matches(n, [k for k, v in T.items() if not v[0]], 3, .5)): t.append(f"the nearest names to {n} are {', '.join(q)}")
+        return (". " + "; ".join(t) if t else "") + "."
 
     # --- lo que hace
     def cintas_pagables(self):
@@ -692,7 +713,7 @@ class Partida:
             if r.get("sin_sitio"): fin = " There was no room in stock for all the magazines to replace."
             return f"{antes}FED {r['n']} {it} by hand into {r['sitios']} machine{'s' * (r['sitios'] != 1)}." + cambio + fin + tiempo
         if k == "research":
-            r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table(%s)) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then local g=t.prototype.research_trigger local u={} for _,x in pairs(g.entities or {g.item or g.entity or g.fluid}) do u[#u+1]=type(x)=="table" and x.name or tostring(x) end local m={} for p,q in pairs(t.prerequisites) do if not q.researched then m[#m+1]=p end end o[#o+1]=n..": science does not research it, it unlocks by itself when you do this: "..g.type:gsub("-"," ").." "..(g.count or 1).." "..table.concat(u," or ")..(#m>0 and ", after "..table.concat(m,", ") or "") elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % texto_lua(a["names"])); return "Research: " + r + (self._tarda() if ": queued" in r else "")
+            r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table(%s)) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then local g=t.prototype.research_trigger local u={} for _,x in pairs(g.entities or {g.item or g.entity or g.fluid}) do u[#u+1]=type(x)=="table" and x.name or tostring(x) end local m={} for p,q in pairs(t.prerequisites) do if not q.researched then m[#m+1]=p end end o[#o+1]=n..": science does not research it, it unlocks by itself when you do this: "..g.type:gsub("-"," ").." "..(g.count or 1).." "..table.concat(u," or ")..(#m>0 and ", after "..table.concat(m,", ") or "") elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % texto_lua(a["names"])); return "Research: " + r + self._no_existe(a["names"], r) + (self._tarda() if ": queued" in r else "")
         if k == "answer":
             mal, m = self.comprueba(); d = self.W.J(ESTADO); d["sin_sitio"] = self._sin_sitio(d) if d_(d.get("labs")) and d_(d.get("gasta")) else []; cola = self.prevision(d)[1] if d_(d.get("labs")) else []
             v0, w0, n0 = self.ini or (0, 0, 0); v, w, n = self.ritmo(d); igual = v0 > 0 and v < 1.02 * v0
