@@ -11,6 +11,8 @@ The general advice that the program itself gives (habits, the main bus, the step
 
 "Complete" means going from nothing to launching a rocket (confirmed by the user).
 
+**First rocket: 2026-12-30**, in the tests, after about 47 hours of game time and 150 stages, with Gemini playing over MCP and the tools being fixed between stages. Still pending: the final exam, a clean run from zero.
+
 **Final exam:** once all the tools for the planet exist and the bugs and explanations are polished, a new game is started from nothing on the user's computer, with their own game and a cloud AI playing.
 
 **The local AI** does not have to meet that goal for now. Its role is the MK I computer: analyse the state of the game and warn about problems, without building.

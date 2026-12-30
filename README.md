@@ -33,17 +33,17 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 ## Where it stands
 
-The goal is for the AI to complete Nauvis: start from nothing and launch a rocket. **It has not done it yet.** The roadmap is in [PROYECTO.md](PROYECTO.md).
+The goal is for the AI to complete Nauvis: start from nothing and launch a rocket. **It did it once in the tests, on 2026-12-30:** Gemini, playing over MCP from an empty start, launched the rocket after about 47 hours of game time. That run was split into 150 stages, and the tools were being fixed between them, so it is not a clean run yet: that is the final exam, a new game from zero without touching the program. The roadmap is in [PROYECTO.md](PROYECTO.md).
 
-In the long test game, started from nothing and without gameplay mods, Gemini plays through MCP. As of 29 December 2026 it is about 29 game hours in:
+In that game, without gameplay mods, the base reached:
 
-- It makes blue and purple science, though little of each: most of its 85 labs are waiting for science.
-- It has an advanced refinery, plastic, advanced circuits, trains, distant mines and solar plants.
-- An attack destroyed 884 of its pieces and it rebuilt them by itself.
+- 105 labs and the six sciences that the rocket needs, although most labs are still waiting for science.
+- An advanced refinery, plastic, advanced circuits, processing units, trains, distant mines, 59 MW of steam and solar plants.
+- More than 300 gun turrets. Enemies keep destroying pieces, and the AI rebuilds them.
 
 **This is not one uninterrupted game, nor an exam.** It goes in parts: when the AI finds a bug in the tools it reports it, the bug is fixed and the game goes on. The game is also paused while the AI thinks.
 
-**Still missing for the rocket:** purple and yellow science at a good rate, more power, and playing up to the launch. The tools for the silo and the launch are ready and tested, but the AI has not used them yet.
+**What is next:** faster science and defence that holds without constant repairs, and then the final exam: a new game from zero, on a normal client, without touching the program on the way.
 
 ## What you need
 
