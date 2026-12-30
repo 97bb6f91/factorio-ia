@@ -1,0 +1,33 @@
+Factorio AI Companion
+Copyright 2026 97bb6f91 and contributors
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This project's own code was written by AI models (mostly Claude, by Anthropic;
+part of it by Gemini, by Google, and by GPT, by OpenAI) under the direction of
+its author. See "Made with AI" in README.md.
+
+----------------------------------------------------------------------
+Third-party work included in this repository
+
+mods/factorio-calc-ingame is a derivative work, with changes, of:
+
+- Factorio Calculator, by Kirk McDonald
+  https://github.com/KirkMcDonald/kirkmcdonald.github.io
+  Copyright 2015-2024 Kirk McDonald. Apache License, Version 2.0.
+- factorio-calculator, a fork maintained by anthfgreco
+  https://github.com/anthfgreco/factorio-calculator
+  Apache License, Version 2.0.
+
+Its own LICENSE and NOTICE, and the list of changes, are in that folder.
+
+----------------------------------------------------------------------
+Ideas, without copied code or text
+
+- Factorio Learning Environment, by Jack Hopkins and contributors (MIT License)
+  https://github.com/JackHopkins/factorio-learning-environment
+  Its guides and error analysis inspired the gameplay advice in the prompt.
+
+----------------------------------------------------------------------
+Factorio is a trademark of Wube Software. This project is not affiliated with
+or endorsed by them, and does not include any game files.

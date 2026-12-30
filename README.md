@@ -4,6 +4,8 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 **The AI decides what to do. The program does the maths and places the pieces.** It does not use ready-made blueprints. Each factory is designed on the spot, tested in a simulator, and only then paid for with your materials and placed on the map.
 
+> **Very early stage.** Expect bugs, rough edges and big changes. Any suggestion or contribution is a great help: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 > Version 0.1, in development. **It never touches your save:** it always works on a copy.
 
 > **100% of this project's code was written by AI.** The author brings the idea, makes the decisions and tries it out, but has not written the code. Details in [Made with AI](#made-with-ai).
@@ -12,7 +14,7 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 ## Made with AI
 
-- **Who wrote the code:** mostly Claude (Anthropic). Since late December 2026, many of the fixes and tools have been programmed by Gemini (Google) on Claude's instructions, and Claude reviews them. Gemini's changes say so in their commits.
+- **Who wrote the code:** mostly Claude (Anthropic). Since late December 2026, many of the fixes and tools have been programmed by Gemini (Google) on Claude's instructions, and Claude reviews them. Some later ones were programmed by GPT (OpenAI). Their commits say so.
 - **Also made by AI:** the tests, the documentation and this README. A ChatGPT assistant reviews the code and has found real bugs.
 - **What the person does:** the idea, the design decisions and the rules, and trying it out. Some bugs were found by the author just by watching local models play and noticing when they behaved strangely.
 - **What this means:** no person has reviewed the code line by line. What backs it are the automated tests, which run inside Factorio before each code change is uploaded. They reduce bugs, but do not rule them out.
@@ -184,6 +186,6 @@ The game is paused while the AI thinks.
 ## Credits and licences
 
 - The calculator in `mods/factorio-calc-ingame` is a derivative work of [factorio-calculator](https://github.com/anthfgreco/factorio-calculator), by anthfgreco, which is based on [Kirk McDonald's](https://github.com/KirkMcDonald/kirkmcdonald.github.io). Apache 2.0 licence: see `LICENSE`, `NOTICE` and `CAMBIOS.md` in that folder.
-- The rest of the code was written for this project, entirely with AI: mostly by Claude, and part of it by Gemini (see [Made with AI](#made-with-ai)). It has no licence for public use yet.
+- The rest of the code was written for this project, entirely with AI: mostly by Claude, and part of it by Gemini and GPT (see [Made with AI](#made-with-ai)). [Apache 2.0](LICENSE) licence: you can use it, change it and share it, also commercially, as long as you keep the credits in [NOTICE](NOTICE).
 - The gameplay advice in the prompt is inspired by the guides and the error analysis of the [Factorio Learning Environment](https://github.com/JackHopkins/factorio-learning-environment) (MIT licence). It has been written anew: no code or text was copied.
 - Factorio belongs to Wube Software. This project is not affiliated with them and does not include any game files.
