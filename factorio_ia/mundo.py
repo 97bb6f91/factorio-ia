@@ -239,13 +239,13 @@ class Mundo(Planoteca, Trenes):
     @staticmethod
     def _aviso_hechas(hechas):
         return ". What was crafted stays in stock: " + ", ".join(f"{n:g} {i}" for i, n in hechas.items()) if hechas else ""
-    def _paga(self, cuenta, tope=True, al_colocar=False, tanques=False):
+    def _paga(self, cuenta, tope=True, al_colocar=False, tanques=False, vuelta=0):
         if self.debe: self.debe = self.mod("cobra", q=self.debe).get("falta") or {}
         if self.debe: raise NoSePuede("something already placed is not fully paid: first get " + ", ".join(f"{n} {i}" for i, n in self.debe.items()))
         c = {i: n for i, n in cuenta.items() if n > 0}
-        tiempos = {}; g, hecho, seg, falta = self.cuentas(c, tiempos=tiempos)
+        tiempos = {}; g, hecho, seg, falta = self.cuentas(c, tiempos=tiempos); modo = {}
         if falta:                                  # con mineral en la bolsa y un horno, las placas también se hacen a mano
-            tiempos.clear(); g, hecho, seg, f2 = self.cuentas(c, fundir=True, forzar=False, tiempos=tiempos)
+            tiempos.clear(); modo = {"fundir": True, "forzar": False}; g, hecho, seg, f2 = self.cuentas(c, tiempos=tiempos, **modo)
             if f2: raise NoSePuede("not enough materials: missing " + ", ".join(f"{n:g} {i}" + self._bloqueado(i) for i, n in falta.items()) + " (not in the chests and it cannot be made by hand from what there is)" + self.a_mano(c) + self._esperar(falta))
         tot = self.mano_seg + self.segundos + seg
         if tope and tot > TOPE_MANO:
@@ -258,9 +258,16 @@ class Mundo(Planoteca, Trenes):
         toma = {i: v for i in g if (v := g[i] - c.get(i, 0) - sobra.get(i, 0)) > 0}
         hechas_c = {i: min(v, c[i]) for i, v in sale.items() if i in c}
         def prepara():
+            nonlocal seg, sobra
             if not hecho: return {}
             if al_colocar:      # el juego puede rechazar el sitio: se corre el tiempo, pero se cobra solo si las piezas quedan puestas
                 self._avanza(seg); T = self.mod("materiales") or {}
+                for _ in range(3):      # las máquinas cogen del almacén mientras se fabrica: se cuenta otra vez con lo que queda
+                    if not any(T.get(i, 0) < n for i, n in g.items()): break
+                    t2 = {}; g2, h2, s2, f2 = self.cuentas(c, tiempos=t2, **modo)
+                    if f2 or self.mano_seg + self.segundos + max(0, s2 - seg) > TOPE_MANO: break
+                    for viejo, nuevo in ((g, g2), (hecho, h2), (tiempos, t2)): viejo.clear(); viejo.update(nuevo)
+                    sobra = self.sobra; mas, seg = max(0, s2 - seg), max(seg, s2); self._avanza(mas); T = self.mod("materiales") or {}
                 if f_ := {i: n - T.get(i, 0) for i, n in g.items() if T.get(i, 0) < n}:
                     raise NoSePuede("while crafting, stock lost " + ", ".join(f"{n:g} {i}" for i, n in f_.items()) + ", so nothing was built")
                 return {}
@@ -269,6 +276,13 @@ class Mundo(Planoteca, Trenes):
             r2 = self.mod("cobra", q={}, sale=sale, cuenta=hecho, tiempos=tiempos); self.nuevas += r2["nuevas"] or []
             self.hechas_mano.update(hechas_c)
             T = self.mod("materiales"); T = T if isinstance(T, dict) else {}
+            if vuelta < 3 and any(T.get(i, 0) < n for i, n in c.items()):      # lo que las máquinas han cogido del almacén mientras tanto se fabrica también
+                try:
+                    g2, otra, _ = self._paga(c, tope, vuelta=vuelta + 1); mas = otra()
+                    for i, n in g2.items():
+                        if (v := n - c.get(i, 0)) > 0: g[i] = g.get(i, 0) + v
+                    return {i: sale.get(i, 0) + mas.get(i, 0) for i in {**sale, **mas}}
+                except NoSePuede: T = self.mod("materiales") or {}
             if (f_ := {i: n - T.get(i, 0) for i, n in c.items() if T.get(i, 0) < n}):
                 raise NoSePuede("while crafting, stock lost " + ", ".join(f"{n:g} {i}" for i, n in f_.items()) + ", so nothing was built" + self._aviso_hechas(sale))
             return sale

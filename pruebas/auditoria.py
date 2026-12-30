@@ -1743,6 +1743,29 @@ def con_juego(J, mira):
     finally:
         W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_t)
         W.F.clear(); W.F.update(Ft_); W.guarda(); ht1_ = W.mod("materiales") or {}; W.mod("cobra", q={k: ht1_[k] - ht0_.get(k, 0) for k in cosas_ if ht1_.get(k, 0) > ht0_.get(k, 0)}); J.C.refresca(); W.caidos()
+    # LO QUE COGEN MIENTRAS: si una máquina se lleva piezas del almacén mientras se fabrica, se hacen las que faltan
+    mr0_ = W.mod("materiales") or {}; av_o = W._avanza; W.L(S + 'local c0=s.find_entities_filtered{name="steel-chest"}[1] local c=s.create_entity{name="steel-chest",position=s.find_non_colliding_position("steel-chest",c0.position,30,1),force=f} for n,q in pairs{["iron-plate"]=900,["steel-plate"]=200,stone=300,["iron-stick"]=100,["iron-gear-wheel"]=100} do c.insert{name=n,count=q} end rcon.print(1)')
+    roba_ = {"n": 0, "q": {}, "veces": 1}
+    def avr_(s_):
+        r_ = av_o(s_)
+        if roba_["n"] < roba_["veces"]: roba_["n"] += 1; W.mod("cobra", q=dict(roba_["q"]))
+        return r_
+    W._avanza = avr_
+    try:
+        W.mano_seg = 0; n0_ = (W.mod("materiales") or {}).get("rail", 0)
+        if n0_ < 20: W.L('storage=storage or {} local s,f=game.surfaces.nauvis,game.forces.player local c=s.find_entities_filtered{name="steel-chest",force=f} for _,q in pairs(c) do if q.insert{name="rail",count=20}==20 then break end end rcon.print(1)')
+        n0_ = (W.mod("materiales") or {}).get("rail", 0); pide_ = {"rail": n0_ + 30}
+        for modo_, q_ in ((False, {"rail": 8}), (True, {"iron-stick": 100, "rail": 8})):
+            roba_.update(n=0, q=q_, veces=1); W.mano_seg = 0; W.segundos = 0; ap_ = W.mod("materiales"); er_ = None; pide_ = {"rail": ap_.get("rail", 0) + 30}
+            try: g_, prep_, cob_ = W._paga(dict(pide_), al_colocar=modo_); prep_(); cob_()
+            except Exception as e: er_ = str(e)
+            dp_ = W.mod("materiales"); mira(f"mientras: {'al colocar' if modo_ else 'antes'}, repone lo que se llevan y lo paga todo", er_ is None and not W.debe and dp_.get("rail", 0) == 0 or er_ is None and not W.debe and dp_.get("rail", 0) <= 1, (er_, W.debe, ap_.get("rail"), dp_.get("rail")))
+        roba_.update(n=0, q={"stone": 100000}, veces=99); W.L('local s,f=game.surfaces.nauvis,game.forces.player for _,q in pairs(s.find_entities_filtered{name="steel-chest",force=f}) do if q.insert{name="rail",count=10}==10 then break end end rcon.print(1)'); W.mano_seg = 0; W.segundos = 0; roba_["q"]["rail"] = 3; er_ = None
+        try: W._paga({"rail": 20})[1]()
+        except Exception as e: er_ = str(e)
+        mira("mientras: si no queda con qué hacerlo, lo dice y no se queda dando vueltas", er_ and "stock lost" in er_ and roba_["n"] <= 6, (er_, roba_["n"]))
+    finally:
+        W._avanza = av_o; W.mano_seg = 0; W.segundos = 0; mr1_ = W.mod("materiales") or {}; W.mod("cobra", q={k: mr1_[k] - mr0_.get(k, 0) for k in mr1_ if mr1_[k] > mr0_.get(k, 0)}); J.C.refresca(); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
