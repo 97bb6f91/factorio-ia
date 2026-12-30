@@ -236,6 +236,106 @@ local function piezas(s, f, d)
   return { ok = true, puestas = #hechas, nuevas = nuevas, minas = #minas > 0 and minas or nil, recogidas = #minas > 0 and #vivas or nil }
 end
 
+-- Cosas que no tocan en la cinta que entra a una fábrica: nadie las gasta y la taponan. Se sigue la cinta hacia atrás desde la entrada. fuga: una cinta que mete en ella solo cosas de otra parte.
+-- limpia: las quita a mano, a la bolsa, como haría un jugador.
+local function atasco(s, f, d)
+  local vale = {}; for _, i in pairs(d.vale) do vale[i] = true end
+  -- lo que sus máquinas gastan o hacen por dentro también es suyo
+  if d.caja then for _, m in pairs(s.find_entities_filtered{ area = { { d.caja[1], d.caja[2] }, { d.caja[3] + 1, d.caja[4] + 1 } }, type = { "assembling-machine", "furnace", "rocket-silo" }, force = f }) do
+    local q = m.get_recipe() or m.type == "furnace" and m.previous_recipe and m.previous_recipe.name; q = type(q) == "table" and q.name and prototypes.recipe[q.name] or type(q) == "string" and prototypes.recipe[q] or q
+    if q then for _, L in pairs{ q.ingredients, q.products } do for _, i in pairs(L) do vale[i.name] = true end end end
+  end end
+  local function lleva(e) local mal, bien = {}, false; for l = 1, e.get_max_transport_line_index() do for _, i in pairs(e.get_transport_line(l).get_contents()) do if vale[i.name] then bien = true else mal[i.name] = (mal[i.name] or 0) + i.count end end end return mal, bien end
+  local T = { "transport-belt", "underground-belt", "splitter" }; local b0 = s.find_entities_filtered{ position = { d.x + .5, d.y + .5 }, radius = .4, type = T, force = f }[1]
+  if not b0 then return { hay = {}, fugas = {} } end
+  local cola, vis, i, hay, fugas, sucias = { b0 }, { [b0.unit_number] = true }, 1, {}, {}, {}
+  -- el tramo que sigue por dentro de la fábrica, hasta donde acaba
+  local a = b0; for _ = 1, 300 do
+    local n = a.belt_neighbours.outputs[1]; if a.type == "underground-belt" and a.belt_to_ground_type == "input" then n = a.underground_belt_neighbour end
+    if not n or vis[n.unit_number] or n.force ~= f or d.caja and (n.position.x < d.caja[1] or n.position.x > d.caja[3] + 1 or n.position.y < d.caja[2] or n.position.y > d.caja[4] + 1) then break end
+    vis[n.unit_number] = true; a = n; local mal = lleva(n); if next(mal) then sucias[#sucias + 1] = n; for k, c in pairs(mal) do hay[k] = (hay[k] or 0) + c end end
+  end
+  while cola[i] and i < 8000 do
+    if i == 13 and not next(hay) then return { hay = {}, fugas = {} } end
+    local e = cola[i]; i = i + 1; local mal = lleva(e); if next(mal) then sucias[#sucias + 1] = e end
+    for n, c in pairs(mal) do hay[n] = (hay[n] or 0) + c end
+    local L = {}; for _, q in pairs(e.belt_neighbours.inputs) do L[#L + 1] = q end
+    if e.type == "underground-belt" and e.belt_to_ground_type == "output" and e.underground_belt_neighbour then L[#L + 1] = e.underground_belt_neighbour end
+    for _, q in pairs(L) do if q.force == f and not vis[q.unit_number] then
+      local m, bien = lleva(q); vis[q.unit_number] = true
+      if next(m) and not bien and #L > 1 and q.type == "transport-belt" then
+        local c = {}; for n in pairs(m) do c[#c + 1] = n end; local brazo = false
+        for _, z in pairs(s.find_entities_filtered{ area = { { q.position.x - 3, q.position.y - 3 }, { q.position.x + 3, q.position.y + 3 } }, type = "inserter" }) do local p = z.pickup_position; if FL(p.x) == FL(q.position.x) and FL(p.y) == FL(q.position.y) then brazo = true end end
+        fugas[#fugas + 1] = { x = q.position.x, y = q.position.y, name = q.name, que = c, brazo = brazo }
+      else cola[#cola + 1] = q end
+    end end
+  end
+  local quitadas = 0
+  if d.limpia then for _, e in pairs(sucias) do for l = 1, e.get_max_transport_line_index() do local t = e.get_transport_line(l); for _, k in pairs(t.get_contents()) do if not vale[k.name] then
+    local cabe = math.min(k.count, bolsa().get_insertable_count(k.name)); if cabe > 0 then local n = t.remove_item{ name = k.name, count = cabe }; if n > 0 then bolsa().insert{ name = k.name, count = n }; quitadas = quitadas + n end end
+  end end end end end
+  return { hay = hay, fugas = fugas, quitadas = quitadas }
+end
+
+-- Tubos de la entrada de una fábrica con restos de otro fluido: el suyo no puede entrar. limpia: los vacía, como el botón de purgar del jugador. Con más de 1000 no son restos: algo lo echa ahí, y no se toca.
+local function restos(s, f, d)
+  local r = {}
+  for _, q in pairs(d.bocas) do for _, e in pairs(s.find_entities_filtered{ position = { q[1] + .5, q[2] + .5 }, radius = .4, type = { "pipe", "pipe-to-ground" }, force = f }) do
+    for n in pairs(e.get_fluid_contents()) do if n ~= q[3] then
+      local z = e.has_fluid_segment(1) and e.get_fluid_segment_fluid(1); local k = z and z.amount or e.get_fluid_count(n); local quita = d.limpia and k <= 1000
+      if quita then e.clear_fluid_inside() end
+      r[#r + 1] = { quiere = q[3], hay = n, cuanto = FL(k), poco = k <= 1000, limpio = quita or false }
+    end end
+  end end
+  return { l = r }
+end
+
+-- La electricidad más allá de este instante: el pico de la última hora, lo que pediría todo lo construido trabajando a la vez y cuántas máquinas van despacio por falta de ella.
+local function luz(s, f)
+  local vistas, pico = {}, 0
+  for _, p in pairs(s.find_entities_filtered{ type = "electric-pole", force = f }) do
+    local id = p.electric_network_id
+    if id and not vistas[id] then
+      vistas[id] = true; local st = p.electric_network_statistics; local m = 0
+      for k = 1, 300 do local v = 0
+        for n in pairs(st.input_counts) do local q = prototypes.entity[n]; if not q or q.type ~= "accumulator" then v = v + st.get_flow_count{ name = n, category = "input", precision_index = defines.flow_precision_index.one_hour, sample_index = k, count = false } end end
+        if v > m then m = v end
+      end
+      pico = pico + m * 60 / 1e6
+    end
+  end
+  local todo, flojas = 0, 0
+  for _, e in pairs(s.find_entities_filtered{ force = f }) do
+    local p = e.prototype; local z = p.electric_energy_source_prototype
+    if z and z.usage_priority ~= "tertiary" and e.type ~= "electric-energy-interface" and e.type ~= "generator" and e.type ~= "solar-panel" then
+      local ok, u = pcall(function() return p.get_max_energy_usage(e.quality) end); if ok and u then todo = todo + u * 60 / 1e6 end
+      if e.status == defines.entity_status.low_power then flojas = flojas + 1 end
+    end
+  end
+  return { pico = pico, todo = todo, flojas = flojas }
+end
+
+-- Las máquinas que hacen un fluido y lo echan a los mismos tubos que la entrada de una fábrica. Se atraviesan las bombas.
+local function quien_fluido(s, f, d)
+  local segs, n = {}, 0
+  local function ids(e) local r = {}; for i = 1, e.fluids_count do if e.has_fluid_segment(i) then r[#r + 1] = e.get_fluid_segment_id(i) end end; return r end
+  local function vecinos(e) local r = {}; for _, L in pairs(e.fluidbox_neighbours) do for _, q in pairs(L) do for _, id in pairs(ids(q)) do r[#r + 1] = id end end end; return r end
+  for _, e in pairs(s.find_entities_filtered{ position = { d.x + .5, d.y + .5 }, radius = .4, type = { "pipe", "pipe-to-ground" }, force = f }) do for _, id in pairs(ids(e)) do segs[id] = true end end
+  if not next(segs) then return { l = {} } end
+  local B = {}; for _, b in pairs(s.find_entities_filtered{ type = "pump", force = f }) do B[#B + 1] = vecinos(b) end
+  repeat local mas = false
+    for _, V in pairs(B) do local si, no = false, false; for _, id in pairs(V) do if segs[id] then si = true else no = true end end
+      if si and no then for _, id in pairs(V) do segs[id] = true end; mas = true end end
+    n = n + 1
+  until not mas or n > 200
+  local r = {}
+  for _, e in pairs(s.find_entities_filtered{ type = "assembling-machine", force = f }) do
+    local q = e.get_recipe(); local hace = false; if q then for _, p in pairs(q.products) do if p.name == d.fluido then hace = true end end end
+    if hace then for _, id in pairs(vecinos(e)) do if segs[id] then r[#r + 1] = { FL(e.position.x), FL(e.position.y) }; break end end end
+  end
+  return { l = r }
+end
+
 -- Quita piezas nuestras y devuelve a la bolsa lo que valen y lo que llevaban dentro.
 local function desmonta(s, f, d)
   local n, rotas, b, fuera = 0, 0, bolsa(), {}
@@ -513,7 +613,7 @@ end end
 
 remote.add_interface("companero_ia", {
   planos = con(function(s, f, d) return planoteca.lista(d) end), pon_plano = con(function(s, f, d) return planoteca.pon(s, f, d, limpia) end), quita_plano = con(planoteca.quita), vale_plano = con(function() return planoteca.vale(script) end), ficha = con(function(s, f, d) return planoteca.ficha(d) end),
-  zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), estado_ataque = con(estado_ataque), recoge_ataque = con(recoge_ataque), fabrica = con(fabrica), mete = con(mete),
+  zona = con(terreno.zona), cabe = con(terreno.cabe), piezas = con(piezas), desmonta = con(desmonta), recoge = con(recoge), caidos = con(caidos), torretas = con(torretas), quien_fluido = con(quien_fluido), luz = con(luz), atasco = con(atasco), restos = con(restos), estado_ataque = con(estado_ataque), recoge_ataque = con(recoge_ataque), fabrica = con(fabrica), mete = con(mete),
   plan_tanques = con(tanques.plan), coloca_tanques = con(tanques.coloca), activa_tanques = con(tanques.activa),
   tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), semaforos_antes = con(tren.semaforos_antes), cambia_semaforos = con(function(s, f, d) return tren.cambia_semaforos(s, f, d, bolsa(), cobra) end), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
   repara_trenes = con(function(s, f, d) return tren.repara(s, f, d, bolsa()) end),

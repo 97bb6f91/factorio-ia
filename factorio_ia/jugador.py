@@ -155,7 +155,13 @@ class Partida:
             if n not in r and "power" in f["conectado"] and (k := max(solas[n], sum(d_(m["otros"]).get("no_power", 0) for m in D.values()))): r[n] = f"{k} of its machines and arms have no electricity: " + (f"use power on {n} again, it puts the missing poles" if solas[n] else "the poles are there, but the network gives none")
             if f["clase"] == "labs" and D and any("missing_science_packs" in d_(m["otros"]) for m in D.values()):
                 r[n] = f"{sum(d_(m['otros']).get('missing_science_packs', 0) for m in D.values())} of its labs lack a science" + "".join(f". {i}{q}" for i in f["conectado"] if i.endswith("science-pack") and not (q := self.W._llegan(i, n)).startswith(", and all"))
-        for n, q in paradas.items(): r[n] += "".join(self._de_donde(n, i, r) for i in q[:3])
+        llenas = {k for k, D in dentro.items() if self.W.F[k]["clase"] == "factory" and (m := D.get(self._rec_de(self.W.F[k], D)) or D.get(self.W.F[k]["item"])) and m["llena"] and not m["w"]} if paradas else ()
+        for n, q in paradas.items():
+            otras = [i for m in dentro[n].values() if not m["w"] for i in d_(m["falta"]) if i in self.W.entradas(self.W.F[n]) and i not in q]; r[n] += (f". It also lacks {', '.join(dict.fromkeys(otras))}" if otras else "")
+            tapa = self.W.atascos(n, q) if hasattr(self.W, "atascos") else []; sucio = self.W.restos(n) if hasattr(self.W, "restos") else []
+            if tapa: r[n] = f"it is stopped now: its {tapa[0][0]} belt is blocked by {', '.join(tapa[0][2])}, which it does not use and nothing takes off" + (f"; they get in at {tapa[0][3][0]['x']:.0f},{tapa[0][3][0]['y']:.0f}" if tapa[0][3] else "") + ". Use repair: it takes them off the belt" + (" and cuts the leak" if tapa[0][3] else "") + (f". It also lacks {', '.join(dict.fromkeys(otras))}" if otras else "")
+            else: r[n] += "".join(self._de_donde(n, i, r, llenas) for i in q[:3])
+            if sucio: r[n] += f". Its {sucio[0]['quiere']} pipe holds {sucio[0]['hay']}, which keeps the {sucio[0]['quiere']} out" + (": use repair, which flushes it" if sucio[0]["poco"] else "")
         return r
     def _raiz_falta(self, f, D, falta):
         """De lo que le falta a una fábrica, las entradas suyas que no llegan: lo que hace ella misma por dentro se sigue hasta lo que necesita."""
@@ -168,14 +174,23 @@ class Partida:
             for k, m in D.items():
                 if k == i or i in (R.get(k) or {}).get("p", ()): pila += list(d_(m["falta"])) + (["coal"] if "coal" in ent and d_(m["otros"]).get("no_fuel") else [])
         return q
-    def _de_donde(self, n, i, mal):
+    def margen_luz(self, d, q):
+        """El margen de electricidad: el pico de la última hora contra lo que dan las plantas de noche, y un aviso antes de que se quede corta."""
+        pico = max(q["pico"], d.get("mw", 0)); sol = d.get("sol") or 0; cubre = min(1, (d.get("acccap") or 0) / (70 * sol)) if sol else 0; cap = d["cap"] + .7 * sol * cubre      # 70 MJ de acumuladores por MW de panel cubren la noche
+        if pico < .05: return ""
+        noche = "" if not sol else " on average, with solar panels and accumulators" if cubre > .5 else " at night, without the solar panels"; t = f" Peak of the last hour: {pico:.1f} MW, so {max(cap - pico, 0):.1f} MW are free{noche}."
+        if q["todo"] > cap + d.get("sol", 0): t += f" If everything built worked at the same time it would ask for {q['todo']:.0f} MW: what is stopped now will need more when it starts."
+        if q["flojas"]: return t + f" PROBLEM: there is not enough electricity now and {q['flojas']} machines and arms work slowly: build another power plant."
+        return t + (f" WARNING: that is {100 * pick / cap:.0f} % of what the plants give{noche}: build another power plant before adding more machines." if (pick := min(pico, cap)) > .85 * cap else "")
+    def _de_donde(self, n, i, mal, llenas=()):
         """Quién le manda esa entrada a la fábrica y cómo está, para saber si hay que arreglar al que la hace o hacer más."""
         L = [k for k, g in self.W.F.items() if n in (g.get("destino"), *g.get("ramas", ())) and (g["item"] == i or i in (g.get("salidas") or {}))]
+        if not L and i in self.C.d["fluidos"] and hasattr(self.W, "manda_fluido"): L = self.W.manda_fluido(n, i)
         if not L: return ""
         t = []
         for k in L[:3]:
             g = self.W.F[k]; otras = {z for z in (g.get("destino"), *g.get("ramas", ())) if z and z != n and z in self.W.F}
-            t.append(k + (" (it has a problem of its own)" if k in mal else f" (it works, planned for {g['por_min']:g}/min" + (f", and {len(otras)} more construction{'s' * (len(otras) != 1)} take{'s' * (len(otras) == 1)} from it" if otras else "") + ")" if g["item"] == i and g.get("por_min") else " (it works)"))
+            t.append(k + (" (it has a problem of its own)" if k in mal else " (its output is full: it makes enough and nothing takes it, so the belt between them does not flow)" if k in llenas else f" (it works, planned for {g['por_min']:g}/min" + (f", and {len(otras)} more construction{'s' * (len(otras) != 1)} take{'s' * (len(otras) == 1)} from it" if otras else "") + ")" if g["item"] == i and g.get("por_min") else " (it works)"))
         return f". Its {i} comes from {', '.join(t)}" + (f" and {len(L) - 3} more" if len(L) > 3 else "")
     @staticmethod
     def maquinas(ents):
@@ -281,7 +296,8 @@ class Partida:
         mj = lambda v: f"{v:.0f}" if v >= 10 else f"{v:.1f}"
         sol = f" of steam, solar panels ({d['sol']:.1f} MW at midday, {d['sol'] * 0.7:.1f} MW average) and accumulators ({mj(d.get('acc', 0))}/{mj(d['acccap'])} MJ)" if d.get("sol") and d.get("acccap") else f" of steam, and solar panels that give {d['sol']:.1f} MW at midday and nothing at night" if d.get("sol") else f" of steam, and accumulators ({mj(d.get('acc', 0))}/{mj(d['acccap'])} MJ)" if d.get("acccap") else ""
         pide = " Nothing asks for electricity now, which does not mean that the plants fail: they burn and give only what the machines use." if d.get("mw", 0) < .05 and d["cap"] and tot else ""
-        l.append(f"Power: {d.get('mw', 0):.1f} MW used of {d['cap']:.1f} MW capacity{sol}.{muda}{pide} Drills on ore: {', '.join(f'{k} {v[0]}' for k, v in d_(d['menas']).items()) or 'none'}; {d['secos']} drills with nothing left to mine.")
+        margen = self.margen_luz(d, self.W.mod("luz")) if d["cap"] else ""
+        l.append(f"Power: {d.get('mw', 0):.1f} MW used of {d['cap']:.1f} MW capacity{sol}.{muda}{pide}{margen} Drills on ore: {', '.join(f'{k} {v[0]}' for k, v in d_(d['menas']).items()) or 'none'}; {d['secos']} drills with nothing left to mine.")
         M = sorted(d_(self.W.mod("materiales")).items(), key=lambda q: -q[1]); l.append(("Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts): " if len(M) <= 40 else f"Stock (chests, inventories, finished items piling up inside machines, and unconnected output belts), the 40 largest of {len(M)} kinds: ") + (", ".join(f"{a} {b}" for a, b in M[:40]) or "empty"))
         if not d["cap"] and not muda and not d.get("sol"):                           # sin electricidad no hay investigación: la lista entera, para no ir a por cada cosa por separado
             c = {"offshore-pump": 1, "boiler": 1, "steam-engine": 2, "burner-inserter": 1, "pipe": 4, "small-electric-pole": 12, "automation-science-pack": 10, "stone-furnace": 1, **({} if tot else {"lab": 1, "transport-belt": 40, "inserter": 1})}

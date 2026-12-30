@@ -2560,13 +2560,16 @@ class Mundo(Planoteca, Trenes):
          local o={lanzados=f.rockets_launched} if e then local st,rs=defines.entity_status,defines.rocket_silo_status local r=e.rocket_silo_status
          o.partes=e.rocket_parts o.total=e.prototype.rocket_parts_required o.listo=r==rs.rocket_ready o.cohete=r~=rs.building_rocket or o.partes>=o.total
          o.sin_luz=not e.is_connected_to_electric_network() or e.status==st.no_power o.parado=e.status~=st.working and e.status~=st.low_power
-         if not o.cohete then o.faltan={} local inv=e.get_inventory(defines.inventory.crafter_input) for _,i in pairs(prototypes.recipe["rocket-part"].ingredients) do if (inv and inv.get_item_count(i.name) or e.get_item_count(i.name))<i.amount then o.faltan[#o.faltan+1]=i.name end end end
+         if not o.cohete then o.faltan={} local inv=e.get_inventory(defines.inventory.crafter_input) o.pide={} o.ritmo=f.get_item_production_statistics(s).get_flow_count{name="rocket-part",category="input",precision_index=defines.flow_precision_index.ten_minutes,count=false} for _,i in pairs(prototypes.recipe["rocket-part"].ingredients) do local k=(o.total-o.partes)*i.amount/(1+e.productivity_bonus)-(inv and inv.get_item_count(i.name) or 0) if k>0 then o.pide[i.name]=math.ceil(k) end if (inv and inv.get_item_count(i.name) or e.get_item_count(i.name))<i.amount then o.faltan[#o.faltan+1]=i.name end end end
          if %s and o.listo then o.lanzando=e.launch_rocket() end end rcon.print(helpers.table_to_json(o))''' % (*c, str(lanza).lower()))
 
     @staticmethod
     def texto_silo(q):
         if "partes" not in q: return "the rocket silo is missing"
         t = f"rocket parts {q['total'] if q['cohete'] else q['partes']}/{q['total']}"
+        if not q["cohete"] and q.get("pide"):
+            v = q.get("ritmo") or 0; quedan = q["total"] - q["partes"]
+            t += f"; the {quedan} left still need {', '.join(f'{k} {i}' for i, k in sorted(q['pide'].items(), key=lambda z: -z[1])) or 'nothing more'}" + (f"; {v:.1f} parts a minute in the last 10 min, so about {quedan / v:.0f} min more" if v >= .05 else "; none made in the last 10 min")
         if q["listo"]: t += "; the rocket is ready: use launch"
         elif q["cohete"]: t += "; the silo is preparing or launching the rocket"
         elif q.get("faltan"): t += "; missing " + ", ".join(sorted(q["faltan"]))
@@ -3517,6 +3520,44 @@ class Mundo(Planoteca, Trenes):
                     if R.get((x - dx, y - dy)) == d and (x + dx, y + dy) not in R: e.update(dir=d, boca="input"); break
             r.setdefault(n, []).append(e)
         return r
+    def atascos(self, n, items=None, limpia=False):
+        """Las entradas de una fábrica taponadas por cosas que ella no gasta: [(material, entrada, {cosa: cuántas}, fugas)]."""
+        r = []
+        for e in self.F[n].get("entra") or ():
+            V = set(e["lados"].values())
+            if items is not None and not V & set(items): continue
+            q = self.mod("atasco", x=e["c"][0], y=e["c"][1], vale=sorted({v for z in self.F[n]["entra"] for v in z["lados"].values()} | {self.F[n]["item"]}), caja=self.F[n].get("caja"), **({"limpia": True} if limpia else {}))
+            if isinstance(q.get("hay"), dict) and q["hay"]: r.append((" and ".join(sorted(V)), e["c"], q["hay"], q["fugas"] if isinstance(q["fugas"], list) else []))
+        return r
+    def manda_fluido(self, n, fluido):
+        """Las construcciones cuyas máquinas echan ese fluido a los tubos de la entrada de n."""
+        c = next((x["c"] for x in self.F[n].get("fluidos") or () if x["fluido"] == fluido), None)
+        L = self.mod("quien_fluido", x=c[0], y=c[1], fluido=fluido)["l"] if c else []
+        return [k for k, f in self.F.items() if k != n and (b := f.get("caja")) and any(b[0] <= x <= b[2] and b[1] <= y <= b[3] for x, y in (L if isinstance(L, list) else []))]
+    def restos(self, n, limpia=False):
+        """Entradas de fluido de una fábrica ocupadas por otro fluido: [{quiere, hay, cuanto, poco, limpio}]."""
+        B = [[*x["c"], x["fluido"]] for x in self.F[n].get("fluidos") or () if x["fluido"] in self.F[n]["conectado"]]
+        r = self.mod("restos", bocas=B, **({"limpia": True} if limpia else {}))["l"] if B else []; return r if isinstance(r, list) else []
+    def _desatasca(self):
+        """Corta las fugas que meten cosas ajenas en la cinta de una fábrica parada y limpia esa cinta a mano."""
+        bien, mal, poco = [], [], {}
+        for n, f in list(self.F.items()):
+            if f["clase"] != "factory": continue
+            for z in self.restos(n, limpia=True):
+                if z["limpio"]: bien.append(f"{n}: flushed {z['cuanto']} {z['hay']} left in its {z['quiere']} pipe, which kept the {z['quiere']} out")
+                else: mal.append(f"the {z['quiere']} pipe of {n} is full of {z['hay']} ({z['cuanto']}): something puts it there, so the program does not empty it")
+            for que, c, hay, fugas in self.atascos(n) if f.get("entra") else ():
+                cortes = []; dentro = lambda z: any(g["clase"] == "factory" and (b := g.get("caja")) and b[0] <= math.floor(z["x"]) <= b[2] and b[1] <= math.floor(z["y"]) <= b[3] for g in self.F.values())
+                for z in fugas:
+                    if z["brazo"] or not dentro(z): mal.append(f"the {que} belt of {n} gets {' and '.join(z['que'])}, which it does not use, from a belt at {z['x']:.0f},{z['y']:.0f} that other things may need, so the program does not cut it: look there"); continue
+                    self.mod("desmonta", piezas=[[z["name"], z["x"], z["y"]]]); cortes.append(f"{z['x']:.0f},{z['y']:.0f}")
+                    for g in self.F.values(): g["piezas"] = [p for p in g.get("piezas") or [] if (p[1], p[2]) != (z["x"], z["y"])]
+                if len(cortes) < len(fugas): continue
+                self.atascos(n, limpia=True); self.guarda()
+                if not cortes and sum(hay.values()) < 20: poco[n] = poco.get(n, 0) + sum(hay.values()); continue
+                bien.append(f"{n}: took {', '.join(f'{k} {i}' for i, k in hay.items())} off its {que} belt, which it does not use" + (f", and cut the belt end at {' and '.join(cortes)} that was putting them there" if cortes else ""))
+        if poco: bien.append(f"took {sum(poco.values())} stray things that nothing used off the input belts of {', '.join(poco)}")
+        return bien, mal
     def repara(self):
         """Repone lo destruido y pone bombas en las redes de tubos que se han hecho demasiado largas."""
         err = None
@@ -3524,7 +3565,7 @@ class Mundo(Planoteca, Trenes):
         except NoSePuede as e: t, g, err = "", {}, e
         bt, mt, gt = self._repone_trenes()
         b, m, g2 = self.acorta_tubos()
-        b = bt + b; m = mt + m
+        ba, ma = self._desatasca(); b = bt + b + ba; m = mt + m + ma
         if err and not b: raise NoSePuede(str(err) + "".join(f". {q}" for q in m)) if m else err
         return " ".join([*([t] if t else []), *(f"REPAIRED: {q}" for q in b), *(f"Still wrong: {q}." for q in m)]), dict(Counter(g) + g2 + gt)
     def _repone(self):
