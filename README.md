@@ -26,6 +26,7 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 - **Power:** steam and solar plants. Solar plants get accumulators for the night if there are any.
 - **Research:** labs and a technology queue, with a forecast of what will run short.
 - **Exploration:** radars, and a list of the known free ore patches.
+- **Choosing the place:** factories, mines, labs, refineries, silos and power plants take an optional `near`: one of its constructions, a side of the base or a point. The program still finds a spot that fits there, and refuses one next to a nest.
 - **Defence and attack:** gun, laser and flamethrower turrets and land mines where the enemy has attacked, walls around any construction, repairs, and clearing nests with waves of turrets that advance and are picked up again, or with tanks (`clear_nests`). `combat_stats` works out how fast each defence kills each enemy with the upgrades researched so far.
 - **Your blueprints:** it places them and connects their inputs and outputs.
 

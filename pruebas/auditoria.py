@@ -1785,6 +1785,48 @@ def con_juego(J, mira):
         e_ = J.estado(); li_ = next((q for q in e_.split("\n") if q.startswith("Enemies: ")), ""); mira("combate: el estado dice quién ataca, qué defensas hay y adónde vuelven", "evolution" in li_ and re.search(r"medium-biter", li_) and re.search(r"gun-turret \d", li_) and re.search(r"F954 3 times, 9 pieces", li_) and "combat_stats" in li_, li_ or e_[:600])
     finally:
         pon_m(*mods_); W.F.clear(); W.F.update(Fp_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}},type={"entity-ghost","container"}}) do e.destroy() end rcon.print(1)' % (px_ - 20, py_ - 20, px_ + 20, py_ + 20)); J.C.refresca(); W.caidos()
+    # ZONA: near dice por dónde, y el programa encaja las piezas
+    qx_, qy_ = int(x) - 1500, int(y) + 1500; Fq_ = dict(W.F); caja_q = (qx_ - 260, qy_ - 200, qx_ + 260, qy_ + 200); hq0_ = W.mod("materiales") or {}; rico_ = {"assembling-machine-3": 20, "transport-belt": 800, "underground-belt": 100, "splitter": 20, "inserter": 100, "fast-inserter": 60, "long-handed-inserter": 40, "medium-electric-pole": 60, "small-electric-pole": 100, "lab": 6, "electric-mining-drill": 40, "solar-panel": 60, "accumulator": 60, "iron-plate": 800, "pipe": 100, "pipe-to-ground": 40}
+    W.L(S + 'for i=-9,9 do for j=-7,7 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end for _,e in pairs(s.find_entities_filtered{position={%d,%d},radius=420,force="enemy"}) do e.destroy() end local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) f.chart(s,{{%d,%d},{%d,%d}}) rcon.print(1)' % (qx_, qy_, *caja_q, qx_, qy_, caja_q[0], caja_q[2], caja_q[1], caja_q[3], *caja_q))
+    W.L(S + 'local X,Y=%d,%d for k=0,2 do local c=s.create_entity{name="steel-chest",position={X+.5+k,Y+.5},force=f} if k==0 then for n,q in pairs(helpers.json_to_table([==[%s]==])) do local h=q while h>0 do local z=c.insert{name=n,count=h} if z==0 then c=s.create_entity{name="steel-chest",position={X+.5+(k+3),Y+.5},force=f} k=k+1 end h=h-z end end end end for i=-12,12 do for j=-5,5 do s.create_entity{name="iron-ore",position={X-60+i,Y+j},amount=9000} s.create_entity{name="iron-ore",position={X+170+i,Y+j},amount=9000} end end rcon.print(1)' % (qx_, qy_, json.dumps(rico_)))
+    ce_q = W.centro; dist_q = lambda n, p: math.hypot(max(W.F[n]["caja"][0] - p[0], 0, p[0] - W.F[n]["caja"][2]), max(W.F[n]["caja"][1] - p[1], 0, p[1] - W.F[n]["caja"][3])); W.F.clear()
+    W.F["F960"] = {**base, "clase": "factory", "item": "x", "conectado": ["power"], "caja": [qx_ - 4, qy_ - 4, qx_ + 8, qy_ + 4], "piezas": [["steel-chest", qx_ + .5, qy_ + .5]]}; W.guarda(); W.centro = lambda: (qx_, qy_)
+    def pon_(a):
+        antes = set(W.F); r = J.ejecuta(a); n = [k for k in W.F if k not in antes]; return r, (n[0] if n else None)
+    def fabrica_(**k):
+        J.ejecuta({"action": "requirements", "item": "iron-gear-wheel", "per_min": 60, "available": ["iron-plate"]}); return pon_({"action": "build", "steps": [{"make": "iron-gear-wheel", "machine": "assembling-machine-3", "count": 1, "inputs": ["iron-plate"]}], **k})
+    try:
+        import math; p1_, p2_ = (qx_ + 120, qy_ - 120), (qx_ - 130, qy_ + 110); ra_, a_ = fabrica_(near=f"{p1_[0]},{p1_[1]}"); rb_, b_ = fabrica_(near=f"{p2_[0]}, {p2_[1]}")
+        mira("zona: una fábrica va al punto que se pide", a_ and b_ and dist_q(a_, p1_) <= 40 and dist_q(b_, p2_) <= 40, (ra_[:400], rb_[:400], a_ and dist_q(a_, p1_), b_ and dist_q(b_, p2_)))
+        rc_, c_ = fabrica_(near=b_ or "F960"); mira("zona: junto a una construcción mía", c_ and b_ and dist_q(c_, p2_) <= 90 and c_ != b_, (rc_[:400], c_ and dist_q(c_, p2_)))
+        rd_, d_z = fabrica_(near="mi casa"); n0_ = W.mod("materiales"); re_, e_ = fabrica_(near="F777"); mira("zona: lo que no entiende lo dice y no gasta", d_z is None and e_ is None and rd_.startswith("NOT") and "north" in rd_ and "F777" in re_ and W.mod("materiales") == n0_, (rd_[:300], re_[:300]))
+        rl_, l_z = pon_({"action": "labs", "count": 2, "near": f"{p1_[0]},{p1_[1] + 60}"}); mira("zona: laboratorios donde se pide", l_z and dist_q(l_z, (p1_[0], p1_[1] + 60)) <= 60, (rl_[:400], l_z and dist_q(l_z, (p1_[0], p1_[1] + 60))))
+        rm_, m_ = pon_({"action": "mine", "item": "iron-ore", "per_min": 120, "near": f"{qx_ + 165},{qy_}"}); rn_, n_ = pon_({"action": "mine", "item": "iron-ore", "per_min": 120}); mira("zona: la mina va a la veta que se pide, y sin near a la de siempre", m_ and n_ and dist_q(m_, (qx_ + 170, qy_)) <= 20 and dist_q(n_, (qx_ - 60, qy_)) <= 20, (rm_[:300], rn_[:300]))
+        rs_, s_ = pon_({"action": "power_plant", "mw": .5, "kind": "solar", "near": "north"}); mira("zona: al norte es más allá de lo último que hay al norte", s_ and W.F[s_]["caja"][3] < min(W.F[k]["caja"][1] for k in W.F if k != s_) + 1, (rs_[:400], s_ and W.F[s_]["caja"]))
+        W.L(S + 'for i=-1,1 do for j=-1,1 do s.create_entity{name="biter-spawner",position={%d+i*30,%d+j*30},force="enemy"} end end f.chart(s,{{%d,%d},{%d,%d}}) rcon.print(1)' % (qx_ - 180, qy_ - 120, *caja_q)); rf_, f_ = fabrica_(near=f"{qx_ - 180},{qy_ - 120}"); mira("zona: aunque se lo pidan, no se pega a un nido", (f_ is None and rf_.startswith("NOT")) or f_ and all(dist_q(f_, (qx_ - 180 + i * 30, qy_ - 120 + j * 30)) >= 36 for i in (-1, 0, 1) for j in (-1, 0, 1)), (rf_[:400], f_ and W.F[f_]["caja"]))
+        rg_, g_ = fabrica_(); mira("zona: no se queda para el pedido siguiente", g_ and dist_q(g_, (qx_, qy_)) <= 90, (rg_[:300], g_ and W.F[g_]["caja"]))
+    finally:
+        W.centro = ce_q; W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_q)
+        W.F.clear(); W.F.update(Fq_); W.guarda(); hq1_ = W.mod("materiales") or {}; W.mod("cobra", q={k: hq1_[k] - hq0_.get(k, 0) for k in hq1_ if hq1_[k] > hq0_.get(k, 0)}); J.C.refresca(); W.caidos()
+    # ECHAR: si no había más, no dice a la vez que queda en el almacén; lo que llega mientras tanto se cuenta aparte
+    ex_, ey_ = int(x) - 700, int(y) + 700; Fe_ = dict(W.F); cob_ = J._cobra_tiempo
+    try:
+        W.F.clear(); W.L(S + 's.request_to_generate_chunks({%d,%d},1) s.force_generate_chunk_requests() local t={} for i=-12,12 do for j=-12,12 do t[#t+1]={name="grass-1",position={%d+i,%d+j}} end end s.set_tiles(t) for _,e in pairs(s.find_entities_filtered{area={{%d-12,%d-12},{%d+12,%d+12}}}) do if e.type~="character" then e.destroy() end end s.create_entity{name="stone-furnace",position={%d,%d},force=f} rcon.print(1)' % (ex_, ey_, ex_, ey_, ex_, ey_, ex_, ey_, ex_, ey_))
+        W.F["F955"] = {**base, "clase": "factory", "item": "iron-plate", "conectado": ["power"], "caja": [ex_ - 1, ey_ - 1, ex_ + 1, ey_ + 1], "piezas": [["stone-furnace", ex_, ey_]]}; W.guarda()
+        hay_ = (W.mod("materiales") or {}).get("wood", 0); cofre_ = lambda n: W.L(S + 'local c=s.create_entity{name="steel-chest",position={%d.5,%d.5},force=f} c.insert{name="wood",count=%d} rcon.print(1)' % (ex_ + 6, ey_ + 6, n))
+        def llega_(): cofre_(11); return cob_()
+        J._cobra_tiempo = llega_
+        if not hay_: W.L(S + 'local c=s.create_entity{name="steel-chest",position={%d.5,%d.5},force=f} c.insert{name="wood",count=3} rcon.print(1)' % (ex_ + 8, ey_ + 6))
+        r_ = J.ejecuta({"action": "feed", "item": "wood", "count": 2000, "to": "F955"})
+        mira("feed: lo que llega después no se confunde con lo que había", f"FED {hay_ or 3} wood" in r_ and "there was no more in stock; 11 wood have reached it since then" in r_, (hay_, r_))
+    finally:
+        J._cobra_tiempo = cob_; W.F.clear(); W.F.update(Fe_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-12,%d-12},{%d+12,%d+12}},force="player"}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (ex_, ey_, ex_, ey_)); J.C.refresca()
+    # SABER: una tecnología que se desbloquea haciendo algo dice qué hay que hacer, y cuánto
+    d_t = W.J('local r={} for _,t in pairs(game.forces.player.technologies) do local g=t.prototype.research_trigger if g and t.enabled then r[#r+1]={n=t.name,h=t.researched,t=g.type,c=g.count or 1} end end rcon.print(helpers.table_to_json(r))')
+    e_t = next(q for q in d_t if q["n"] == "electronics"); s_t = next(q for q in d_t if q["n"] == "steam-power"); W.L('local f=game.forces.player f.technologies["electronics"].researched=false f.technologies["steam-power"].researched=false rcon.print(1)')
+    try: r_t = J.ejecuta({"action": "research", "names": ["electronics", "steam-power"]})
+    finally: W.L('local f=game.forces.player for _,n in ipairs{"steam-power","electronics"} do f.technologies[n].researched=true end rcon.print(1)') if e_t["h"] and s_t["h"] else None
+    mira("research: dice qué desbloquea lo que no va con ciencia", f"craft item {e_t['c']} copper-plate" in r_t and re.search(r"steam-power: [^;]*craft item \d+ iron-plate", r_t) and "doing something" not in r_t, r_t)
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

@@ -46,7 +46,7 @@ class Herramientas:
     """pedido = (objeto, por minuto, lo que entra de fuera). Sin pedido, vale el último 'requirements' que hizo la IA."""
     def __init__(self, consulta, pedido=None, limite=15):
         self.cintas = consulta.cintas      # la partida la cambia por las que además se pueden pagar
-        self.C, self.pedido, self.limite, self.fallidos, self.hecho, self.avisado, self.repes = consulta, pedido, limite, {}, False, False, 0; self.historia = []; self.pide = self.ultimo = self.union = None; self.pedidos = {}; self.lista, self.hechas, self.disenos = [], set(), {}      # fábricas de un pedido grande y cuáles están ya
+        self.C, self.pedido, self.limite, self.fallidos, self.hecho, self.avisado, self.repes = consulta, pedido, limite, {}, False, False, 0; self.historia = []; self.pide = self.ultimo = self.union = self.cerca = self.orden_cerca = None; self.pedidos = {}; self.lista, self.hechas, self.disenos = [], set(), {}      # fábricas de un pedido grande y cuáles están ya
 
     def ejecuta(self, a):
         """Devuelve (texto para la IA, resultado de construir o None)."""
@@ -68,7 +68,7 @@ class Herramientas:
             if cad:
                 parte = lambda cintas: reparte(cad["orden"], cad["pide"], cad["entra"], lambda x: self.C.maquina(self.C.receta(x))[0], self.C.d["fluidos"], self.C.ajustes(), cintas); hay = self.cintas(); F, no = parte(hay); t += texto(F, no, cad["orden"])
                 if (sin := [c for c in self.C.cintas() if c not in hay]) and texto(*parte(self.C.cintas()), cad["orden"]) != texto(F, no, cad["orden"]): t += f"\nThis split does without {' and '.join(sin)}: there is too little in stock and it cannot be made by hand, only in a factory. With it the factories could be bigger."
-                if not any(f["sale"] == i for f in self.lista[:-1]): self.lista, self.hechas, self.disenos = (F if len(F) > 1 else []), set(), {}      # preguntar por una de las partes no borra la lista
+                if not any(f["sale"] == i for f in self.lista[:-1]): self.lista, self.hechas, self.disenos, self.cerca = (F if len(F) > 1 else []), set(), {}, None      # preguntar por una de las partes no borra la lista
             if i and "From the final product down" in t:
                 self.pide = (i, float(a["per_min"]), cad["base"])       # lo que el propio texto dice que viene de fuera, carbón incluido
                 self.pedidos.pop(i, None); self.pedidos[i] = self.pide
@@ -85,7 +85,7 @@ class Herramientas:
             self.avisado = True
             if self.hechas: return f"NOT FINISHED: {len(self.hechas)} of {len(self.lista)} factories are built. {self._toca()} If the rest really cannot be built, send \"answer\" again and say honestly which ones are missing.", None
             return "NOTHING IS BUILT YET, so the user has not received this message. Fix the plan and send \"build\". If it really cannot be built, send \"answer\" again and say so honestly.", None
-        return self._construye(a["steps"])
+        return self._construye(a["steps"], a.get("near"))
 
     def _une(self):
         """Con todas las fábricas hechas, el código las une y prueba el conjunto. Se cuenta tal cual, salga bien o mal."""
@@ -101,7 +101,7 @@ class Herramientas:
         f = next(f for f in self.lista if f["sale"] not in self.hechas)
         return f"Next factory: {f['por_min']:.4g}/min {f['sale']}, making {' + '.join(f['hace'])}; from outside: {', '.join(f['entra'])}."
 
-    def _construye(self, pasos):
+    def _construye(self, pasos, cerca=None):
         ped = self.pedido or self.pide
         if not self.pedido and isinstance(pasos, list):
             hace = {self.C.id(s["make"]) for s in pasos if isinstance(s, dict) and s.get("make")}
@@ -109,6 +109,9 @@ class Herramientas:
             if f: ped = (f["sale"], f["por_min"], f["entra"])
             elif ped and ped[0] not in hace: ped = next((p for i, p in reversed(self.pedidos.items()) if i in hace), ped)      # el plan es de algo que preguntó antes de lo último
         if not ped: return "Call requirements first, so I know which item, how many per minute and what is already available.", None
+        parte = not self.pedido and any(f["sale"] == ped[0] for f in self.lista)
+        orden = (self.lista[-1]["sale"], self.lista[-1]["por_min"]) if parte else ped[:2]
+        if cerca is not None or orden != self.orden_cerca: self.cerca, self.orden_cerca = cerca, orden
         pasos = [pasos] if isinstance(pasos, dict) else pasos; st, notas, malos = [], [], []
         for i, s in enumerate(pasos if isinstance(pasos, list) else [], 1):
             if not isinstance(s, dict) or not s.get("make") or not s.get("machine"): return f"Step {i} needs \"make\" and \"machine\". Format: {FORMA['build']}", None
@@ -124,7 +127,6 @@ class Herramientas:
             self.repes += 1
             if self.repes > 1: return "NOT BUILT: the same failed plan again. Stop building and send \"answer\": tell the user honestly what cannot be built and why. Reason: " + self.fallidos[clave], None
             return "NOT BUILT: this is exactly the same plan as before, so it fails for the same reason. Change it. " + self.fallidos[clave], None
-        parte = not self.pedido and any(f["sale"] == o for f in self.lista)
         r, _ = coloca_parte({"steps": st}, o, n, mat, self.limite, self.C.ajustes(), self.cintas(), o == self.lista[-1]["sale"]) if parte else coloca({"steps": st}, o, n, mat, self.limite, self.C.ajustes(), self.cintas())
         if parte and r["ok"]: nota += " The program may add a few spare machines so that the joined factories keep the rate."
         nota += (" Note: " + "; ".join(r["avisos"]) + ".") if r.get("avisos") else ""

@@ -17,9 +17,28 @@ class NoSePuede(Exception): mal = ()      # mal: las piezas que el juego no deja
 def es_lanzallamas(f): return f.get("clase") == "defence" and f.get("item") == LANZALLAMAS
 def es_campo(f): return f.get("clase") == "defence" and f.get("item") == "land-mine"
 
+def distancia_caja(p, c):
+    x, y = p; a, b, d, e = c
+    return math.hypot(max(a - x, 0, x - d), max(b - y, 0, y - e))
+
+class ZonaObra:
+    def __init__(self, punto, borde=None): self.punto, self.borde = punto, borde
+    def admite(self, caja):
+        if self.borde is None: return True
+        eje, lado = self.borde
+        return lado * (caja[eje + (2 if lado < 0 else 0)] - self.punto[eje]) >= 0
+    def orden(self, caja):
+        return distancia_caja(self.punto, caja), math.dist(self.punto, ((caja[0] + caja[2]) / 2, (caja[1] + caja[3]) / 2))
+    @staticmethod
+    def comprueba(d=None, limite=150):
+        if d is None: raise NoSePuede("there is no valid spot on the explored map for the requested area")
+        if d > limite: raise NoSePuede(f"no valid spot within {limite} tiles of the requested point; the closest is {d:.1f} tiles away")
+
 LEE = '''local fl0=math.floor local s=game.surfaces.nauvis local A={{%d,%d},{%d,%d}} local propias=%s local o={b={},r={},t={},u={},q={},f={},m={},agua={},p={}}
-local minas=%s
-for _,e in pairs(s.find_entities_filtered{type="resource",area=A}) do o.m[#o.m+1]={fl0(e.position.x),fl0(e.position.y)} end
+local minas=%s local huella_mineral=%s
+for _,e in pairs(s.find_entities_filtered{type="resource",area=A}) do
+ if huella_mineral then local b=e.bounding_box for x=fl0(b.left_top.x+.01),math.ceil(b.right_bottom.x-.01)-1 do for y=fl0(b.left_top.y+.01),math.ceil(b.right_bottom.y-.01)-1 do o.m[#o.m+1]={x,y} end end
+ else o.m[#o.m+1]={fl0(e.position.x),fl0(e.position.y)} end end
 local libre={resource=1,character=1,unit=1,corpse=1,["item-entity"]=1,fish=1,tree=1,["simple-entity"]=1,["character-corpse"]=1,["highlight-box"]=1,["flying-text"]=1,["item-request-proxy"]=1,smoke=1,["smoke-with-trigger"]=1,fire=1,sticker=1,projectile=1,stream=1,explosion=1,["particle-source"]=1,["spider-leg"]=1,["logistic-robot"]=1,["construction-robot"]=1,["rail-remnants"]=1,["optimized-decorative"]=1,["deconstructible-tile-proxy"]=1,["tile-ghost"]=1}
 local curva={["curved-rail-a"]=1,["curved-rail-b"]=1,["half-diagonal-rail"]=1,cliff=1}
 local V={[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local fl=math.floor
@@ -39,10 +58,10 @@ rcon.print(helpers.table_to_json(o))'''
 
 class Mapa(Plano):
     """Un trozo del mapa real como el papel del trazador."""
-    def __init__(self, r, caja, propias=False, aparta=()):
+    def __init__(self, r, caja, propias=False, aparta=(), huella_mineral=False):
         super().__init__(); self.limites = caja; x0, y0, x1, y1 = caja
         minas = f"helpers.json_to_table({texto_lua({f'{x},{y}': True for x, y in aparta})})" if aparta else "nil"
-        t = r.lua((LEE % (x0 - 2, y0 - 2, x1 + 3, y1 + 3, str(propias).lower(), minas)).replace("\n", " ")).strip()
+        t = r.lua((LEE % (x0 - 2, y0 - 2, x1 + 3, y1 + 3, str(propias).lower(), minas, str(huella_mineral).lower())).replace("\n", " ")).strip()
         if not t.startswith("{"): raise RuntimeError(t[:400])
         d = json.loads(t); l = lambda k: d.get(k) or []
         for a, b, c, e in l("b"): self.lleno.update((x, y) for x in range(a, c + 1) for y in range(b, e + 1))
@@ -163,10 +182,10 @@ class Mundo(Planoteca, Trenes):
         """Cintas cuyo tramo subterráneo aún no está desbloqueado: con ellas se rodea por la superficie."""
         R = self.C.d.get("recetas", {}); return {t for t in SALTO if not R.get(t.replace("transport-belt", "underground-belt"), {"ok": True}).get("ok")}
     def _puestos_minas(self): return [p[1:3] for f in self.F.values() if es_campo(f) for p in f["piezas"]]
-    def mapa(self, caja, salvo=None, propias=False):
+    def mapa(self, caja, salvo=None, propias=False, huella_mineral=False):
         """El mapa con las casillas que harán falta más tarde para lo que aún no está conectado. salvo: la entrada que se conecta ahora, que sí puede usar las suyas."""
         x0, y0, x1, y1 = caja; minas = [] if propias else [p for p in self._puestos_minas() if x0 - 2 <= p[0] <= x1 + 3 and y0 - 2 <= p[1] <= y1 + 3]
-        M = Mapa(self.r, caja, propias, minas); M.sin_salto = self.sin_salto()
+        M = Mapa(self.r, caja, propias, minas, huella_mineral); M.sin_salto = self.sin_salto()
         for f in self.F.values():
             for r in f.get("reserva", []):      # por donde entrará cada ciencia a un bloque de laboratorios
                 if tuple(r[0]) != self.usa: M.lleno |= set(map(tuple, r))
@@ -991,9 +1010,10 @@ class Mundo(Planoteca, Trenes):
             aviso, g = self._repone_stock(item, stock, g)
             return f"CONNECTED: {item} from {n} now joins {f'the belt of {via}, which goes to {a}' if via else f'the line that {a} already had'}, with {len(ents)} pieces: {a} gets both supplies." + falta + aviso + self.espera(n), g
         raise NoCabe(ult)
-    def donde(self, n):
+    def donde(self, n, zona=None):
         """El centro de una construcción, dicho siempre igual."""
-        c = self.F[n]["caja"]; return f"around ({(c[0] + c[2]) // 2},{(c[1] + c[3]) // 2})"
+        c = self.F[n]["caja"]; d = distancia_caja(zona.punto, c) if zona else 0
+        return f"around ({(c[0] + c[2]) // 2},{(c[1] + c[3]) // 2})" + (f" ({d:.4g} tiles from the requested point)" if zona else "")
     def gasta(self, item, a):
         """Lo que consume por minuto una construcción nuestra con su producto final a pleno ritmo: cuentan los cuellos de botella de la cadena, los brazos y el límite medido en el simulador."""
         if (f := self.F[a]).get("silo"): return f["por_min"] * self.C.d["recetas"]["rocket-part"]["e"].get(item, 0)
@@ -1636,6 +1656,50 @@ class Mundo(Planoteca, Trenes):
     def centro(self):
         """El centro de la base: la media de sus máquinas, o el punto de salida si no hay nada."""
         return self.J('''local s,f=game.surfaces.nauvis,game.forces.player local x,y,n=0,0,0 for _,e in pairs(s.find_entities_filtered{force=f,type={"assembling-machine","furnace","lab","boiler"}}) do x=x+e.position.x y=y+e.position.y n=n+1 end if n==0 then local p=f.get_spawn_position(s) x,y,n=p.x,p.y,1 end rcon.print(helpers.table_to_json{math.floor(x/n),math.floor(y/n)})''')
+    def borde_obra(self, eje, lado):
+        p = self.centro(); i = eje + (2 if lado > 0 else 0)
+        c = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local p={%d,%d} local b={p[1],p[2],p[1],p[2]} for _,e in pairs(s.find_entities_filtered{force=f,position=p,radius=450}) do if e.type~="character" and e.prototype.collision_mask and next(e.prototype.collision_mask.layers or {}) then local q=e.bounding_box b[1]=math.min(b[1],q.left_top.x) b[2]=math.min(b[2],q.left_top.y) b[3]=math.max(b[3],q.right_bottom.x) b[4]=math.max(b[4],q.right_bottom.y) end end rcon.print(helpers.table_to_json(b))''' % tuple(p))
+        p = list(p); p[eje] = (max if lado > 0 else min)([c[i], *(f["caja"][i] for f in self.F.values())]) + lado
+        return ZonaObra(tuple(p), (eje, lado))
+
+    def _trozos_vistos(self):
+        D = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local o={} for c in s.get_chunks() do if todo or f.is_chunk_charted(s,{c.x,c.y}) then o[#o+1]={c.x,c.y} end end rcon.print(helpers.table_to_json(o))''')
+        return set(map(tuple, l_(D)))
+
+    def sitios_cerca(self, zona, hueco, caja, *, orillas=None, vistos=None):
+        """Esquinas libres en orden de distancia a su caja, recorriendo el terreno conocido por bloques."""
+        if vistos is None: vistos = self._trozos_vistos()
+        en = self._enemigos(solo_vistos=False)
+        a, b, c, d = hueco; i, j, k, l = caja; paso = 64
+        bloques = {(x // 2 * paso, y // 2 * paso) for x, y in vistos}
+        pendientes = []
+        for x, y in bloques:
+            envoltura = (x - a + i, y - b + j, x - a + paso - 1 + k, y - b + paso - 1 + l)
+            if zona.borde:
+                z = paso - 1 if zona.borde[1] > 0 else 0
+                if not zona.admite((x - a + i + z, y - b + j + z, x - a + k + z, y - b + l + z)): continue
+            cercanas = [sh for sh in orillas if distancia_caja(sh[3], envoltura) <= 320] if orillas is not None else ()
+            if orillas is None or cercanas: pendientes.append((distancia_caja(zona.punto, envoltura), x, y, cercanas))
+        pendientes.sort(reverse=True); cola = []
+        while pendientes or cola:
+            if cola and (not pendientes or cola[0][0] <= pendientes[-1][0]):
+                dist, _, X, Y = heapq.heappop(cola); yield dist, X, Y; continue
+            _, x, y, cercanas = pendientes.pop(); x1, y1 = x + paso + c - a - 2, y + paso + d - b - 2
+            M = self.mapa((x, y, x1, y1), huella_mineral=True)
+            mal = {(u, v) for u in range(x, x1 + 1) for v in range(y, y1 + 1) if (u // 32, v // 32) not in vistos}
+            libre = self._libre(M)(M.lleno | M.mineral | M.puertos | mal)
+            nidos = [(u, v) for u, v, *_ in en if x - 46 <= u <= x1 + 46 and y - 46 <= v <= y1 + 46]
+            for X in range(x - a, x - a + paso):
+                for Y in range(y - b, y - b + paso):
+                    q = (X + i, Y + j, X + k, Y + l)
+                    if zona.admite(q) and not libre(X + a, Y + b, c - a, d - b) and all(distancia_caja(e, q) >= 40 for e in nidos):
+                        if orillas is None or any(distancia_caja(sh[3], q) <= 320 for sh in cercanas):
+                            heapq.heappush(cola, (*zona.orden(q), X, Y))
+
+    def sitios_en_zona(self, zona, hueco, caja):
+        for dist, X, Y in self.sitios_cerca(zona, hueco, caja):
+            zona.comprueba(dist); yield X, Y
+        zona.comprueba()
     def sitios(self, w, h, cerca=(), izq=22, centro=None, centrado=False, dist_nidos=40):
         """Esquinas para un bloque de w x h alrededor de 'centro' o de la base. 'cerca': puntos de los que se va a alimentar."""
         cx, cy = self.centro() if centro is None else centro; hue = {}; aw, ah = w + izq + 4, h + 8; ps = [(cx, cy), *cerca]; minas = self._puestos_minas()
@@ -1765,24 +1829,37 @@ class Mundo(Planoteca, Trenes):
         return f" Known {item} patches: {t}." + mas
 
     BOCA_POZO = {N: (1, -2), E: (2, 1), S: (-1, 2), O: (-2, -1)}      # salida de tubo de una bomba extractora respecto a su centro
-    def _pozos(self, item, por_min):
+    def _pozos(self, item, por_min, zona=None):
         """Bombas extractoras sobre los pozos más cercanos con sitio, unidas por tubo en una sola red."""
-        cx, cy = self.centro(); mal_cerca, vistos, V, seguros = None, set(), [], []
-        for rad in (450, 1000):
+        cx, cy = self.centro(); mal_cerca, vistos, V, seguros = None, set(), [], []; mejor = None
+        def coloca(ents, puestos, red, omitidos):
+            g = self.construye(ents); r = sum(q[2] for q in puestos); sal = list(min(red, key=lambda q: abs(q[0] - cx) + abs(q[1] - cy)))
+            n = self.nueva(clase="mine", item=item, por_min=round(r), sale={"c": sal, "tipo": "pipe"}, caja=self._caja_de(ents), piezas=self._lista(ents)); k = len(puestos)
+            ya_luz = self._ya_con_luz(n)
+            if ya_luz: self.F[n]["conectado"].append("power"); self.guarda()
+            c = self.F[n]["caja"]; dist = math.dist(((c[0] + c[2]) / 2, (c[1] + c[3]) / 2), (cx, cy)); lejos = f" ({dist:.0f} tiles from the base)" if dist > 150 else ""
+            menos = f" (fewer than the {por_min:g}/min you asked: that is all the usable wells in this field)" if r < por_min * .98 else ""
+            fuera = f" Left out {len(omitidos)} well{'s' * (len(omitidos) != 1)} that could not be joined by pipe." if omitidos else ""
+            return f"PLACED: {n} puts {k} {T}{'s' * (k != 1)} on {item} wells {self.donde(n, zona)}{lejos}, joined by pipe: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once powered'}{menos}.{fuera} Its pipe is at ({sal[0]},{sal[1]}); {'use connect' if ya_luz else 'give it power and use connect'} to take {item} to a factory.", g
+        for rad in (450,) if zona else (450, 1000):
+            filtro = "" if zona else f",position={{{cx},{cy}}},radius={rad}"
             d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local it="%s" local rcat=nil
              for _,rp in pairs(prototypes.get_entity_filtered{{filter="type",type="resource"}}) do for _,q in pairs(rp.mineable_properties.products or {}) do if q.name==it then rcat=rp.resource_category end end end
              local p=prototypes.entity["pumpjack"] if not (p and p.resource_categories and rcat and p.resource_categories[rcat]) then p=nil for _,dp in pairs(prototypes.get_entity_filtered{{filter="type",type="mining-drill"}}) do if not dp.hidden and dp.resource_categories and rcat and dp.resource_categories[rcat] then p=dp break end end end
              local o={T=p and p.name or "",v={},n={}} local cats=p and p.resource_categories or {} local bon=1+f.mining_drill_productivity_bonus
              for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy",position={%d,%d},radius=%d}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o.n[#o.n+1]={e.position.x,e.position.y} end end
-             for _,e in pairs(s.find_entities_filtered{type="resource",position={%d,%d},radius=%d}) do local c={math.floor(e.position.x/32),math.floor(e.position.y/32)} if (todo or f.is_chunk_charted(s,c)) and cats[e.prototype.resource_category] then local m=e.prototype.mineable_properties local prod=0 for _,q in pairs(m.products or {}) do if q.name==it then prod=prod+(q.amount or ((q.amount_min or 0)+(q.amount_max or 0))/2)*(q.probability or 1) end end if prod>0 and not m.required_fluid and s.count_entities_filtered{type="mining-drill",position=e.position,radius=1.5,limit=1}==0 then local norm=e.prototype.normal_resource_amount or 1 local fac=norm>1 and (e.amount/norm) or 1 o.v[#o.v+1]={e.position.x,e.position.y,60*p.mining_speed/m.mining_time*prod*fac*bon} end end end
-             rcon.print(helpers.table_to_json(o))''' % (item, cx, cy, rad + 50, cx, cy, rad))
+             for _,e in pairs(s.find_entities_filtered{type="resource"%s}) do local c={math.floor(e.position.x/32),math.floor(e.position.y/32)} if (todo or f.is_chunk_charted(s,c)) and cats[e.prototype.resource_category] then local m=e.prototype.mineable_properties local prod=0 for _,q in pairs(m.products or {}) do if q.name==it then prod=prod+(q.amount or ((q.amount_min or 0)+(q.amount_max or 0))/2)*(q.probability or 1) end end if prod>0 and not m.required_fluid and s.count_entities_filtered{type="mining-drill",position=e.position,radius=1.5,limit=1}==0 then local norm=e.prototype.normal_resource_amount or 1 local fac=norm>1 and (e.amount/norm) or 1 o.v[#o.v+1]={e.position.x,e.position.y,60*p.mining_speed/m.mining_time*prod*fac*bon} end end end
+             rcon.print(helpers.table_to_json(o))''' % (item, cx, cy, rad + 50, filtro))
             if rad == 450:
                 T = d.get("T") or ""
                 if not T: raise NoSePuede(f"no extractor in this game can pump {item}")
                 R = self.C.d["recetas"].get(T, {}); mat = self.mod("materiales"); mat = mat if isinstance(mat, dict) else {}
                 if not R.get("ok") and mat.get(T, 0) < 1: raise NoSePuede(f"{T} is not researched yet" + self._bloqueado(T))
             V = d["v"] if isinstance(d.get("v"), list) else []; nidos = d["n"] if isinstance(d.get("n"), list) else []
+            if zona: nidos = [e[:2] for e in self._enemigos(solo_vistos=False)]
             seguros = [w for w in V if all(math.hypot(w[0] - a, w[1] - b) >= 40 for a, b in nidos)]
+            caja_pozo = lambda w: self._caja_de([{"x": w[0], "y": w[1]}])
+            if zona: seguros = [w for w in seguros if zona.admite(caja_pozo(w)) and all(distancia_caja(e, caja_pozo(w)) >= 40 for e in nidos)]
             campos, quedan = [], list(seguros)
             while quedan:
                 pila = [quedan.pop()]; campo = list(pila)
@@ -1797,10 +1874,11 @@ class Mundo(Planoteca, Trenes):
                 if clave in vistos: continue
                 vistos.add(clave)
                 M = self.mapa(self._caja(*[(math.floor(w[0]), math.floor(w[1])) for w in campo], m=35)); M.lleno |= M.puertos - set(M.tubos)
+                if zona: self._protege_zona(M, nidos)
                 boca = lambda w, dr: (math.floor(w[0]) + self.BOCA_POZO[dr][0], math.floor(w[1]) + self.BOCA_POZO[dr][1])
                 libre_b = lambda b, extra=(): b not in M.lleno and b not in extra and M.dentro(b) and not any(M.tubos.get((b[0] + a, b[1] + c), item) != item for a, c in PASO.values())
                 huella = lambda w: {(math.floor(w[0]) + i, math.floor(w[1]) + j) for i in (-1, 0, 1) for j in (-1, 0, 1)}
-                usables = [w for w in sorted(campo, key=lambda w: -w[2]) if not (huella(w) & M.lleno) and any(libre_b(boca(w, dr)) for dr in self.BOCA_POZO)]
+                usables = [w for w in sorted(campo, key=lambda w: (*zona.orden(caja_pozo(w)), -w[2]) if zona else -w[2]) if not (huella(w) & M.lleno) and any(libre_b(boca(w, dr)) for dr in self.BOCA_POZO)]
                 if not usables: continue
                 sel, tot, piso = [], 0.0, set()
                 for w in usables:
@@ -1828,25 +1906,25 @@ class Mundo(Planoteca, Trenes):
                         puestos.append((w[0], w[1], w[2], dr, b)); break
                     else: omitidos.append(w)
                 ents = [{"name": T, "x": wx, "y": wy, "dir": dr} for wx, wy, _, dr, _ in puestos] + tubos + M.ents
-                g = self.construye(ents); r = sum(q[2] for q in puestos); sal = list(min(red, key=lambda q: abs(q[0] - cx) + abs(q[1] - cy)))
-                n = self.nueva(clase="mine", item=item, por_min=round(r), sale={"c": sal, "tipo": "pipe"}, caja=self._caja_de(ents), piezas=self._lista(ents)); k = len(puestos)
-                ya_luz = self._ya_con_luz(n)
-                if ya_luz: self.F[n]["conectado"].append("power"); self.guarda()
-                c = self.F[n]["caja"]; dist = math.dist(((c[0] + c[2]) / 2, (c[1] + c[3]) / 2), (cx, cy)); lejos = f" ({dist:.0f} tiles from the base)" if dist > 150 else ""
-                menos = f" (fewer than the {por_min:g}/min you asked: that is all the usable wells in this field)" if r < por_min * .98 else ""
-                fuera = f" Left out {len(omitidos)} well{'s' * (len(omitidos) != 1)} that could not be joined by pipe." if omitidos else ""
-                return f"PLACED: {n} puts {k} {T}{'s' * (k != 1)} on {item} wells {self.donde(n)}{lejos}, joined by pipe: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once powered'}{menos}.{fuera} Its pipe is at ({sal[0]},{sal[1]}); {'use connect' if ya_luz else 'give it power and use connect'} to take {item} to a factory.", g
+                if not zona: return coloca(ents, puestos, red, omitidos)
+                c = self._caja_de(ents)
+                if zona.admite(c) and all(distancia_caja(e, c) >= 40 for e in nidos):
+                    orden = zona.orden(c)
+                    if not mejor or orden < mejor[0]: mejor = orden, ents, puestos, red, omitidos
             if rad == 450 and V: mal_cerca = "nido" if not seguros else "sitio"
+        if zona:
+            zona.comprueba(mejor[0][0] if mejor else None, 250)
+            return coloca(*mejor[1:])
         mal = mal_cerca or ("nada" if not V else "nido" if not seguros else "sitio")
         if mal == "nada": raise NoSePuede(f"no free {item} wells seen in the explored map")
         if mal == "nido": raise NoSePuede(f"the free {item} wells that are known are less than 40 tiles from an enemy nest: pumpjacks there would be attacked at once")
         raise NoSePuede(f"no free ground over the known {item} wells: other buildings or obstacles are in the way")
 
-    def mina(self, item, por_min):
+    def mina(self, item, por_min, zona=None):
         """Taladros eléctricos a los dos lados de una cinta, sobre la veta más cercana con sitio."""
         T = "electric-mining-drill"; R = self.C.d["recetas"].get(T, {})
         if item == "water": raise NoSePuede("water is a fluid, not an ore that electric drills can mine. connect brings water automatically from the nearest shore with an offshore pump when a factory needs it")
-        if item in self.C.d["fluidos"] and item in self.C.d["crudos"]: return self._pozos(item, por_min)
+        if item in self.C.d["fluidos"] and item in self.C.d["crudos"]: return self._pozos(item, por_min, zona) if zona else self._pozos(item, por_min)
         if (req := (self.C.d.get("con_fluido") or {}).get(item)): raise NoSePuede(f"{item} needs {req} piped into the drills, and mine only places dry electric drills. No tool sets up fluid mining: the player has to place those drills and supply {req}" + (f" (or connect can take {item} from an existing belt of the base)" if item in self.llevan() else ""))
         if item not in self.C.d["crudos"] or item in self.C.d["fluidos"]: raise NoSePuede(f"{item} is not an ore that drills can mine" + ("; use requirements and build to make it in a factory" if self.C.recetas(item) else ""))
         if not R.get("ok") and self.mod("materiales").get(T, 0) < 2: raise NoSePuede(f"{T} is not researched yet; gather by hand meanwhile")
@@ -1854,25 +1932,32 @@ class Mundo(Planoteca, Trenes):
         LLEVA = {"transport-belt": 900, "fast-transport-belt": 1800, "express-transport-belt": 2700}; hay_c = sorted(self.cintas_pagables(), key=LLEVA.get) if por_min > 900 else ["transport-belt"]
         cinta = next((c for c in hay_c if LLEVA[c] >= por_min), hay_c[-1]); tope = LLEVA[cinta]      # la más lenta que basta, y nunca una que no se pueda pagar
         vistos, mejor, mal_cerca, V, d, quiero, junta, junto, poco = {}, None, None, [], None, 1, False, False, None
-        for rad in (450, 1000):
+        for rad in (450,) if zona else (450, 1000):
+            filtro = "" if zona else f",position={{{cx},{cy}}},radius={rad}"
             d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local it="%s" local o={v={},x={},n={},r=0} for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy",position={%d,%d},radius=%d}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then o.n[#o.n+1]={e.position.x,e.position.y} end end local p=prototypes.entity["electric-mining-drill"] local mt=1
-             for _,e in pairs(s.find_entities_filtered{type="resource",position={%d,%d},radius=%d}) do local c={math.floor(e.position.x/32),math.floor(e.position.y/32)} if (todo or f.is_chunk_charted(s,c)) then local m=e.prototype.mineable_properties local es=false for _,q in pairs(m.products or {}) do if q.name==it then es=true end end
-              if es and not m.required_fluid then mt=m.mining_time o.v[#o.v+1]={math.floor(e.position.x),math.floor(e.position.y),e.amount} else o.x[#o.x+1]={math.floor(e.position.x),math.floor(e.position.y)} end end end
-             o.r=60*p.mining_speed/mt*(1+f.mining_drill_productivity_bonus) rcon.print(helpers.table_to_json(o))''' % (item, cx, cy, rad + 50, cx, cy, rad))
+             for _,e in pairs(s.find_entities_filtered{type="resource"%s}) do local c={math.floor(e.position.x/32),math.floor(e.position.y/32)} if (todo or f.is_chunk_charted(s,c)) then local m=e.prototype.mineable_properties local es=false for _,q in pairs(m.products or {}) do if q.name==it then es=true end end
+              if es and not m.required_fluid then mt=m.mining_time o.v[#o.v+1]={math.floor(e.position.x),math.floor(e.position.y),e.amount} elseif %s then o.x[#o.x+1]={math.floor(e.position.x),math.floor(e.position.y)} end end end
+             o.r=60*p.mining_speed/mt*(1+f.mining_drill_productivity_bonus) rcon.print(helpers.table_to_json(o))''' % (item, cx, cy, rad + 50, filtro, str(not zona).lower()))
             nidos = d["n"] if isinstance(d["n"], list) else []; junto = False
+            if zona: nidos = [e[:2] for e in self._enemigos(solo_vistos=False)]; seco = {(x, y) for x, y, _ in d["v"] or []}
             V = [v for v in (d["v"] or []) if v[2] >= 100]
             if not V: continue
             quiero = max(1, math.ceil(min(por_min, tope) / d["r"])); G = {}
             junta = cinta not in self.sin_salto() and quiero > 2      # con cintas subterráneas, los taladros van pegados y los postes en la misma línea, sobre los tramos enterrados
             for x, y, n in V: G.setdefault((x // 60, y // 60), set()).add((x, y))
             X = {tuple(c) for c in d["x"] or []}; todo = {(x, y) for x, y, _ in V}
-            cands = [g for g in sorted(G, key=lambda g: math.hypot(g[0] * 60 + 30 - cx, g[1] * 60 + 30 - cy)) if len(G[g]) > vistos.get(g, 0) and (len(G[g]) >= 9 or sum(1 for a, b in todo if g[0] * 60 - 5 <= a <= g[0] * 60 + 65 and g[1] * 60 - 5 <= b <= g[1] * 60 + 65) >= 9)]
-            for g in cands[:8 if rad == 450 else 14]:
+            def borde(g): x, y = g[0] * 60, g[1] * 60; return distancia_caja(zona.punto, (x - 7, y - 7, x + 114, y + 114))
+            cands = [g for g in sorted(G, key=borde if zona else lambda g: math.hypot(g[0] * 60 + 30 - cx, g[1] * 60 + 30 - cy)) if len(G[g]) > vistos.get(g, 0) and (len(G[g]) >= 9 or sum((x, y) in todo for x in range(g[0] * 60 - 5, g[0] * 60 + 66) for y in range(g[1] * 60 - 5, g[1] * 60 + 66)) >= 9)]
+            for g in cands if zona else cands[:8 if rad == 450 else 14]:
+                if zona and mejor and borde(g) > (mejor[0][1] if mejor[0][0] == 0 else max(250, mejor[0][1])): break
                 vistos[g] = len(G[g])
-                c = (g[0] * 60 - 20, g[1] * 60 - 20, g[0] * 60 + 110, g[1] * 60 + 110); M = self.mapa(c); s = self._libre(M); normal = s(M.lleno), s(todo), s(X)
+                c = (g[0] * 60 - 20, g[1] * 60 - 20, g[0] * 60 + 110, g[1] * 60 + 110); M = self.mapa(c); s = self._libre(M)
+                if zona: M.lleno |= self._no_vistos(c); X = M.mineral - seco
+                normal = s(M.lleno), s(todo), s(X)
+                en_c = [(a, b) for a, b in nidos if c[0] - 45 <= a <= c[2] + 45 and c[1] - 45 <= b <= c[3] + 45] if zona else nidos
                 for de_pie in (False, True):      # filas de oeste a este y, si caben más taladros, de norte a sur: x e y se cambian
-                  if mejor and mejor[0][0] >= quiero: break
-                  lleno, veta, otra = [(lambda x, y, w=1, h=1, f=f: f(y, x, h, w)) for f in normal] if de_pie else normal; g0, g1, c0, c1 = (g[1], g[0], cy, cx) if de_pie else (g[0], g[1], cx, cy); cerca = [(b, a) for a, b in nidos] if de_pie else nidos
+                  if not zona and mejor and mejor[0][0] >= quiero: break
+                  lleno, veta, otra = [(lambda x, y, w=1, h=1, f=f: f(y, x, h, w)) for f in normal] if de_pie else normal; g0, g1, c0, c1 = (g[1], g[0], cy, cx) if de_pie else (g[0], g[1], cx, cy); cerca = [(b, a) for a, b in en_c] if de_pie else en_c
                   for y in range(g1 * 60 - 3, g1 * 60 + 63):
                     for x0 in range(g0 * 60 - 3, g0 * 60 + 60):
                         D = []; i = 0
@@ -1887,14 +1972,21 @@ class Mundo(Planoteca, Trenes):
                             if not lleno(x0 - 1, y, fin - x0 + 4, 1) and not (de_pie and lleno(fin, y, 1, 4)) if junta else not lleno(x0, y, fin - x0 + 3, 1) and not (de_pie and lleno(fin, y, 1, 4)) and not any(lleno(x0 + j, y - 1, 1, 1) for j in range(-1, fin - x0, 7)): break
                             D = [q for q in D if q[0] < fin - 6]
                         if not D: continue
-                        if any(math.hypot(max(x0 - a, 0, a - fin), y - b) < 40 for a, b in cerca): junto = True; continue      # como el resto de construcciones: lejos de los nidos
+                        if not zona and any(math.hypot(max(x0 - a, 0, a - fin), y - b) < 40 for a, b in cerca): junto = True; continue      # como el resto de construcciones: lejos de los nidos
                         while D:
                             n = (min(len(D), quiero), lleno(x0, y - 4, fin - 3 - x0, 1) + lleno(x0, y + 4, fin - 3 - x0, 1) if junta else 0, -(fin - x0), -abs(x0 - c0) - abs(y - c1))
-                            if mejor and n <= mejor[0]: break
+                            if zona:
+                                y0 = y - (4 if any(yy < y for _, yy, _ in D) else 2 if junta else 3); y1 = y + (5 if any(yy > y for _, yy, _ in D) else 3)
+                                caja = (y0, x0 - 3, y1, fin + 3) if de_pie else (x0 - 3, y0, fin + 3, y1)
+                                if not zona.admite(caja) or any(distancia_caja(e, caja) < 40 for e in en_c):
+                                    D = [q for q in D if q[0] < fin - 6]; fin = max(q[0] for q in D) + 6 if D else 0; continue
+                                dist, centro = zona.orden(caja); n = (int(len(D) < quiero or dist > 250), dist, -len(D), centro, -n[1], -n[2])
+                            if mejor and (n >= mejor[0] if zona else n <= mejor[0]): break
                             tapa = {(a, b) for x, yy, _ in D for a in range(x, x + 3) for b in range(yy, yy + 3)} | {(x, y) for x in range(x0, fin + 1)} | ({(x0 - 1, y)} if junta else {(x0 + j, y - 1) for j in range(-1, fin - x0, 7) if x0 + j <= fin - 2})
                             if not (de_pie and lleno(fin, y, 1, 4)) and M.sale((y, fin) if de_pie else (fin, y), E, cinta, {(b, a) for a, b in tapa} if de_pie else tapa): mejor = (n, D, x0, y, fin, de_pie); break
                             D = [q for q in D if q[0] < fin - 6]; fin = max(q[0] for q in D) + 6 if D else 0
-                if mejor and mejor[0][0] >= quiero: break
+                if not zona and mejor and mejor[0][0] >= quiero: break
+            if zona: break
             hay = mejor[0][0] if mejor else 0; mitad = math.ceil(quiero / 2)
             if rad == 450 and hay < mitad:      # cerca no cabe ni la mitad: antes de poner una mina de un taladro se mira si hay otra veta más lejos
                 if (h := self._huecos(item, V, d["r"], quiero, mitad - 1)): return h
@@ -1902,6 +1994,7 @@ class Mundo(Planoteca, Trenes):
             if poco and hay < mitad: mejor = poco; hay = poco[0][0]
             if (h := self._huecos(item, V, d["r"], quiero, hay)): return h
             if mejor: break
+        if zona: zona.comprueba(mejor[0][1] if mejor else None, 250)
         if not V: raise NoSePuede(f"no {item} seen in the explored map")
         if not mejor:
             if (mal_cerca or ("nido" if junto else "sitio")) == "nido": raise NoSePuede(f"the free {item} ore that is known is less than 40 tiles from an enemy nest: a mine there would be attacked at once")
@@ -1921,31 +2014,43 @@ class Mundo(Planoteca, Trenes):
         ya_luz = self._ya_con_luz(n)
         if ya_luz: self.F[n]["conectado"].append("power"); self.guarda()
         c = self.F[n]["caja"]; dist = math.dist(((c[0] + c[2]) / 2, (c[1] + c[3]) / 2), (cx, cy)); lejos = f" ({dist:.0f} tiles from the base{'' if dist <= 450 or not mal_cerca and not poco else ', because there is no room for a mine of that size nearer; train is an alternative to a belt that long'})" if dist > 150 else ""
-        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n)}{lejos}: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once it has power'}" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + ("" if r >= por_min * .98 else "." + self._reparto(item, V)[:-1]) + f". Its belt ends at ({sal[0]},{sal[1]}); use connect to take the {item} to a factory.", g
+        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n, zona)}{lejos}: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once it has power'}" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + ("" if r >= por_min * .98 else "." + self._reparto(item, V)[:-1]) + f". Its belt ends at ({sal[0]},{sal[1]}); use connect to take the {item} to a factory.", g
 
     def _no_vistos(self, caja):
         """Casillas dentro de 'caja' que caen en bloques aún sin explorar."""
         x0, y0, x1, y1 = caja
         nc = self.J('local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local o={} for a=%d,%d do for b=%d,%d do local c={a,b} if not (f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c))) then o[#o+1]={a,b} end end end rcon.print(helpers.table_to_json(o))' % (x0 // 32, x1 // 32, y0 // 32, y1 // 32))
         return {(x, y) for a, b in (nc if isinstance(nc, list) else ()) for x in range(max(x0, a * 32), min(x1 + 1, a * 32 + 32)) for y in range(max(y0, b * 32), min(y1 + 1, b * 32 + 32))}
-    def _bombas_en(self, cerca, r1, r0=0, lim=12, paso=14):
+    def _protege_zona(self, M, nidos, mineral=False):
+        x0, y0, x1, y1 = M.limites; mal = self._no_vistos(M.limites)
+        if mineral: mal |= M.mineral
+        for a, b in nidos:
+            mal.update((x, y) for x in range(max(x0, math.floor(a - 40)), min(x1, math.ceil(a + 40)) + 1) for y in range(max(y0, math.floor(b - 40)), min(y1, math.ceil(b + 40)) + 1) if distancia_caja((a, b), (x, y, x + 1, y + 1)) < 40)
+        M.fijo |= mal; M.lleno |= mal
+    def _bombas_en(self, cerca, r1, r0=0, lim=12, paso=14, todas=False):
         """Orillas seguras donde cabe una bomba en el anillo (r0, r1]: ([[x, y, dir, [zx, zy]]], orillas_junto_a_nido)."""
-        r = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local cx,cy,r0,r1,lim,paso=%d,%d,%d,%d,%d,%d
+        r = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local cx,cy,r0,r1,lim,paso=%d,%d,%d,%d,%d,%d local todas=%s
          local en={} for _,e in pairs(s.find_entities_filtered{type={"unit-spawner","turret"},force="enemy",position={cx,cy},radius=r1+50}) do if todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)}) then en[#en+1]={e.position.x,e.position.y} end end
          local function vis(x,y) local c={math.floor(x/32),math.floor(y/32)} return f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) end
-         local function seg(x,y) for _,q in pairs(en) do if (x-q[1])^2+(y-q[2])^2<1600 then return false end end return true end
-         local l=s.find_tiles_filtered{position={cx,cy},radius=r1,collision_mask="water_tile"} local w={} for _,t in ipairs(l) do w[t.position.x..","..t.position.y]=true end
-         local b,r02={},r0*r0 for _,t in ipairs(l) do local tx,ty=t.position.x,t.position.y local d2=(tx-cx)^2+(ty-cy)^2 if (r0==0 or d2>r02) and vis(tx,ty) and (not w[(tx+1)..","..ty] or not w[(tx-1)..","..ty] or not w[tx..","..(ty+1)] or not w[tx..","..(ty-1)]) then b[#b+1]={tx,ty,d2} end end
-         table.sort(b,function(a,c) return a[3]<c[3] end) local o,ni={},{}
-         for _,t in ipairs(b) do if #o>=lim then break end local x,y=t[1]+.5,t[2]+.5 local lejos=true for _,q in pairs(o) do if math.abs(q[1]-x)+math.abs(q[2]-y)<paso then lejos=false break end end
+         local function seg(x,y) if todas then return s.count_entities_filtered{type={"unit-spawner","turret"},force="enemy",position={x,y},radius=40,limit=1}==0 end for _,q in pairs(en) do if (x-q[1])^2+(y-q[2])^2<1600 then return false end end return true end
+         local b,r02={},r0*r0
+         local function orilla(l) local w={} for _,t in ipairs(l) do w[t.position.x..","..t.position.y]=true end
+          for _,t in ipairs(l) do local tx,ty=t.position.x,t.position.y local d2=(tx-cx)^2+(ty-cy)^2 if (r0==0 or d2>r02) and vis(tx,ty) and (not w[(tx+1)..","..ty] or not w[(tx-1)..","..ty] or not w[tx..","..(ty+1)] or not w[tx..","..(ty-1)]) then b[#b+1]={tx,ty,d2} end end end
+         if todas then
+          for c in s.get_chunks() do if todo or f.is_chunk_charted(s,{c.x,c.y}) then local x,y=c.x*32,c.y*32 orilla(s.find_tiles_filtered{area={{x,y},{x+32,y+32}},collision_mask="water_tile"}) end end
+         else orilla(s.find_tiles_filtered{position={cx,cy},radius=r1,collision_mask="water_tile"}) end
+         table.sort(b,function(a,c) return a[3]<c[3] end) local o,ni,rejilla={},{},{}
+         local function celda(x,y) return x..","..y end
+         for _,t in ipairs(b) do if not todas and #o>=lim then break end local x,y=t[1]+.5,t[2]+.5 local lejos=true if not todas then for _,q in pairs(o) do if math.abs(q[1]-x)+math.abs(q[2]-y)<paso then lejos=false break end end end
+          if todas then for i=-1,1 do for j=-1,1 do for _,q in pairs(rejilla[celda(math.floor(x/paso)+i,math.floor(y/paso)+j)] or {}) do if math.abs(q[1]-x)+math.abs(q[2]-y)<paso then lejos=false break end end end end end
           if lejos then local mal_n=false for _,q in pairs{{0,1},{-1,0},{0,-1},{1,0}} do local p={x+q[1],y+q[2]}
            if lejos and vis(p[1],p[2]) and not s.get_tile(p[1],p[2]).collides_with("water_tile") then
             if not seg(p[1],p[2]) then mal_n=true else for d=0,12,4 do
              if lejos and s.can_place_entity{name="offshore-pump",position=p,direction=d,force=f,build_check_type=defines.build_check_type.manual_ghost,forced=true} and s.count_entities_filtered{position=p,radius=.9,type="cliff",limit=1}==0 then
               local e=s.create_entity{name="offshore-pump",position=p,direction=d,force=f} if e then local k=e.get_fluid_box_pipe_connections(1)[1] if k then local c=k.target_position
-               if vis(c.x,c.y) and s.can_place_entity{name="pipe",position=c,force=f,build_check_type=defines.build_check_type.manual_ghost,forced=true} and s.count_entities_filtered{position=c,radius=.6,type="cliff",limit=1}==0 then lejos=false o[#o+1]={e.position.x,e.position.y,d,{math.floor(c.x),math.floor(c.y)}} end end e.destroy() end end end end end end
+               if vis(c.x,c.y) and s.can_place_entity{name="pipe",position=c,force=f,build_check_type=defines.build_check_type.manual_ghost,forced=true} and s.count_entities_filtered{position=c,radius=.6,type="cliff",limit=1}==0 then lejos=false o[#o+1]={e.position.x,e.position.y,d,{math.floor(c.x),math.floor(c.y)}} if todas then local k=celda(math.floor(o[#o][1]/paso),math.floor(o[#o][2]/paso)) rejilla[k]=rejilla[k] or {} table.insert(rejilla[k],o[#o]) end end end e.destroy() end end end end end end
            if lejos and mal_n and #ni<10 then local ok=true for _,q in pairs(ni) do if math.abs(q[1]-x)+math.abs(q[2]-y)<paso then ok=false break end end if ok then ni[#ni+1]={x,y} end end end end
-         rcon.print(helpers.table_to_json{o=o,nido=#ni})''' % (int(cerca[0]), int(cerca[1]), r0, r1, lim, paso))
+         rcon.print(helpers.table_to_json{o=o,nido=#ni})''' % (int(cerca[0]), int(cerca[1]), r0, r1, lim, paso, str(todas).lower()))
         return (r["o"] if isinstance(r, dict) and isinstance(r.get("o"), list) else []), (r.get("nido", 0) if isinstance(r, dict) else 0)
     def _tubo_agua(self, sh, c, obra, bbox_dest, tope, M=None, limite=15000):
         """Bomba de agua en 'sh' y tubería hasta 'c', cortada con bombas si supera 'tope'. Devuelve (piezas, n_bombas, atrapada)."""
@@ -2001,7 +2106,7 @@ class Mundo(Planoteca, Trenes):
     def _ocupa(self, e):
         w, h = self.TAM.get(e["name"], (1, 1)); return [(math.floor(e["x"] - w / 2 + a + 1e-6), math.floor(e["y"] - h / 2 + b + 1e-6)) for a in range(w) for b in range(h)]
 
-    def _solar(self, mw):
+    def _solar(self, mw, zona_obra=None):
         """Parque solar de al menos 'mw' de media (0.042 MW/panel), con acumuladores (0.84/panel) si se pueden pagar."""
         R = self.C.d["recetas"]; T = self.mod("materiales"); T = T if isinstance(T, dict) else {}
         n_pan = max(1, math.ceil(mw / 0.042 - 1e-9)); c_pan = math.ceil(n_pan / 4)
@@ -2067,9 +2172,23 @@ class Mundo(Planoteca, Trenes):
                 if not B: break
             return B
         formas = lambda n: [(c_, r_) for c_ in range(1, n + 1) if (c_ - 1) * (r_ := math.ceil(n / c_)) < n]
+        def piezas(picked):
+            celdas = [(X + c_ * CW, Y + r_ * CH) for X, Y, mc, mr, k in picked for idx, (r_, c_) in enumerate((r_, c_) for r_ in range(mr) for c_ in range(mc)) if idx < k]
+            ents = []; qp, qa = n_pan, n_acc
+            for ox, oy in celdas:
+                ents.append({"name": p_nom, "x": ox + 3.5, "y": oy + 3.5, "dir": 0})
+                if qp > 0:
+                    for dx, dy in ((1.5, 1.5), (5.5, 1.5), (1.5, 4.5), (5.5, 4.5))[:min(4, qp)]: ents.append({"name": "solar-panel", "x": ox + dx, "y": oy + dy, "dir": 0})
+                    qp -= min(4, qp)
+                elif qa > 0:
+                    for dx, dy in ((2, 1), (5, 1), (2, 3), (5, 3), (2, 5), (5, 5))[:min(6, qa)]: ents.append({"name": "accumulator", "x": ox + dx, "y": oy + dy, "dir": 0})
+                    qa -= min(6, qa)
+            return ents
         def verifica(X, Y, w, h_):
             if any(X <= rx < X + w and Y <= ry < Y + h_ for rx, ry in res): return False
-            M = self.mapa((X - 2, Y - 2, X + w + 2, Y + h_ + 2))
+            caja = (X - 2, Y - 2, X + w + 2, Y + h_ + 2)
+            M = self.mapa(caja, huella_mineral=True) if zona_obra else self.mapa(caja)
+            if zona_obra: self._protege_zona(M, [e[:2] for e in en])
             return not any((x_, y_) in M.lleno or (x_, y_) in M.mineral for x_ in range(X, X + w) for y_ in range(Y, Y + h_))
         def mejor_uno(B, n):
             cand = []
@@ -2092,27 +2211,52 @@ class Mundo(Planoteca, Trenes):
             [(cx + i * 120, cy + j * 120) for i in range(-2, 3) for j in range(-2, 3) if max(abs(i), abs(j)) == 2 and abs(i) + abs(j) <= 3],
             [(cx + i * 120, cy + j * 120) for i in range(-3, 4) for j in range(-3, 4) if max(abs(i), abs(j)) == 3 and abs(i) + abs(j) <= 4 or abs(i) == 2 and abs(j) == 2],
         ]
-        cajas, elegido = [], None
-        for idx, pts in enumerate(anillos):
+        cajas, elegido, lejano = [], None, None
+        if zona_obra:
+            vistos = self._trozos_vistos()
+            if not vistos: zona_obra.comprueba()
+            xs, ys = zip(*vistos); ancho_visto = (max(xs) - min(xs) + 1) * 32; alto_visto = (max(ys) - min(ys) + 1) * 32
+            for mc, mr in sorted(formas(tot), key=lambda q: abs(q[0] * CW - q[1] * CH)):
+                w, h = mc * CW, mr * CH
+                if w + 2 * MG > ancho_visto or h + 2 * MG > alto_visto: continue
+                caja = self._caja_de(piezas([(0, 0, mc, mr, tot)]))
+                u = next(self.sitios_cerca(zona_obra, (-MG, -MG, w + MG, h + MG), caja, vistos=vistos), None)
+                if u is None: continue
+                dist, X, Y = u
+                if lejano is None or dist < lejano: lejano = dist
+                if dist <= 150 and (not elegido or dist < elegido[0]): elegido = dist, (X, Y, mc, mr, tot)
+                if dist == 0: break
+        if zona_obra and not elegido:
+            px, py = map(round, zona_obra.punto)
+            anillos = [[(px + i * 120, py + j * 120) for i in (-1, 0, 1) for j in (-1, 0, 1)]] if any(abs(x * 32 - px) <= 240 and abs(y * 32 - py) <= 240 for x, y in vistos) else []
+            cx, cy = zona_obra.punto; en = self._enemigos(solo_vistos=False)
+        for idx, pts in enumerate(anillos if not elegido else ()):
             pts.sort(key=lambda p: math.hypot(p[0] - cx, p[1] - cy))
             for px, py in pts:
                 for z in self.T.zona(px, py, 80)[1]["huecos"] or []:
                     bx = (z["x"] + MG, z["y"] + MG, z["x"] + z["ancho"] - MG, z["y"] + z["alto"] - MG)
                     if bx[2] - bx[0] >= CW and bx[3] - bx[1] >= CH: cajas += segura(bx)
             cajas = poda(cajas)
-            if (u := mejor_uno(cajas, tot)):
+            if not zona_obra and (u := mejor_uno(cajas, tot)):
                 if not elegido or u[0] < elegido[0]: elegido = u
                 if elegido[0] <= (idx + 1) * 120 - 80: break
         picked = [elegido[1]] if elegido else []
         if not picked:
             rem, cur = tot, list(cajas)
             while rem > 0 and cur:
-                if (u := mejor_uno(cur, rem)): picked.append(u[1]); rem = 0; break
+                if not zona_obra and (u := mejor_uno(cur, rem)): picked.append(u[1]); rem = 0; break
                 opc = []
                 for a0, b0, a1, b1 in cur:
                     mc, mr = (a1 - a0) // CW, (b1 - b0) // CH; k = min(rem, mc * mr)
                     if k < 1: continue
+                    if zona_obra:
+                        mc = min(mc, k); mr = math.ceil(k / mc)
                     w, h_ = mc * CW, mr * CH; X = min(max(round(cx - w / 2), a0), a1 - w); Y = min(max(round(cy - h_ / 2), b0), b1 - h_)
+                    if zona_obra and zona_obra.borde:
+                        eje, lado = zona_obra.borde
+                        if eje == 0: X = max(X, math.ceil(cx) + 2) if lado > 0 else min(X, math.floor(cx) - w - 2)
+                        else: Y = max(Y, math.ceil(cy) + 2) if lado > 0 else min(Y, math.floor(cy) - h_ - 2)
+                    if zona_obra and (not (a0 <= X <= a1 - w and b0 <= Y <= b1 - h_) or distancia_caja(zona_obra.punto, (X, Y, X + w, Y + h_)) > 150): continue
                     opc.append((math.hypot(X + w / 2 - cx, Y + h_ / 2 - cy) / (k ** .5), -k, X, Y, mc, mr, k, (a0, b0, a1, b1)))
                 opc.sort(); puesto = False
                 for _, _, X, Y, mc, mr, k, bx in opc[:12]:
@@ -2121,22 +2265,18 @@ class Mundo(Planoteca, Trenes):
                         picked.append((X, Y, mc, mr, k)); rem -= k; cur = corta(cur, X - MG, Y - MG, X + w + MG, Y + h_ + MG); puesto = True; break
                     cur = [b for b in cur if b != bx]
                 if not puesto: break
-            if rem > 0: raise NoSePuede(f"no free ground near the base (away from ore and enemy nests) for {n_pan} solar panels" + (f" and {n_acc} accumulators" if n_acc else "") + f" ({tot} cells of 7x6 tiles; only {tot - rem} cells fit)")
-        celdas = [(X + c_ * CW, Y + r_ * CH) for X, Y, mc, mr, k in picked for idx, (r_, c_) in enumerate((r_, c_) for r_ in range(mr) for c_ in range(mc)) if idx < k]
-        ents = []; qp, qa = n_pan, n_acc
-        for ox, oy in celdas:
-            ents.append({"name": p_nom, "x": ox + 3.5, "y": oy + 3.5, "dir": 0})
-            if qp > 0:
-                for dx, dy in ((1.5, 1.5), (5.5, 1.5), (1.5, 4.5), (5.5, 4.5))[:min(4, qp)]: ents.append({"name": "solar-panel", "x": ox + dx, "y": oy + dy, "dir": 0})
-                qp -= min(4, qp)
-            elif qa > 0:
-                for dx, dy in ((2, 1), (5, 1), (2, 3), (5, 3), (2, 5), (5, 5))[:min(6, qa)]: ents.append({"name": "accumulator", "x": ox + dx, "y": oy + dy, "dir": 0})
-                qa -= min(6, qa)
-        g = self.construye(ents); mw_real = round(n_pan * 0.042, 2); mw_pico = round(n_pan * 0.06, 2); n_pol = len(celdas)
+            if rem > 0:
+                if zona_obra: zona_obra.comprueba(lejano)
+                raise NoSePuede(f"no free ground near the base (away from ore and enemy nests) for {n_pan} solar panels" + (f" and {n_acc} accumulators" if n_acc else "") + f" ({tot} cells of 7x6 tiles; only {tot - rem} cells fit)")
+        ents = piezas(picked)
+        if zona_obra:
+            caja = self._caja_de(ents); zona_obra.comprueba(distancia_caja(zona_obra.punto, caja))
+            if not zona_obra.admite(caja): zona_obra.comprueba()
+        g = self.construye(ents); mw_real = round(n_pan * 0.042, 2); mw_pico = round(n_pan * 0.06, 2); n_pol = tot
         n = self.nueva(clase="power", item="electricity", solar=True, por_min=mw_real, conectado=[], caja=self._caja_de(ents), piezas=self._lista(ents))
         partes = f" in {len(picked)} separate blocks" if len(picked) > 1 else ""
-        if n_acc: txt = f"PLACED: {n} is a solar power plant of {mw_real:g} MW average ({mw_pico:g} MW at midday) {self.donde(n)}{partes}: {n_pan} solar panels and {n_acc} accumulators ({n_acc * 5} MJ to carry the average through the night), with {n_pol} {p_nom}. Needs no fuel or water. Use power on {n} to join it to the base electric network."
-        else: txt = f"PLACED: {n} is a solar power plant of {mw_real:g} MW average ({mw_pico:g} MW at midday) {self.donde(n)}{partes}: {n_pan} solar panels and 0 accumulators ({sin_acc}), with {n_pol} {p_nom}. Needs no fuel or water, but without accumulators it gives nothing at night, so steam has to cover it. Use power on {n} to join it to the base electric network."
+        if n_acc: txt = f"PLACED: {n} is a solar power plant of {mw_real:g} MW average ({mw_pico:g} MW at midday) {self.donde(n, zona_obra)}{partes}: {n_pan} solar panels and {n_acc} accumulators ({n_acc * 5} MJ to carry the average through the night), with {n_pol} {p_nom}. Needs no fuel or water. Use power on {n} to join it to the base electric network."
+        else: txt = f"PLACED: {n} is a solar power plant of {mw_real:g} MW average ({mw_pico:g} MW at midday) {self.donde(n, zona_obra)}{partes}: {n_pan} solar panels and 0 accumulators ({sin_acc}), with {n_pol} {p_nom}. Needs no fuel or water, but without accumulators it gives nothing at night, so steam has to cover it. Use power on {n} to join it to the base electric network."
         return txt, g
 
     @staticmethod
@@ -2218,7 +2358,7 @@ class Mundo(Planoteca, Trenes):
         r = self.F[n].get("refineria")
         if not r: return {}
         return self.J('''local s,f,e=game.surfaces.nauvis,game.forces.player,defines.entity_status local d=helpers.json_to_table(%s) local o={tanques={},cerradas={}} for k,p in pairs(d.tanques) do local t=s.find_entities_filtered{name="storage-tank",position=p,radius=.6,force=f}[1] if t then local q=t.get_fluid(1) local ok,cap=pcall(function() return t.fluidbox.get_capacity(1) end) cap=ok and cap or 25000 o.tanques[k]={q and q.name==k and math.floor(q.amount) or 0,math.floor(cap)} end end for _,b in pairs(d.bombas) do local p=s.find_entities_filtered{name="pump",position=b.c,radius=.4,force=f}[1] if p and (p.status==e.disabled_by_control_behavior or (o.tanques[b.fluido] and o.tanques[b.fluido][1]<=10000)) then o.cerradas[#o.cerradas+1]=b.fluido end end rcon.print(helpers.table_to_json(o))''' % texto_lua(r))
-    def refineria(self, R):
+    def refineria(self, R, zona=None):
         """Complejo de refinería avanzada con craqueo, 3 tanques y 2 bombas con circuito para que no se atasque."""
         if isinstance(R, bool) or not isinstance(R, int) or not 1 <= R <= 6: raise NoSePuede("refineries must be an integer between 1 and 6")
         self.C.refresca(); R_ = self.C.d["recetas"]
@@ -2232,7 +2372,30 @@ class Mundo(Planoteca, Trenes):
             except NoSeUne: continue
         if not plano: raise NoSePuede(f"no pipe layout was found for {R} refineries: ask for another number")
         ents0, x0_r, y0_r, w, h, info = plano
-        self._paga(self._cuesta(ents0))
+        if zona:
+            a, b, c, d = self._caja_de(ents0)
+            sitios = self.sitios_en_zona(zona, (-4, -4, w + 4, h + 4), (a - x0_r, b - y0_r, c - x0_r, d - y0_r))
+        else:
+            self._paga(self._cuesta(ents0)); sitios = self._sitios_refineria(w, h)
+        ult = "could not place refinery"
+        for X, Y in sitios:
+            dx, dy = X - x0_r, Y - y0_r
+            ents = [{**e, "x": e["x"] + dx, "y": e["y"] + dy} for e in ents0]
+            try: g = self.construye(ents); break
+            except NoSePuede as e:
+                if "the game refuses these pieces" in str(e): ult = str(e); continue
+                raise
+        else: raise NoSePuede(ult)
+        self._cablea([[a + dx, b + dy, c + dx, d + dy] for a, b, c, d in info["cables_p"]])
+        flu = [{"c": [q["c"][0] + dx, q["c"][1] + dy], "fluido": q["fluido"]} for q in info["fluidos"]]
+        sal = {k: {"c": [v["c"][0] + dx, v["c"][1] + dy], "tipo": "pipe"} for k, v in info["salidas"].items()}
+        ref_d = {"R": R, "tanques": {k: [v[0] + dx, v[1] + dy] for k, v in info["tanques"].items()}, "bombas": [{"fluido": b["fluido"], "c": [b["c"][0] + dx, b["c"][1] + dy], "tanque": [b["tanque"][0] + dx, b["tanque"][1] + dy]} for b in info["bombas"]]}
+        n = self.nueva(clase="factory", item="petroleum-gas", por_min=1170 * R, entra=[], fluidos=flu, sale=dict(sal["petroleum-gas"]), salidas=sal, refineria=ref_d, caja=self._caja_de(ents), piezas=self._lista(ents))
+        self._cablea_refineria(n); ya_luz = self._ya_con_luz(n)
+        if ya_luz: self.F[n]["conectado"].append("power"); self.guarda()
+        return f"PLACED: {n} is an advanced refinery {self.donde(n, zona)} ({R} oil refineries, {info['n_pes']} heavy-oil-cracking, {info['n_lig']} light-oil-cracking, 3 storage tanks, 2 circuit-controlled pumps > 10000): up to {1170 * R}/min petroleum-gas, keeping ~10000 heavy-oil and light-oil ready for connect." + (" It already has power." if ya_luz else "") + self.espera(n), g
+
+    def _sitios_refineria(self, w, h):
         MG = 4; aw, ah = w + 2 * MG, h + 2 * MG; cx, cy = self.centro(); en = self._enemigos()
         def poda(B):
             B = sorted((b for b in dict.fromkeys(B) if b[2] - b[0] >= aw and b[3] - b[1] >= ah), key=lambda b: -(b[2] - b[0]) * (b[3] - b[1])); out = []
@@ -2281,25 +2444,9 @@ class Mundo(Planoteca, Trenes):
             cands.sort()
             if cands and cands[0][0] <= (idx + 1) * 120 - 80: break
         if not cands: raise NoSePuede(f"no free spot of {aw}x{ah} tiles near the base (not on ore, on explored land, and at least 40 tiles from enemy nests)")
-        ult = "could not place refinery"
-        for _, X, Y in cands[:6]:
-            dx, dy = X - x0_r, Y - y0_r
-            ents = [{**e, "x": e["x"] + dx, "y": e["y"] + dy} for e in ents0]
-            try: g = self.construye(ents); break
-            except NoSePuede as e:
-                if "the game refuses these pieces" in str(e): ult = str(e); continue
-                raise
-        else: raise NoSePuede(ult)
-        self._cablea([[a + dx, b + dy, c + dx, d + dy] for a, b, c, d in info["cables_p"]])
-        flu = [{"c": [q["c"][0] + dx, q["c"][1] + dy], "fluido": q["fluido"]} for q in info["fluidos"]]
-        sal = {k: {"c": [v["c"][0] + dx, v["c"][1] + dy], "tipo": "pipe"} for k, v in info["salidas"].items()}
-        ref_d = {"R": R, "tanques": {k: [v[0] + dx, v[1] + dy] for k, v in info["tanques"].items()}, "bombas": [{"fluido": b["fluido"], "c": [b["c"][0] + dx, b["c"][1] + dy], "tanque": [b["tanque"][0] + dx, b["tanque"][1] + dy]} for b in info["bombas"]]}
-        n = self.nueva(clase="factory", item="petroleum-gas", por_min=1170 * R, entra=[], fluidos=flu, sale=dict(sal["petroleum-gas"]), salidas=sal, refineria=ref_d, caja=self._caja_de(ents), piezas=self._lista(ents))
-        self._cablea_refineria(n); ya_luz = self._ya_con_luz(n)
-        if ya_luz: self.F[n]["conectado"].append("power"); self.guarda()
-        return f"PLACED: {n} is an advanced refinery {self.donde(n)} ({R} oil refineries, {info['n_pes']} heavy-oil-cracking, {info['n_lig']} light-oil-cracking, 3 storage tanks, 2 circuit-controlled pumps > 10000): up to {1170 * R}/min petroleum-gas, keeping ~10000 heavy-oil and light-oil ready for connect." + (" It already has power." if ya_luz else "") + self.espera(n), g
+        return [(X, Y) for _, X, Y in cands[:6]]
 
-    def silo(self):
+    def silo(self, zona=None):
         """Pone un silo con una cinta y un brazo por ingrediente."""
         self.C.refresca(); R = self.C.d["recetas"].get("rocket-part"); maq = self.C.d["maquinas"].get("rocket-silo")
         if not R or not maq: raise NoSePuede("there is no rocket silo recipe or machine in this game")
@@ -2309,12 +2456,15 @@ class Mundo(Planoteca, Trenes):
         plano = [{"name": "rocket-silo", "x": 6.5, "y": 4.5}]
         plano += [{"name": k, "x": x, "y": y + .5, "dir": d} for y in filas for k, x, d in ((cinta, .5, E), (brazo, 1.5, O))]
         plano += [{"name": poste, "x": 1.5, "y": y + .5} for y in (2, 6)]
-        self._paga(self._cuesta(plano))
-        en = self._enemigos(solo_vistos=False); ult = "no free spot for a rocket silo on explored land, off ore and at least 40 tiles from enemy nests"
-        for X, Y in self.sitios(11, 9, izq=4, centrado=True, dist_nidos=0):
-            if any(math.hypot(max(X - ex, 0, ex - X - 11), max(Y - ey, 0, ey - Y - 9)) < 40 for ex, ey, *_ in en): continue
-            M = self.mapa((X - 4, Y, X + 11, Y + 9))
-            if any((x, y) in M.lleno for x in range(X - 4, X + 11) for y in range(Y, Y + 9)): continue
+        ult = "no free spot for a rocket silo on explored land, off ore and at least 40 tiles from enemy nests"
+        if zona: sitios = self.sitios_en_zona(zona, (-4, -4, 15, 13), (-2, -2, 13, 11))
+        else:
+            self._paga(self._cuesta(plano)); en = self._enemigos(solo_vistos=False); sitios = self.sitios(11, 9, izq=4, centrado=True, dist_nidos=0)
+        for X, Y in sitios:
+            if not zona:
+                if any(math.hypot(max(X - ex, 0, ex - X - 11), max(Y - ey, 0, ey - Y - 9)) < 40 for ex, ey, *_ in en): continue
+                M = self.mapa((X - 4, Y, X + 11, Y + 9))
+                if any((x, y) in M.lleno for x in range(X - 4, X + 11) for y in range(Y, Y + 9)): continue
             ents = [{**e, "x": X + e["x"], "y": Y + e["y"]} for e in plano]
             try: g = self.construye(ents); break
             except NoSePuede as e:
@@ -2324,7 +2474,7 @@ class Mundo(Planoteca, Trenes):
         c = [X + 6.5, Y + 4.5]; entra = [{"c": [X, Y + y], "tipo": cinta, "lados": {"1": i}, "d": E} for y, i in zip(filas, I)]
         n = self.nueva(item="rocket-part", por_min=60 * maq["v"] / R["s"], entra=entra, silo={"c": c, "piezas": ents}, caja=[X - 2, Y - 2, X + 13, Y + 11], piezas=self._lista(ents))
         if self._ya_con_luz(n): self.F[n]["conectado"].append("power"); self.guarda()
-        return f"PLACED: {n} is a rocket silo {self.donde(n)} with three belt inputs." + self.espera(n), g
+        return f"PLACED: {n} is a rocket silo {self.donde(n, zona)} with three belt inputs." + self.espera(n), g
 
     def estado_silo(self, n, lanza=False):
         c = self.F[n]["silo"]["c"]
@@ -2345,13 +2495,13 @@ class Mundo(Planoteca, Trenes):
         else: t += "; the silo is making rocket parts" if not q["parado"] else "; the silo is waiting to make rocket parts"
         return t + ("; no power" if q["sin_luz"] else "")
 
-    def central(self, mw, kind="steam"):
+    def central(self, mw, kind="steam", zona=None):
         """Calderas y máquinas de vapor junto al agua o en terreno libre con tubería; o solar."""
         try: mw = float(mw)
         except (TypeError, ValueError): raise NoSePuede("mw must be a positive number")
         if not math.isfinite(mw) or mw <= 0: raise NoSePuede("mw must be above 0")
         tipo = str(kind or "steam").strip().lower()
-        if tipo == "solar": return self._solar(mw)
+        if tipo == "solar": return self._solar(mw, zona) if zona else self._solar(mw)
         if tipo != "steam": raise NoSePuede('kind must be "steam" or "solar"')
         for t in ("offshore-pump", "boiler", "steam-engine"):
             if not self.C.d["recetas"].get(t, {}).get("ok") and not self.mod("materiales").get(t): raise NoSePuede(f"{t} is not unlocked yet (technology {self.C.tec.get(t)})")
@@ -2364,11 +2514,18 @@ class Mundo(Planoteca, Trenes):
             n = self.nueva(clase="power", item="electricity", por_min=round(k * 1.8, 1), entra=[{"c": [X - 1, Y + 14], "tipo": "transport-belt", "lados": {"1": "coal"}, "mezcla": None}], conectado=["water"], caja=self._caja_de(ents), piezas=self._lista(todo))
             dist_a = round(math.hypot(X - sh[0], Y + 12 - sh[1]))
             if primer_lago and en_orilla and not nb and dist_a <= 65:
-                return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n)} with its own water pump. It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", dict(g)
+                return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n, zona)} with its own water pump. It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", dict(g)
             pb = f" ({nb} pump{'s' * (nb != 1)} on the pipe)" if nb else ""
             ag = f"with water piped from a shore {dist_a} tiles away{pb}" if dist_a > 60 or not en_orilla or nb else "with its own water pump"
             luz_b = (self._luz_bombas(n, nb, g) + f" Water will not reach the boilers until its pump{'s' * (nb != 1)} {'have' if nb > 1 else 'has'} electricity from the base network (a plant without water cannot start itself).") if nb else ""
-            return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n)} {ag}.{luz_b} It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", dict(g)
+            return f"PLACED: {n} is a power plant of {k * 1.8:.1f} MW {self.donde(n, zona)} {ag}.{luz_b} It burns up to {k * 27} coal/min: connect coal to {n}, or put coal in by hand with feed. Then use power on {n}.", dict(g)
+        if zona:
+            for dist, X, Y, sh, ents, agua, nb in self._vapor_cerca(k, ancho, alto, tope, zona):
+                zona.comprueba(dist)
+                try: return coloca(X, Y, sh, ents, agua, nb, True, math.dist((X, Y + 12), sh[3]) <= 60)
+                except NoSePuede as e:
+                    if not e.mal: raise
+            zona.comprueba()
         cajas_base, sin_exp_base = None, False
         def carga_base():
             nonlocal cajas_base, sin_exp_base
@@ -2511,6 +2668,28 @@ class Mundo(Planoteca, Trenes):
         if sin_exp: ops.append("place a radar to uncover unexplored land")
         raise NoSePuede(motivo + ". You can " + (", ".join(ops[:-1]) + ", or " + ops[-1] if len(ops) > 1 else ops[0]))
 
+    def _vapor_cerca(self, k, ancho, alto, tope, zona):
+        orillas, _ = self._bombas_en(self.centro(), 0, todas=True)
+        if not orillas: return
+        caja = self._caja_de(self._ents_vapor(0, 0, k)[0]); nidos = [e[:2] for e in self._enemigos(solo_vistos=False)]; hay_bomba = self._hay_bomba()
+        mapas = {}
+        for dist, X, Y in self.sitios_cerca(zona, (-6, -1, ancho + 2, alto + 2), caja, orillas=orillas):
+            c = (X, Y + 12); ents, fin = self._ents_vapor(X, Y, k); destino = (X, Y + 11, fin, Y + 13)
+            for sh in sorted(orillas, key=lambda sh: abs(c[0] - sh[3][0]) + abs(c[1] - sh[3][1])):
+                z = sh[3]
+                if distancia_caja(z, (X + caja[0], Y + caja[1], X + caja[2], Y + caja[3])) > 320: continue
+                if not hay_bomba and self._ext_caja(self._une_cajas((*z, z[0] + 1, z[1] + 1), destino)) > tope: continue
+                g = (X // 64 * 64, Y // 64 * 64); clave = (*g, *z)
+                if clave not in mapas:
+                    if len(mapas) >= 4: mapas.pop(next(iter(mapas)))
+                    M = mapas[clave] = self.mapa(self._caja(z, g, (g[0] + 63 + ancho, g[1] + 63 + alto), m=30), huella_mineral=True); self._protege_zona(M, nidos, mineral=True)
+                else: M = mapas[clave]
+                p = (math.floor(sh[0]), math.floor(sh[1]))
+                if p in M.mineral or any(distancia_caja(e, (*p, p[0] + 1, p[1] + 1)) < 40 for e in nidos): continue
+                try: agua, nb, _ = self._tubo_agua(sh, c, ents, destino, tope, M=M)
+                except NoSePuede: continue
+                if agua: yield dist, X, Y, sh, ents, agua, nb; break
+
     def _ciencias_labs(self):
         """Ciencias que la base hace, ha desbloqueado o ya tiene en los laboratorios."""
         d = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local o={acepta={},hace={},abiertas={},usan={}}
@@ -2531,22 +2710,23 @@ class Mundo(Planoteca, Trenes):
         M.fijo |= mal; M.lleno |= mal
         return M
 
-    def laboratorios(self, cuantos, corre=None):
+    def laboratorios(self, cuantos, corre=None, zona_obra=None):
         """Más laboratorios encadenados a los que hay, o un bloque propio con sitio para las ciencias de la base."""
         if not self.C.d["recetas"].get("lab", {}).get("ok") and not self.mod("materiales").get("lab"): raise NoSePuede("lab is not unlocked yet")
         cuantos = max(1, min(20, int(cuantos))); L = self.J('''local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",name="lab"}) do local k={} for _,c in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do k[#k+1]=c.name end o[#o+1]={e.position.x,e.position.y,k} end rcon.print(helpers.table_to_json(o))''')
         L = L if isinstance(L, list) else []; nom, cable, zona = self.poste()
-        if not L: return self._bloque_labs(cuantos, nom)
+        args_zona = (zona_obra,) if zona_obra else ()
+        if not L: return self._bloque_labs(cuantos, nom, *args_zona)
         hechas, _, puestas = self._ciencias_labs(); usan = hechas | puestas | {i for l in L for i in l_(l[2])}
         # Al lado de los que hay solo si el vecino tiene todas las ciencias: cada uno recibe nada más que lo que tenga su vecino.
         llenos = [l for l in L if usan <= set(l_(l[2]))]
-        ents, hechos = self._junto(L, llenos, cuantos, nom, cable, zona) if llenos else ([], 0); t, gasto = [], Counter()
+        ents, hechos = self._junto(L, llenos, cuantos, nom, cable, zona) if llenos and not zona_obra else ([], 0); t, gasto = [], Counter()
         if hechos:
             gasto.update(self.construye(ents)); n = self.nueva(clase="labs", item="research", por_min=hechos, conectado=["power"], caja=self._caja_de(ents), piezas=self._lista(ents))
             t.append(f"PLACED: {n} adds {hechos} labs next to the ones there were; arms pass them the science packs of their neighbour" + (f" ({', '.join(sorted(usan))})" if usan else "") + ". They have power.")
         if hechos < cuantos:              # los demás, en un bloque aparte con todas las ciencias
             try:
-                _, g = self._bloque_labs(cuantos - hechos, nom); gasto.update(g); n = next(reversed(self.F)); van, no = [], []
+                _, g = self._bloque_labs(cuantos - hechos, nom, *args_zona); gasto.update(g); n = next(reversed(self.F)); van, no = [], []
                 try: gasto.update(self.luz(n)[1]); luz = "with power"
                 except NoSePuede as e: luz = f"WITHOUT power ({e})"
                 self.instante()
@@ -2568,8 +2748,11 @@ class Mundo(Planoteca, Trenes):
                         except NoSePuede as e: no.append((i, e))
                 no = [f"{i} ({e})" for i, e in no]; luz += f" ({corrido:.0f} minutes passed to fill the belts)" if corrido else ""
                 cintas = self.F[n].get("bocas_labs", ())
-                t.append(f"PLACED: {n} is a separate block of {cuantos - hechos} labs, {luz}" + (f", with room for {2 * len(cintas)} sciences" if cintas else "") + f". Sciences connected to it: {', '.join(van) or 'none'}." + (f" NOT connected: {'; '.join(no)}. Its labs cannot research technologies that need them until they arrive. Use connect to {n} for those packs." if no else ""))
-            except NoSePuede as e: t.append(f"The other {cuantos - hechos} do not fit: {e}.")
+                sitio = " " + self.donde(n, zona_obra) if zona_obra else ""
+                t.append(f"PLACED: {n} is a separate block of {cuantos - hechos} labs{sitio}, {luz}" + (f", with room for {2 * len(cintas)} sciences" if cintas else "") + f". Sciences connected to it: {', '.join(van) or 'none'}." + (f" NOT connected: {'; '.join(no)}. Its labs cannot research technologies that need them until they arrive. Use connect to {n} for those packs." if no else ""))
+            except NoSePuede as e:
+                if zona_obra: raise
+                t.append(f"The other {cuantos - hechos} do not fit: {e}.")
         if not gasto: raise NoSePuede(" ".join(t) or "no free ground next to the labs with power in reach")
         return " ".join(t), dict(gasto)
 
@@ -2599,56 +2782,71 @@ class Mundo(Planoteca, Trenes):
                     ents += [{"name": "lab", "x": nx, "y": ny, "dir": 0}, {"name": "inserter", "x": ix, "y": iy, "dir": (d + 8) % 16}] + po; M.lleno |= cel | {ci}; hechos += 1; heapq.heappush(cola, (k, hondo + 1, nx, ny)); break
         return ents, hechos
 
-    def _bloque_labs(self, cuantos, nom):
+    def _bloque_labs(self, cuantos, nom, zona=None):
         """Dos filas de laboratorios con sus cintas en medio. La segunda cinta llega desde abajo: así las dos tienen libres sus dos lados y caben cuatro ciencias."""
         k = math.ceil(cuantos / 2); largo = self.C.d["recetas"].get("long-handed-inserter", {}).get("ok") or self.mod("materiales").get("long-handed-inserter", 0) >= cuantos
         if len(set.union(*self._ciencias_labs())) > 4:
             if not largo: raise NoSePuede("long-handed-inserter is not unlocked yet: the labs need it to reach more than four sciences")
-            return self._bloque_labs_ancho(cuantos, nom)
+            return self._bloque_labs_ancho(cuantos, nom, zona) if zona else self._bloque_labs_ancho(cuantos, nom)
         en = self._enemigos()
-        for X, Y in self.sitios(3 * k + 1, 14, izq=26)[:4]:
+        h = 16 if largo else 10 if cuantos > 1 else 7
+        sitios = self.sitios_en_zona(zona, (-26, -4, 3 * k + 5, 18), (-22, -1, 3 * k + 2, h)) if zona else self.sitios(3 * k + 1, 14, izq=26)[:4]
+        for X, Y in sitios:
             ents = [{"name": "transport-belt", "x": x + .5, "y": Y + b + .5, "dir": E} for x in range(X - 20, X + 3 * k) for b in (4,)] + ([{"name": "transport-belt", "x": X - 7.5, "y": Y + b + .5, "dir": N} for b in range(13, 5, -1)] + [{"name": "transport-belt", "x": x + .5, "y": Y + 5.5, "dir": E} for x in range(X - 8, X + 3 * k)] if largo else [])
             for j in range(cuantos):
                 x, s = X + 3 * (j // 2), j % 2; fila, lab, d = (Y + 5.5 + bool(largo), Y + 7.5 + bool(largo), N) if s else (Y + 3.5, Y + 1.5, S)
                 ents += [{"name": "lab", "x": x + 1.5, "y": lab, "dir": 0}, {"name": "inserter", "x": x + .5, "y": fila, "dir": d}, {"name": "small-electric-pole", "x": x + 2.5, "y": fila, "dir": 0}] + ([{"name": "long-handed-inserter", "x": x + 1.5, "y": fila, "dir": d}] if largo else [])
-            M = self._mapa_labs((X - 20, Y, X + 3 * k - 1, Y + 13), en)
-            if self._libre(M)(M.lleno)(X - 20, Y, 20 + 3 * k, 14): continue
+            if not zona:
+                M = self._mapa_labs((X - 20, Y, X + 3 * k - 1, Y + 13), en)
+                if self._libre(M)(M.lleno)(X - 20, Y, 20 + 3 * k, 14): continue
             try: g = self.construye(ents)
-            except NoSePuede as e: ult = e; continue
+            except NoSePuede as e:
+                if zona and not e.mal: raise
+                ult = e; continue
             res = [[[X - 17, Y + b] for b in q] for q in ((3, 2, 1), (5, 6, 7))] + ([[[X + a, Y + 11] for a in q] for q in ((-9, -10, -11), (-7, -6, -5))] if largo else [])
             n = self.nueva(clase="labs", item="research", por_min=cuantos, reserva=res, caja=self._caja_de(ents), piezas=self._lista(ents))
-            return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n)} with {'two belts for up to 4 sciences' if largo else 'one belt for up to 2 sciences (long-handed-inserter is not unlocked)'}. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
+            return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n, zona)} with {'two belts for up to 4 sciences' if largo else 'one belt for up to 2 sciences (long-handed-inserter is not unlocked)'}. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
         raise NoSePuede(str(ult) if "ult" in locals() else "no free ground for the labs")
 
-    def _bloque_labs_ancho(self, cuantos, nom):
+    def _bloque_labs_ancho(self, cuantos, nom, zona=None):
         """Una fila de laboratorios y cintas abiertas en abanico para dejar sitio a las entradas."""
         en = self._enemigos(); largo = self.C.d["recetas"].get("long-handed-inserter", {}).get("ok")
         cuatro = largo or self.mod("materiales").get("long-handed-inserter", 0) >= 2 * cuantos
         filas = ((-12, -4), (-4, -3), (4, 3), (12, 4))
-        for cintas in ((filas, filas[1:]) if cuatro else (filas[1:],)):
+        def candidatos(cintas):
             y0, y1 = cintas[0][0] - 3, cintas[-1][0] + 3; w, h = 3 * cuantos, y1 - y0 + 1
-            for X, Y in self.sitios(w, h, izq=21)[:8]:
-                Y -= y0; caja = (X - 19, Y + y0, X + w - 1, Y + y1); M = self._mapa_labs(caja, en)
+            if zona: sitios = self.sitios_cerca(zona, (-21, -4, w + 4, h + 4), (-21, 1, w + 2, h - 1))
+            else: sitios = ((0, X, Y) for X, Y in self.sitios(w, h, izq=21)[:8])
+            for dist, X, Y in sitios: yield dist, X, Y - y0, cintas, y0, y1, w, h
+        opciones = [candidatos(c) for c in ((filas, filas[1:]) if cuatro else (filas[1:],))]
+        sitios = heapq.merge(*opciones, key=lambda q: q[0]) if zona else (q for c in opciones for q in c)
+        for dist, X, Y, cintas, y0, y1, w, h in sitios:
+            if zona: zona.comprueba(dist)
+            else:
+                caja = (X - 19, Y + y0, X + w - 1, Y + y1); M = self._mapa_labs(caja, en)
                 if self._libre(M)(M.lleno)(X - 19, Y + y0, w + 19, h): continue
-                ents, res, bocas = [], [], []
-                def pon(n, x, y, d=0): ents.append({"name": n, "x": x + .5, "y": y + .5, "dir": d})
-                for a, b in cintas:
-                    c = X - (4 if abs(b) == 4 else 8); d, paso = (S, 1) if a < b else (N, -1)
-                    for x in range(X - 19, c): pon("transport-belt", x, Y + a, E)
-                    for y in range(Y + a, Y + b, paso): pon("transport-belt", c, y, d)
-                    for x in range(c, X + w): pon("transport-belt", x, Y + b, E)
-                    bocas.append([X - 16, Y + a])
-                    res += [[[X - 16, Y + a + l * k] for k in (1, 2, 3)] for l in (-1, 1)]
-                for x in range(X, X + w, 3):
-                    pon("lab", x + 1, Y)
-                    for l, d in ((-1, N), (1, S)):      # el brazo apunta a donde recoge, hacia la cinta
-                        pon("inserter", x, Y + 2 * l, d); pon(nom, x + 2, Y + 2 * l)
-                        if (12 * l, 4 * l) in cintas: pon("long-handed-inserter", x + 1, Y + 2 * l, d)
-                try: g = self.construye(ents)
-                except NoSePuede as e: ult = e; continue
-                lineas = {"research": [[math.floor(e["x"]), math.floor(e["y"]), e["dir"]] for e in ents if e["name"] == "transport-belt"]}
-                n = self.nueva(clase="labs", item="research", por_min=cuantos, reserva=res, bocas_labs=bocas, lineas=lineas, caja=self._caja_de(ents), piezas=self._lista(ents))
-                return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n)} with {len(cintas)} belts for up to {2 * len(cintas)} sciences. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
+            ents, res, bocas = [], [], []
+            def pon(n, x, y, d=0): ents.append({"name": n, "x": x + .5, "y": y + .5, "dir": d})
+            for a, b in cintas:
+                c = X - (4 if abs(b) == 4 else 8); d, paso = (S, 1) if a < b else (N, -1)
+                for x in range(X - 19, c): pon("transport-belt", x, Y + a, E)
+                for y in range(Y + a, Y + b, paso): pon("transport-belt", c, y, d)
+                for x in range(c, X + w): pon("transport-belt", x, Y + b, E)
+                bocas.append([X - 16, Y + a])
+                res += [[[X - 16, Y + a + l * k] for k in (1, 2, 3)] for l in (-1, 1)]
+            for x in range(X, X + w, 3):
+                pon("lab", x + 1, Y)
+                for l, d in ((-1, N), (1, S)):      # el brazo apunta a donde recoge, hacia la cinta
+                    pon("inserter", x, Y + 2 * l, d); pon(nom, x + 2, Y + 2 * l)
+                    if (12 * l, 4 * l) in cintas: pon("long-handed-inserter", x + 1, Y + 2 * l, d)
+            try: g = self.construye(ents)
+            except NoSePuede as e:
+                if zona and not e.mal: raise
+                ult = e; continue
+            lineas = {"research": [[math.floor(e["x"]), math.floor(e["y"]), e["dir"]] for e in ents if e["name"] == "transport-belt"]}
+            n = self.nueva(clase="labs", item="research", por_min=cuantos, reserva=res, bocas_labs=bocas, lineas=lineas, caja=self._caja_de(ents), piezas=self._lista(ents))
+            return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n, zona)} with {len(cintas)} belts for up to {2 * len(cintas)} sciences. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
+        if zona: zona.comprueba()
         raise NoSePuede(str(ult) if "ult" in locals() else "no free ground for a lab block with at least three belts")
 
     def _enemigos(self, solo_vistos=True):

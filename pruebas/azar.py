@@ -101,6 +101,7 @@ class Ronda:
             z = W.J(S + 'local o={} for i,q in ipairs(helpers.json_to_table([==[%s]==])) do local p=prototypes.entity[q[2]] local c=p and p.type:find("belt",1,true) local z={area={{q[3]-.1,q[4]-.1},{q[3]+.1,q[4]+.1}},force=f} if c then z.type={"transport-belt","underground-belt","splitter"} else z.name=q[2] end if p and s.count_entities_filtered(z)==0 then o[#o+1]=i end end rcon.print(helpers.table_to_json(o))' % json.dumps(P[i:i + 1500])); o += [P[i + j - 1] for j in (z if isinstance(z, list) else [])]
         return [q for q in o if (q[1], q[2], q[3]) not in C]
     def haz(self, a):
+        if a["action"] in ("build", "mine", "labs", "refinery", "silo", "power_plant") and "near" not in a and self.r.random() < .35: a = {**a, "near": self.r.choice(["base", "north", "south", "east", "west", f"{self.r.randint(-300, 300)},{self.r.randint(-300, 300)}", "nowhere", *list(self.J.W.F)[-6:]])}      # sitios al azar
         J = self.J; m0, n0, p0, t0 = self.foto(); t = time.time()
         try: res = J.ejecuta(dict(a))
         except Exception as e:

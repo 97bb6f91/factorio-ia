@@ -5,7 +5,7 @@ from . import config
 from .consulta import Consulta
 from .herramientas import Herramientas
 from .sandbox import texto_lua
-from .mundo import Mundo, NoCabe, NoSePuede, TOPE_MANO, es_campo, es_lanzallamas
+from .mundo import Mundo, NoCabe, NoSePuede, TOPE_MANO, ZonaObra, es_campo, es_lanzallamas
 from . import combate
 from .sandbox import CINTAS, MAQUINAS, compilar
 from .terreno import Terreno
@@ -483,21 +483,29 @@ class Partida:
         return self.W.cintas_pagables()
     def coloca(self):
         """La fábrica que acaba de pasar la prueba se paga y se pone en el sitio libre mejor situado."""
-        return self._coloca(self.H)[1]
-    def _coloca(self, H, cerca=None):
+        n, t = self._coloca(self.H, zona=self._zona_obra(self.H.cerca))
+        if n: self.H.cerca = None
+        return t
+    def _coloca(self, H, cerca=None, zona=None):
         u = H.union if len(H.hechas) > 1 else None
         if len(H.lista) > 1 and not (u and u["ok"] and u["ents"]): return None, "NOT PLACED on the map: the factories are not joined."
         ents = u["ents"] if u else compilar(H.ultimo["diseno"]); it, q = (H.lista[-1]["sale"], H.lista[-1]["por_min"]) if u else H.ultimo_pedido; m = lambda e: MAQUINAS.get(e["name"], 1)
         E_ = [e for e in ents if e["name"] != "electric-energy-interface"]; x1, y1 = min(math.floor(e["x"] - m(e) / 2) for e in E_), min(math.floor(e["y"] - m(e) / 2) for e in E_); w, h = max(math.ceil(e["x"] + m(e) / 2) for e in E_) - x1, max(math.ceil(e["y"] + m(e) / 2) for e in E_) - y1
-        self.W.paga(Counter("pipe" if e["name"] == "infinity-pipe" else e["name"] for e in E_))          # si no se puede pagar, se dice antes de buscar sitio
-        S = self.W.sitios(w, h, centro=cerca, centrado=True) if cerca else self.W.sitios(w, h, self.W.fuentes(sorted({v for e in ents for v in (e.get("source") or {}).values()})))
+        if zona:
+            a, b, c, d = self.W._caja_de(E_)
+            S = self.W.sitios_en_zona(zona, (-22, -4, w + 4, h + 4), (a - x1, b - y1, c - x1, d - y1))
+        else:
+            self.W.paga(Counter("pipe" if e["name"] == "infinity-pipe" else e["name"] for e in E_))          # si no se puede pagar, se dice antes de buscar sitio
+            S = self.W.sitios(w, h, centro=cerca, centrado=True) if cerca else self.W.sitios(w, h, self.W.fuentes(sorted({v for e in ents for v in (e.get("source") or {}).values()})))
         if not S: return None, f"NOT PLACED: no free spot of {w + 26}x{h + 8} near {'the source' if cerca else 'the base'}."
-        for x, y in S[:6]:
+        for x, y in S if zona else S[:6]:
             try: n, g = self.W.fabrica(it, q, E_, x - x1, y - y1, (u or H.ultimo).get("conseguido"), al_colocar=cerca is not None); break
-            except NoSePuede as e: ult = e
+            except NoSePuede as e:
+                if zona and not e.mal: raise
+                ult = e
         else: return None, f"NOT PLACED: {ult}"
         maq = self.maquinas(E_)
-        return n, f"PLACED on the map as {n} {self.W.donde(n)}. Machines in it: {', '.join(f'{q} {i}' for i, q in maq.items())}." + self.W.espera(n) + self._g(("", g))
+        return n, f"PLACED on the map as {n} {self.W.donde(n, zona)}. Machines in it: {', '.join(f'{q} {i}' for i, q in maq.items())}." + self.W.espera(n) + self._g(("", g))
 
     def comprueba(self):
         """Fallos que siguen ahí cuando la última obra lleva PRUEBA minutos en marcha: con lo que quedaba en una cinta cualquiera arranca. Devuelve (fallos, minutos esperados)."""
@@ -533,6 +541,8 @@ class Partida:
         return t
     def _hace(self, a):
         k, W = a.get("action"), self.W
+        zona = self._zona_obra(a.get("near")) if k in ("build", "mine", "labs", "refinery", "silo", "power_plant", "place_blueprint") else None
+        args_zona = (zona,) if zona else ()
         if k in ("status", "wait") or k == "note": self.avisado = False if k == "wait" else self.avisado
         if k == "status": return self.estado()
         if k == "combat_stats": return combate.tabla(W.J(combate.DATOS), l_(W.mod("caidos").get("ataques")))
@@ -547,11 +557,11 @@ class Partida:
         if k == "expand": return self._amplia(a)
         if k == "dismantle" and str(a["factory"]).strip().lower() == "plan":
             if not self.H.lista: raise NoSePuede("there is no plan in progress")
-            x = self.H.lista[-1]["sale"]; self.H.lista, self.H.hechas, self.H.disenos = [], set(), {}; return f"PLAN DROPPED: the plan for {x} is forgotten; nothing of it was on the map. build now makes the last requirements on its own."
+            x = self.H.lista[-1]["sale"]; self.H.lista, self.H.hechas, self.H.disenos, self.H.cerca = [], set(), {}, None; return f"PLAN DROPPED: the plan for {x} is forgotten; nothing of it was on the map. build now makes the last requirements on its own."
         if k == "inspect" and (n := str(a["item"]).strip().upper()) in self.W.F: self.estado(); return self.detalle[n]
         if k == "inspect": return W.ficha(a["item"])
         if k == "blueprints": return W.lista_planos()
-        if k == "place_blueprint": return self._g(W.coloca_plano(str(a["name"]), "base" if str(a["near"]).lower() == "base" else self.fab(a["near"])))
+        if k == "place_blueprint": return self._g(W.coloca_plano(str(a["name"]), zona=zona) if zona else W.coloca_plano(str(a["name"])))
         if k == "radar": return self._g(W.radar(a["toward"]))
         if k == "defend": return self._g(W.defiende(self.fab(a["factory"]), int(a["turrets"]), a.get("kind")))
         if k == "wall": return self._g(W.amuralla(self.fab(a["factory"]), 1 if a.get("layers") is None else a["layers"]))
@@ -564,11 +574,11 @@ class Partida:
             if (n := {q or "the rest of the base": z for q, L in C.items() if (z := sum((e.get("tick") or 0) > t0 for e in L))}): r += f" WARNING: during this repair, {sum(n.values())} more piece{'s were' if sum(n.values()) != 1 else ' was'} destroyed: {', '.join(f'{q} {z}' for q, z in sorted(n.items(), key=lambda q: -q[1])[:12])}{f' and {len(n) - 12} more' if len(n) > 12 else ''}."
             return r
         if k == "dismantle": return W.desmonta(self.fab(a["factory"]))
-        if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"])))
+        if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"]), *args_zona))
         if k == "train": return self._g(W.tren([self.fab(q) for q in str(a["from"]).upper().replace("AND", ",").replace(",", " ").split()] or [self.fab("")], None if a["near"].strip().lower() in ("base", "center", "centre", "") else self.fab(a["near"])))
-        if k == "power_plant": return self._g(W.central(a["mw"], a.get("kind") or "steam"))
-        if k == "refinery": return self._g(W.refineria(a["refineries"]))
-        if k == "silo": return self._g(W.silo())
+        if k == "power_plant": return self._g(W.central(a["mw"], a.get("kind") or "steam", *args_zona))
+        if k == "refinery": return self._g(W.refineria(a["refineries"], *args_zona))
+        if k == "silo": return self._g(W.silo(*args_zona))
         if k == "launch":
             n = self.fab(a["factory"])
             if not W.F[n].get("silo"): raise NoSePuede(f"{n} is not a rocket silo")
@@ -580,7 +590,7 @@ class Partida:
             if cuenta() <= antes: raise NoSePuede(f"{n} started its launch, but no launch was counted within two minutes")
             return f"LAUNCHED: {n} launched a rocket." + (" The game is won." if not antes else "")
         if k == "requirements" and self.C.id(a["item"]) == "rocket-part": return self.C.requisitos(a["item"], a["per_min"], a.get("available"))
-        if k == "labs": return self._g(W.laboratorios(a["count"], self.corre))
+        if k == "labs": return self._g(W.laboratorios(a["count"], self.corre, *args_zona))
         if k == "connect":
             it = self.item(a["item"]); to = a["to"].strip(); low = to.lower(); lab = low.startswith("lab"); stk = low in ("stock", "chest", "chests"); d = self.W.J(ESTADO) if lab else {}; t = self._linea(it, "labs" if lab else "stock" if stk else self.fab(to), self.fab(a["from"]) if a.get("from") else None); v, w, tot = self.ritmo(d)
             if lab and tot and w == tot == d_(d.get("packs")).get(it.replace("-science-pack", ""), 0): t += f" All {tot} labs were already working and had this science, so more of it does not make research faster by itself: it lasts longer, or lets you feed more labs."
@@ -638,15 +648,16 @@ class Partida:
                 if antes: raise NoSePuede(f"{antes.rstrip()} Nothing there could take {it} after crafting; what was crafted stays in stock")
                 raise NoSePuede(f"there is no {it} in stock" + (": gather it first" if it in self.C.d["crudos"] else ": make it first with craft" if self.C.recetas(it) else "") if not W.mod("materiales").get(it) else f"nothing there takes {it}")
             if f and f["clase"] == "train": f["fuel"] = it; W.guarda()
+            q0 = W.mod("materiales"); q0 = (q0 if isinstance(q0, dict) else {}).get(it, 0)      # lo que queda al terminar de meterlo: mientras pasa el rato llega más
             tiempo = self._cobra_tiempo()
             if not tiempo: self.corre(.05)          # unos segundos, para que el estado ya lo cuente
             q = W.mod("materiales"); q = (q if isinstance(q, dict) else {}).get(it, 0)
-            fin = (f" You asked for {a['count']}: " + ((f"they are full, {q} {it} stay in stock." if q else "they are full now, 0 left in stock.") if r.get("llena") else f"there was no more in stock{f' ({q} {it} in stock now)' if q else ''}.")) if r["n"] < a["count"] else f" {q} left in stock."
+            fin = (f" You asked for {a['count']}: " + ((f"they are full, {q} {it} stay in stock." if q else "they are full now, 0 left in stock.") if r.get("llena") else (f"nothing there could take the other {q0} {it} in stock now." if q0 else "there was no more in stock" + (f"; {q} {it} have reached it since then." if q else ".")))) if r["n"] < a["count"] else f" {q} left in stock."
             cambio = " Swapped magazines and returned " + ", ".join(f"{n} {i}" for i, n in dev.items()) + " to stock." if (dev := d_(r.get("devuelto"))) else ""
             if r.get("sin_sitio"): fin = " There was no room in stock for all the magazines to replace."
             return f"{antes}FED {r['n']} {it} by hand into {r['sitios']} machine{'s' * (r['sitios'] != 1)}." + cambio + fin + tiempo
         if k == "research":
-            r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table(%s)) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then o[#o+1]=n..": it is not researched with science, it is unlocked by doing something" elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % texto_lua(a["names"])); return "Research: " + r
+            r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table(%s)) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then local g=t.prototype.research_trigger local u={} for _,x in pairs(g.entities or {g.item or g.entity or g.fluid}) do u[#u+1]=type(x)=="table" and x.name or tostring(x) end local m={} for p,q in pairs(t.prerequisites) do if not q.researched then m[#m+1]=p end end o[#o+1]=n..": science does not research it, it unlocks by itself when you do this: "..g.type:gsub("-"," ").." "..(g.count or 1).." "..table.concat(u," or ")..(#m>0 and ", after "..table.concat(m,", ") or "") elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % texto_lua(a["names"])); return "Research: " + r
         if k == "answer":
             mal, m = self.comprueba(); d = self.W.J(ESTADO); d["sin_sitio"] = self._sin_sitio(d) if d_(d.get("labs")) and d_(d.get("gasta")) else []; cola = self.prevision(d)[1] if d_(d.get("labs")) else []
             v0, w0, n0 = self.ini or (0, 0, 0); v, w, n = self.ritmo(d); igual = v0 > 0 and v < 1.02 * v0
@@ -796,6 +807,19 @@ class Partida:
         H = getattr(self, "H", None)
         if not H or not H.hechas or len(H.hechas) >= len(H.lista): return ""
         return f" Order in progress: {len(H.hechas)} of {len(H.lista)} factories designed ({', '.join(sorted(H.hechas))}), none of them on the map yet. {H._toca()} Send \"build\" for it; they are placed together after the last one."
+    def _zona_obra(self, valor):
+        if valor is None: return None
+        s = valor.strip().lower() if isinstance(valor, str) else ""
+        if s == "base": return ZonaObra(tuple(self.W.centro()))
+        lados = {"north": (1, -1), "south": (1, 1), "east": (0, 1), "west": (0, -1)}
+        if s in lados: return self.W.borde_obra(*lados[s])
+        if re.fullmatch(r"f\d+", s):
+            a, b, c, d = self.W.F[self.fab(s)]["caja"]; return ZonaObra(((a + c) / 2, (b + d) / 2))
+        num = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+        if q := re.fullmatch(rf"({num})\s*,\s*({num})", s):
+            p = tuple(map(float, q.groups()))
+            if all(map(math.isfinite, p)): return ZonaObra(p)
+        raise NoSePuede('near accepts a construction name, base, north, south, east, west, or a point "x,y"')
     def fab(self, n):
         n = str(n).strip().upper()
         if n not in self.W.F: raise NoSePuede(f"unknown construction {n}; you have {', '.join(self.W.F) or 'none'}.{self.a_medias()}".rstrip("."))

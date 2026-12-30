@@ -77,7 +77,7 @@ class Planoteca:
             l.append(f"- \"{p['n']}\": {p['w']}x{p['h']} tiles, {p['k']} pieces ({', '.join(f'{n} {i}' for i, n in q)}{'...' if len(p['piezas']) > 7 else ''})." + (f" Makes {por(sal)}." if sal else "") + (f" Takes {por(ent)}." if ent else "") + (" It has furnaces: they smelt whatever you bring." if duda else "") + (f" LOCKED for now: {', '.join([*mal, *sin][:6])}." if mal or sin else ""))
         return "Blueprints made by the player. They are designs that work, also with machines of mods; place_blueprint puts one on the map, paid from the stock:\n" + "\n".join(l) + (f"\n{len(P) - 40} more." if len(P) > 40 else "") + (f"\nCould not be read: {', '.join(malos)}." if malos else "")
 
-    def coloca_plano(self, nombre, junto="base"):
+    def coloca_plano(self, nombre, junto="base", zona=None):
         from .mundo import NoSePuede
         c = () if junto.lower() == "base" else [((q[0] + q[2]) / 2, (q[1] + q[3]) / 2) for q in [self.F[junto]["caja"]]]
         P, _ = self.planos(); N = {p["n"].lower(): p for p in P}; k = nombre.strip().strip('"').lower()
@@ -89,7 +89,8 @@ class Planoteca:
         g, prepara, cobra = self._paga(coste); textos = self._textos(); giro, r, porque = 0, None, "no free place of that size"
         for _ in range(2):
             w, h = (p["h"], p["w"]) if giro % 8 else (p["w"], p["h"])
-            for x, y in self.sitios(w, h, c)[:6]:
+            sitios = self.sitios_en_zona(zona, (-22, -4, w + 4, h + 4), (-1, -1, w + 1, h + 1)) if zona else self.sitios(w, h, c)[:6]
+            for x, y in sitios:
                 r = self.mod("pon_plano", textos=textos, nombre=p["n"], x=x, y=y, dir=giro)
                 if not r.get("mal"): break
                 porque = "; ".join(r["mal"])[:300]; r = None
@@ -113,7 +114,7 @@ class Planoteca:
             else: t_ = ""
         else: t_ = ""
         if not any("pole" in e["name"] or e["name"] == "substation" for e in L) and not self.sin_luz(n): self.F[n]["conectado"].append("power"); self.guarda()
-        t = f"PLACED: {n} is the player's blueprint \"{p['n']}\"" + (f", turned so that its output faces east" if giro else "") + f", with {len(L)} pieces, {self.donde(n)}." + (f" It makes {item}, up to {sal[item]:.0f}/min with everything it takes." if fabrica else "")
+        t = f"PLACED: {n} is the player's blueprint \"{p['n']}\"" + (f", turned so that its output faces east" if giro else "") + f", with {len(L)} pieces, {self.donde(n, zona)}." + (f" It makes {item}, up to {sal[item]:.0f}/min with everything it takes." if fabrica else "")
         una = [b["items"][0] for b in bocas if len(b["items"]) == 1 and b["items"] != ["?"]]
         if una: t += f" Belts to connect: {', '.join(dict.fromkeys(una))}."
         if any(b["items"] == ["?"] for b in bocas): t += " It has input belts that lead to furnaces: connect the ore you want to them."
