@@ -1882,6 +1882,50 @@ def con_juego(J, mira):
         mira("rechazo tras deshacer: dice lo que se fabricó", rg_.startswith("NOT DONE: no room") and "stays in stock: 2 iron-chest" in rg_, rg_[:500])
     finally:
         W.__dict__.pop("conecta", None); W.F.clear(); W.F.update(Fg_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-20,%d-20},{%d+20,%d+20}},force="player"}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % ((qx_, qy_) * 2)); J.C.refresca()
+    # LABS: si no caben todos juntos, pone el bloque más grande que quepa y dice cuántos faltan; si no cabe ninguno, da el paso siguiente
+    from factorio_ia.mundo import NoSePuede as NS_
+    bl_ = W._bloque_labs; ju_ = W._junto; lz_ = W.luz; Fl_ = dict(W.F); pr_ = []
+    def bloque_(n, nom, *q):
+        pr_.append(n)
+        if n > tope_: raise NS_("no free ground for a lab block with at least three belts")
+        k = W.nueva(clase="labs", item="research", por_min=n, caja=[int(x), int(y), int(x) + 1, int(y) + 1], piezas=[]); return "PLACED", {"lab": n}
+    try:
+        W._bloque_labs = bloque_; W._junto = lambda *q, **z: ([], 0); W.luz = lambda *q, **z: ("", {}); tope_ = 10
+        try: t_, g_ = W.laboratorios(20)
+        except NS_ as e: t_, g_ = str(e), {}
+        mira("labs: pone los que caben juntos y dice cuántos faltan", g_.get("lab") == 10 and pr_ == [20, 15, 10] and "Only 10 of the 20" in t_ and "other 10" in t_, (t_[:400], pr_))
+        tope_ = 0; r_ = J.ejecuta({"action": "labs", "count": 20}); mira("labs: sin sitio para ninguno, dice qué hacer", r_.startswith("NOT DONE: ") and "not even for 5 labs" in r_ and "near" in r_ and ".." not in r_ and "The other" not in r_, r_[:400])
+    finally:
+        for k_ in ("_bloque_labs", "_junto", "luz"): W.__dict__.pop(k_, None)
+        W.F.clear(); W.F.update(Fl_); W.guarda()
+    # DUDAS: lo que se paga dice cuánto queda, y la lista de tecnologías no confunde la ciencia con la tecnología del mismo nombre
+    g_ = {"iron-plate": 3, "wood": 1}; T_ = W.mod("materiales") or {}; rp_ = J._g(("PLACED: x.", g_)); mira("pago: dice lo que queda de cada cosa", rp_ == f"PLACED: x. Paid: 3 iron-plate, 1 wood. Left in stock of those: {T_.get('iron-plate', 0)} iron-plate, {T_.get('wood', 0)} wood." and J._g(("x", {})) == "x", rp_)
+    W.L('local f=game.forces.player f.research_queue={} f.technologies["automation"].researched=false rcon.print(1)')
+    try: et_ = J.estado()
+    finally: W.L('game.forces.player.technologies["automation"].researched=true rcon.print(1)')
+    mira("estado: las tecnologías van por los paquetes que gastan", "- use automation packs: " in et_ and "automation x10" in et_, [q for q in et_.split("\n") if " packs: " in q or "Technologies" in q][:5])
+    import tempfile as tf_, pathlib as pl_; from factorio_ia import herramientas as he_
+    va_, he_.AVISOS = he_.AVISOS, pl_.Path(tf_.mkdtemp()) / "avisos.jsonl"
+    try: he_.guarda_sospecha("p", 1, ["cambia de opinión 15 veces"], [{"accion": {"action": "wait"}, "resultado": "r", "pensado": "INICIO" + "a" * 20000}], "corte"); av_ = json.loads(he_.AVISOS.read_text(encoding="utf-8"))
+    finally: he_.AVISOS = va_
+    mira("corte: se guarda el pensamiento entero", len(av_["pensado"]) == 20006 and av_["pensado"].startswith("INICIO"), len(av_["pensado"]))
+    # INVESTIGA: research dice cuánto tarda y qué paquetes faltan, y el estado dice lo que ha terminado y lo que abre
+    n_ = ("automation", "assembling-machine-1"); W.L('local f=game.forces.player f.research_queue={} f.technologies["automation"].researched=false rcon.print(1)'); J.estado()
+    lb_ = W.L(S + 'rcon.print(s.count_entities_filtered{force=f,type="lab"})'); ri_ = J.ejecuta({"action": "research", "names": [n_[0]]})
+    mira("research: dice cuánto tarda o que no hay laboratorios", (" min (" in ri_ and ("must reach them" in ri_ or "just wait" in ri_)) if lb_ != "0" else "no labs yet" in ri_, (lb_, ri_[:600]))
+    W.L('local t=game.forces.player.technologies["%s"] t.researched=true rcon.print(1)' % n_[0]); e1_ = J.estado(); e2_ = J.estado()
+    mira("estado: dice lo que ha terminado y lo que abre, una sola vez", "FINISHED since your last status: " in e1_ and n_[0] in e1_ and n_[1] in e1_ and "FINISHED since" not in e2_, [q for q in e1_.split("\n") if "Research" in q or "FINISHED" in q])
+    # con un laboratorio de verdad: el tiempo que anuncia es el que tarda
+    lx_, ly_ = int(x) + 900, int(y) + 100
+    W.L(S + 's.request_to_generate_chunks({%d,%d},1) s.force_generate_chunk_requests() for _,e in pairs(s.find_entities{{%d-15,%d-15},{%d+15,%d+15}}) do if e.type~="character" then e.destroy() end end local t={} for i=-15,15 do for j=-15,15 do t[#t+1]={name="grass-1",position={%d+i,%d+j}} end end s.set_tiles(t) local q=f.technologies["automation"] q.researched=false f.research_queue={} local l=s.create_entity{name="lab",position={%d+.5,%d+.5},force=f} l.insert{name="automation-science-pack",count=4} s.create_entity{name="electric-energy-interface",position={%d+5,%d+5},force=f} s.create_entity{name="medium-electric-pole",position={%d+2.5,%d+2.5},force=f} rcon.print(1)' % ((lx_, ly_) * 7))
+    try:
+        J.estado(); r1_ = J.ejecuta({"action": "research", "names": ["automation"]})
+        mira("research: con pocos paquetes dice cuántos faltan", "6 automation-science-pack more must reach them" in r1_ and "1 lab," in r1_, r1_)
+        W.L(S + 'local l=s.find_entity("lab",{%d+.5,%d+.5}) l.insert{name="automation-science-pack",count=6} rcon.print(1)' % (lx_, ly_)); r2_ = J.ejecuta({"action": "research", "names": ["automation"]}); m_ = float(re.search(r"automation (\d+\.\d) min", r2_)[1])
+        J.corre(max(.1, m_ - .3)); a_ = W.L('rcon.print(tostring(game.forces.player.technologies["automation"].researched))'); J.corre(.5); b_ = W.L('rcon.print(tostring(game.forces.player.technologies["automation"].researched))'); e3_ = J.estado()
+        mira("research: el tiempo que anuncia es el que tarda, y el estado lo dice al acabar", "just wait" in r2_ and (a_, b_) == ("false", "true") and "FINISHED since your last status: automation (unlocks" in e3_, (r2_, m_, a_, b_, [q for q in e3_.split("\n") if "FINISHED" in q]))
+    finally:
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-15,%d-15},{%d+15,%d+15}},force=f}) do if e.type~="character" then e.destroy() end end f.research_queue={} f.technologies["automation"].researched=true rcon.print(1)' % ((lx_, ly_) * 2)); J.C.refresca(); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

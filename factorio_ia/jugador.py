@@ -238,6 +238,7 @@ class Partida:
         mano = self.W.mod("mano")
         if mano["segundos"] >= 120:
             largos = ", ".join(f"{i} {mano['hechas'][i]:.0f}" for i, _ in Counter(mano["tiempos"]).most_common(4)); l.append(f"Hand crafting in the last hour: {mano['segundos'] / 60:.0f} min ({largos}).")
+        if (n_t := self._terminadas()): l.append(n_t)
         l.append(f"Research: {d['inv'][0]} at {d['inv'][1]}%; queue: {', '.join(l_(d['cola'])) or 'empty'}." if d.get("inv") else "Research: NOTHING is being researched; the queue is empty.")
         labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else "Labs: none.")
         if tot and d_(d.get("gasta")):
@@ -246,7 +247,7 @@ class Partida:
         if d.get("inv") and tot: l += self.limite(d)
         if d.get("inv"): l.append(f"Sciences that the queued research uses: {', '.join(d_(d['gasta']))}.")
         if tot and (pre := self.prevision(d)[0]): l += pre.split("\n")
-        l.append("Technologies available now, by the science they need:"); l += [f"- {k}: {', '.join(v)}" for k, v in d_(d["tec"]).items()] or ["- none"]
+        l.append("Technologies available now to research, grouped by the science packs they use up (x10 = 10 packs of each):"); l += [f"- use {k.replace('+', ' + ')} packs: {', '.join(v)}" for k, v in d_(d["tec"]).items()] or ["- none"]
         cf = self.C.d.get("con_fluido") or {}; d["hacer"] = [h + (" [no tool of yours can do this]" if h.startswith(tuple(f"{h.split(' (')[0]} (mine-entity {n} {o})" for o in cf for n in [h.split("mine-entity ")[-1].split(" ")[0]])) else "") for h in l_(d["hacer"])]      # menas que piden un fluido: mine no las saca
         if l_(d["hacer"]): l.append("Technologies unlocked by doing something: " + ", ".join(d["hacer"]))
         l.append("Production (made / used per minute, last 10 min): " + ("; ".join(f"{a} {b}/{c}" for a, b, c in l_(d["flujo"])[:38]) or "nothing"))
@@ -436,7 +437,7 @@ class Partida:
                     recorta("Other working constructions", "Other working constructions (unconnected output or junctions): ", sueltas, ", ", "." + ("" if breves or medias else ver), cero=f"Other working constructions: {len(sueltas)}." + ("" if breves or medias else ver))
             if pasa() and d_(d["tec"]):
                 tk = {f"- {k}: " for k in d["tec"]}; l[:] = [q for q in l if not any(q.startswith(p) for p in tk)]
-                it_t = [f"{k}: {', '.join(v[:2])}" + (f" and {len(v) - 2} more" if len(v) > 2 else "") for k, v in d["tec"].items()]
+                it_t = [f"use {k} packs: {', '.join(v[:2])}" + (f" and {len(v) - 2} more" if len(v) > 2 else "") for k, v in d["tec"].items()]
                 cambia("Technologies available now", "Technologies available: " + "; ".join(it_t) + ".")
                 recorta("Technologies available:", "Technologies available: ", it_t, "; ", ".", cero=f"Technologies available: {sum(map(len, d['tec'].values()))} across {len(it_t)} science groups.")
             if pasa():
@@ -446,7 +447,7 @@ class Partida:
             if pasa() and l_(d["hacer"]): recorta("Technologies unlocked by doing something:", "Technologies unlocked by doing something: ", l_(d["hacer"]), ", ", ".", cero=f"Technologies unlocked by doing something: {len(d['hacer'])}.")
             if pasa() and (i := next((i for i, q in enumerate(l) if q.startswith("Forecast of the queue")), None)) is not None and ". Total " in l[i]: l[i] = "Forecast of the queue: " + l[i].split(". Total ", 1)[1]
             if pasa() and (i := next((i for i, q in enumerate(l) if q.startswith("Packs for the whole queue: ")), None)) is not None: recorta("Packs for the whole queue:", "Packs for the whole queue: ", l[i].split(": ", 1)[1].rstrip(".").split("; "), "; ", ".", cero="Packs for the whole queue: omitted here.")
-            if pasa() and (i := next((i for i, q in enumerate(l) if q.startswith("Science per minute, ")), None)) is not None: recorta("Science per minute,", "Science per minute: ", l[i].split(": ", 1)[1].rstrip(".").split("; "), "; ", ".", cero="Science per minute: omitted here.")
+            if pasa() and (i := next((i for i, q in enumerate(l) if q.startswith("Science per minute, ")), None)) is not None and (Z_ := re.findall(r"([\w-]+): (\d+) made.*?current technology uses (\d+)", l[i])): l[i] = "Science per minute, made / used with all labs working: " + "; ".join(f"{k} {a}/{b}" for k, a, b in Z_) + "."      # los mensajes mandan compararlo: no se quita nunca
             if pasa() and G: recorta("Destroyed and NOT marked", "Destroyed and NOT marked (no ore left): ", [f"{n or 'rest of the base'} {len(L)}" for n, L in G.items()], ", ", ".", cero=f"Destroyed and NOT marked (no ore left): {sum(map(len, G.values()))} pieces.")
             if pasa() and C:
                 nc = sum(bool(k) for k in C)
@@ -667,7 +668,7 @@ class Partida:
             if r.get("sin_sitio"): fin = " There was no room in stock for all the magazines to replace."
             return f"{antes}FED {r['n']} {it} by hand into {r['sitios']} machine{'s' * (r['sitios'] != 1)}." + cambio + fin + tiempo
         if k == "research":
-            r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table(%s)) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then local g=t.prototype.research_trigger local u={} for _,x in pairs(g.entities or {g.item or g.entity or g.fluid}) do u[#u+1]=type(x)=="table" and x.name or tostring(x) end local m={} for p,q in pairs(t.prerequisites) do if not q.researched then m[#m+1]=p end end o[#o+1]=n..": science does not research it, it unlocks by itself when you do this: "..g.type:gsub("-"," ").." "..(g.count or 1).." "..table.concat(u," or ")..(#m>0 and ", after "..table.concat(m,", ") or "") elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % texto_lua(a["names"])); return "Research: " + r
+            r = W.L('''local f=game.forces.player local o,d={},{} local v=f.research_queue f.research_queue={} for _,n in pairs(helpers.json_to_table(%s)) do local t=f.technologies[n] if not t then o[#o+1]=n..": does not exist" elseif t.researched then o[#o+1]=n..": already researched" elseif t.prototype.research_trigger then local g=t.prototype.research_trigger local u={} for _,x in pairs(g.entities or {g.item or g.entity or g.fluid}) do u[#u+1]=type(x)=="table" and x.name or tostring(x) end local m={} for p,q in pairs(t.prerequisites) do if not q.researched then m[#m+1]=p end end o[#o+1]=n..": science does not research it, it unlocks by itself when you do this: "..g.type:gsub("-"," ").." "..(g.count or 1).." "..table.concat(u," or ")..(#m>0 and ", after "..table.concat(m,", ") or "") elseif not f.add_research(n) then local m={} for p,q in pairs(t.prerequisites) do if not q.researched and not d[p] then m[#m+1]=p end end if #f.research_queue>=7 then o[#o+1]=n..": not queued, the queue holds 7 at most and is full" elseif #m>0 then o[#o+1]=n..": refused, first research or queue "..table.concat(m,", ") else o[#o+1]=n..": refused by the game" end else d[n]=true o[#o+1]=n..": queued" end end if #f.research_queue==0 then f.research_queue=v o[#o+1]="nothing queued, the previous queue stays" end rcon.print(table.concat(o,"; "))''' % texto_lua(a["names"])); return "Research: " + r + (self._tarda() if ": queued" in r else "")
         if k == "answer":
             mal, m = self.comprueba(); d = self.W.J(ESTADO); d["sin_sitio"] = self._sin_sitio(d) if d_(d.get("labs")) and d_(d.get("gasta")) else []; cola = self.prevision(d)[1] if d_(d.get("labs")) else []
             v0, w0, n0 = self.ini or (0, 0, 0); v, w, n = self.ritmo(d); igual = v0 > 0 and v < 1.02 * v0
@@ -814,6 +815,25 @@ class Partida:
             if not f or "no belt carries it" not in str(e): raise
             if (faltan := [x for x in [*self.W.entradas(self.W.F[f]), "power"] if x not in self.W.F[f]["conectado"]]): raise NoSePuede(f"the belt of {f}, which makes {it}, is still empty because {f} needs: {', '.join(faltan)}. Connect that first, and then this line")
         m = self.corre(2); return self._g(conecta()) + f" ({m:.0f} minutes passed first, so that the belt of {f} had {it} on it.)"
+    _tec_vistas = None
+    def _terminadas(self):
+        """Tecnologías acabadas desde el último estado y lo que abren: una cola vacía no dice si se terminó o si falló."""
+        T = d_(self.W.J('''local o={} for n,t in pairs(game.forces.player.technologies) do if t.researched then local r={} for _,e in pairs(t.prototype.effects or {}) do if e.type=="unlock-recipe" then r[#r+1]=e.recipe end end o[n]=table.concat(r,", ") end end rcon.print(helpers.table_to_json(o))'''))
+        antes, self._tec_vistas = self._tec_vistas, set(T)
+        N = sorted(set(T) - antes) if antes is not None else []
+        if not N: return ""
+        q = "; ".join(n + (f" (unlocks {T[n]})" if T[n] else "") for n in N[:6]) + (f"; and {len(N) - 6} more" if len(N) > 6 else "")
+        return f"Technologies FINISHED since your last status: {q}."
+    def _tarda(self):
+        """Cuánto tarda lo que se acaba de poner en cola, para no tener que adivinar la espera."""
+        d = self.W.J('''local f,s=game.forces.player,game.surfaces.nauvis local o={n=0,v=0,q={},p={}} local L=s.find_entities_filtered{force=f,type="lab"} o.n=#L for _,e in pairs(L) do o.v=o.v+e.prototype.get_researching_speed(e.quality)*(1+(e.speed_bonus or 0)) for _,i in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do o.p[i.name]=(o.p[i.name] or 0)+i.count end end
+         for k,t in pairs(f.research_queue) do local c={} for _,i in pairs(t.research_unit_ingredients) do c[i.name]=i.amount end local u=t.research_unit_count*(1-(k==1 and f.research_progress or t.saved_progress or 0)) o.q[k]={t.name,u,u*t.research_unit_energy/3600,c} end rcon.print(helpers.table_to_json(o))''')
+        if not d["n"]: return ". You have no labs yet, so nothing is researched until you place some"
+        if not d["v"] or not l_(d["q"]): return ""
+        F, P = [], d_(d["p"])
+        for n, u, e, c in l_(d["q"]): F.append(f"{n} {max(.1, e / d['v']):.1f} min ({', '.join(f'{u * k:.0f} {i}' for i, k in c.items())})")
+        n, u, e, c = d["q"][0]; falta = [f"{u * k - P.get(i, 0):.0f} {i}" for i, k in c.items() if P.get(i, 0) < u * k - 1e-6]
+        return f". Time at the full speed of your {d['n']} lab{'s' * (d['n'] != 1)}, with electricity and all the packs: {'; '.join(F)}. " + (f"The labs hold too few packs to finish {n}: {', '.join(falta)} more must reach them" if falta else f"The labs already hold every pack {n} needs, so just wait; the next status says when it is finished")
     def a_medias(self):
         """Un pedido de varias fábricas con algunas ya diseñadas: todavía no hay nada en el mapa."""
         H = getattr(self, "H", None)
@@ -836,5 +856,6 @@ class Partida:
         n = str(n).strip().upper()
         if n not in self.W.F: raise NoSePuede(f"unknown construction {n}; you have {', '.join(self.W.F) or 'none'}.{self.a_medias()}".rstrip("."))
         return n
-    @staticmethod
-    def _g(r): return r[0] + (" Paid: " + ", ".join(f"{n} {i}" for i, n in r[1].items()) + "." if r[1] else "")
+    def _g(self, r):
+        if not r[1]: return r[0]
+        T = d_(self.W.mod("materiales")); return r[0] + " Paid: " + ", ".join(f"{n} {i}" for i, n in r[1].items()) + ". Left in stock of those: " + ", ".join(f"{T.get(i, 0)} {i}" for i in r[1]) + "."

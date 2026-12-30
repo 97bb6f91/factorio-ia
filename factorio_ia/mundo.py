@@ -2716,7 +2716,7 @@ class Mundo(Planoteca, Trenes):
         cuantos = max(1, min(20, int(cuantos))); L = self.J('''local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",name="lab"}) do local k={} for _,c in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do k[#k+1]=c.name end o[#o+1]={e.position.x,e.position.y,k} end rcon.print(helpers.table_to_json(o))''')
         L = L if isinstance(L, list) else []; nom, cable, zona = self.poste()
         args_zona = (zona_obra,) if zona_obra else ()
-        if not L: return self._bloque_labs(cuantos, nom, *args_zona)
+        if not L: t, g, cabe = self._labs_que_quepan(cuantos, nom, *args_zona); return t + self._otros_labs(cuantos, cabe), g
         hechas, _, puestas = self._ciencias_labs(); usan = hechas | puestas | {i for l in L for i in l_(l[2])}
         # Al lado de los que hay solo si el vecino tiene todas las ciencias: cada uno recibe nada más que lo que tenga su vecino.
         llenos = [l for l in L if usan <= set(l_(l[2]))]
@@ -2726,7 +2726,7 @@ class Mundo(Planoteca, Trenes):
             t.append(f"PLACED: {n} adds {hechos} labs next to the ones there were; arms pass them the science packs of their neighbour" + (f" ({', '.join(sorted(usan))})" if usan else "") + ". They have power.")
         if hechos < cuantos:              # los demás, en un bloque aparte con todas las ciencias
             try:
-                _, g = self._bloque_labs(cuantos - hechos, nom, *args_zona); gasto.update(g); n = next(reversed(self.F)); van, no = [], []
+                pide = cuantos - hechos; _, g, cabe = self._labs_que_quepan(pide, nom, *args_zona); gasto.update(g); n = next(reversed(self.F)); van, no = [], []
                 try: gasto.update(self.luz(n)[1]); luz = "with power"
                 except NoSePuede as e: luz = f"WITHOUT power ({e})"
                 self.instante()
@@ -2749,10 +2749,10 @@ class Mundo(Planoteca, Trenes):
                 no = [f"{i} ({e})" for i, e in no]; luz += f" ({corrido:.0f} minutes passed to fill the belts)" if corrido else ""
                 cintas = self.F[n].get("bocas_labs", ())
                 sitio = " " + self.donde(n, zona_obra) if zona_obra else ""
-                t.append(f"PLACED: {n} is a separate block of {cuantos - hechos} labs{sitio}, {luz}" + (f", with room for {2 * len(cintas)} sciences" if cintas else "") + f". Sciences connected to it: {', '.join(van) or 'none'}." + (f" NOT connected: {'; '.join(no)}. Its labs cannot research technologies that need them until they arrive. Use connect to {n} for those packs." if no else ""))
+                t.append(f"PLACED: {n} is a separate block of {cabe} labs{sitio}, {luz}" + (f", with room for {2 * len(cintas)} sciences" if cintas else "") + f". Sciences connected to it: {', '.join(van) or 'none'}." + (f" NOT connected: {'; '.join(no)}. Its labs cannot research technologies that need them until they arrive. Use connect to {n} for those packs." if no else "") + self._otros_labs(pide, cabe))
             except NoSePuede as e:
                 if zona_obra: raise
-                t.append(f"The other {cuantos - hechos} do not fit: {e}.")
+                t.append(f"{'The other ' if hechos else ''}{cuantos - hechos} labs could not be placed: {str(e).rstrip('.')}" + ("." if hechos else ""))
         if not gasto: raise NoSePuede(" ".join(t) or "no free ground next to the labs with power in reach")
         return " ".join(t), dict(gasto)
 
@@ -2781,6 +2781,17 @@ class Mundo(Planoteca, Trenes):
                         c = min(C, key=lambda c: math.dist(c, (ix, iy))); po = [{"name": nom, "x": c[0], "y": c[1], "dir": 0}]; P.append([*c, 0, cable, zona, 1]); M.lleno.add((math.floor(c[0]), math.floor(c[1])))
                     ents += [{"name": "lab", "x": nx, "y": ny, "dir": 0}, {"name": "inserter", "x": ix, "y": iy, "dir": (d + 8) % 16}] + po; M.lleno |= cel | {ci}; hechos += 1; heapq.heappush(cola, (k, hondo + 1, nx, ny)); break
         return ents, hechos
+
+    @staticmethod
+    def _otros_labs(pide, cabe): return f" Only {cabe} of the {pide} fit together: send labs again for the other {pide - cabe}, and they go to another place." if cabe < pide else ""
+    def _labs_que_quepan(self, pide, nom, zona=None):
+        """El bloque pedido o, si juntos no caben, el más grande que quepa: (texto, gasto, cuántos)."""
+        tallas = [pide] if zona or pide <= 4 else [pide, *sorted({max(4, pide * k // 4) for k in (3, 2, 1)} - {pide}, reverse=True)]
+        for cabe in tallas:
+            try: return (*self._bloque_labs(cabe, nom, *((zona,) if zona else ())), cabe)
+            except NoSePuede as e:
+                if zona or "no free ground" not in str(e): raise
+                if cabe == tallas[-1]: raise NoSePuede(f"{e}, not even for {cabe} lab{'s' * (cabe != 1)}. Send labs with near (a point, a side of the base or a construction) to try farther away, or dismantle something to make room") from None
 
     def _bloque_labs(self, cuantos, nom, zona=None):
         """Dos filas de laboratorios con sus cintas en medio. La segunda cinta llega desde abajo: así las dos tienen libres sus dos lados y caben cuatro ciencias."""

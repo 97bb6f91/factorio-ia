@@ -16,7 +16,7 @@ FORMA = {"search": '{"action":"search","text":"name"}', "requirements": '{"actio
 def guarda_sospecha(partida, turno, frases, jugadas, tipo=None):
     """Un aviso que el modelo pensó pero no mandó (o mandó sin contar qué pasó antes). No le gasta ninguna acción."""
     AVISOS.parent.mkdir(exist_ok=True); u = jugadas[-1]
-    with open(AVISOS, "a", encoding="utf-8") as f: f.write(json.dumps({"cuando": time.strftime("%Y-%m-%d %H:%M:%S"), "tipo": tipo or ("reporte" if u["accion"].get("action") == "report_issue" else "sospecha"), "partida": partida, "turno": turno, "frases": frases, "pensado": (u.get("pensado") or "")[-6000:] if tipo else "",
+    with open(AVISOS, "a", encoding="utf-8") as f: f.write(json.dumps({"cuando": time.strftime("%Y-%m-%d %H:%M:%S"), "tipo": tipo or ("reporte" if u["accion"].get("action") == "report_issue" else "sospecha"), "partida": partida, "turno": turno, "frases": frases, "pensado": u.get("pensado") or "",
         "historia": [{"accion": x["accion"], "resultado": x["resultado"][:6000]} for x in jugadas[-6:]]}, ensure_ascii=False, default=str) + "\n")
 
 def resumen_avisos(cuantos=15):
