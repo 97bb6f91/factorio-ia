@@ -735,9 +735,15 @@ class Partida:
         pide = {self.C.id(x) for m in mios for v in [hace[m].get("inputs") or []] for x in ([v] if isinstance(v, str) else v)} - set(hace) - {None}
         H.pide = (i, n, sorted((set(base) - set(mios)) | {x for x in pide if x in self.C.d["crudos"] or self.W.traible(x) == "flows"}))
         return f" Note: {', '.join(mios)} was in \"available\", but connect cannot bring it, so your own step for it is used."
+    def _sin_cortar(self, it, r):
+        """Empalmar un tubo puede dejar la red entera más larga de lo que admite el juego, y entonces no llega nada a nadie: se le pone su bomba en el acto."""
+        if it not in getattr(self.C, "d", {}).get("fluidos", ()): return r
+        try: b, m, g = self.W.acorta_tubos()
+        except NoSePuede as e: b, m, g = [], [str(e)], {}
+        return r[0] + "".join(f" This made the network too long, so it was fixed: {q}" for q in b) + "".join(f" WARNING: {q}; use repair." for q in m), dict(Counter(r[1]) + Counter(g))
     def _linea(self, it, a, de=None, ramal=False):
         """Conecta. Otra línea desde una fábrica nuestra recién puesta falla porque su cinta sigue vacía: si ya tiene todo, se la deja llenar y se repite."""
-        conecta = lambda: self.W.conecta(it, a, *([de] if de else []), **({"ramal": True} if ramal else {}))
+        conecta = lambda: self._sin_cortar(it, self.W.conecta(it, a, *([de] if de else []), **({"ramal": True} if ramal else {})))
         try: return self._g(conecta())
         except NoSePuede as e:
             f = next((n for n, f in self.W.F.items() if de in (None, n) and f["item"] == it and f["sale"] and n != a and (f.get("destino") or "labs" in f["conectado"])), None)

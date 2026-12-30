@@ -1599,6 +1599,12 @@ def con_juego(J, mira):
     finally:
         W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_v)
         W.F.clear(); W.F.update(Fv_); W.guarda(); hv1_ = W.mod("materiales") or {}; W.mod("cobra", q={k: hv1_[k] - hv0_.get(k, 0) for k in cosas_ if hv1_.get(k, 0) > hv0_.get(k, 0)}); J.C.refresca(); W.caidos()
+    # RED DEMASIADO LARGA: connect le pone la bomba en el acto, lo dice y lo cobra; con lo que va por cinta no mira nada
+    cn_, ac_ = W.conecta, W.acorta_tubos; vis_ = []
+    try:
+        W.conecta = lambda it, a, *r, **k: ("CONNECTED: x.", {"pipe": 3}); W.acorta_tubos = lambda: vis_.append(1) or (["the petroleum-gas pipe network of F1, longer than 320 tiles (1 pump at 1,1, so it flows again)."], [], {"pump": 1})
+        l1_ = J._linea("petroleum-gas", "F1"); n1_ = len(vis_); l2_ = J._linea("iron-plate", "F1"); mira("tubos: connect no deja una red más larga de lo que admite el juego", n1_ == 1 and len(vis_) == 1 and "1 pump at 1,1" in l1_ and "1 pump" in l1_.split("Paid:")[1] and "3 pipe" in l1_.split("Paid:")[1] and "pump" not in l2_, (l1_, l2_, n1_))
+    finally: W.conecta, W.acorta_tubos = cn_, ac_
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
