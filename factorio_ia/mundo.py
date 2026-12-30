@@ -252,7 +252,7 @@ class Mundo(Planoteca, Trenes):
             T = self.mod("materiales"); hornos = min(8, sum((T if isinstance(T, dict) else {}).get(h, 0) for h in ("stone-furnace", "steel-furnace")))
             funde = [i for i in hecho if "smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"]]
             if falta: raise NoSePuede("not enough ready materials: missing " + ", ".join(f"{n:g} {i}" for i, n in falta.items()) + f"; making everything missing by hand would take {tot / 60:.0f} minutes (limit is {TOPE_MANO // 60} minutes per action" + (f", including smelting {', '.join(f'{hecho[i]:g} {i}' for i in funde)} in {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde else "") + ")" + self._esperar(falta))
-            raise NoSePuede(f"making the missing pieces by hand would take {tot / 60:.0f} minutes (limit is {TOPE_MANO // 60} minutes per action; it would craft {', '.join(f'{n:g} {i}' for i, n in Counter(hecho).most_common(5))})" + self._esperar(hecho))
+            raise NoSePuede(f"making the missing pieces by hand would take {tot / 60:.0f} minutes (limit is {TOPE_MANO // 60} minutes per action; it would craft {', '.join(f'{n:g} {i}' for i, n in Counter(hecho).most_common(5))})" + (self._esperar(hecho) or f". Craft part of it first in other actions, or have a factory of {max(hecho, key=hecho.get)} fill stock" if hecho else ""))
         sobra = self.sobra
         sale = {i: v for i in set(c) | set(sobra) if (v := c.get(i, 0) + sobra.get(i, 0) - g.get(i, 0)) > 0}
         toma = {i: v for i in g if (v := g[i] - c.get(i, 0) - sobra.get(i, 0)) > 0}
@@ -331,9 +331,11 @@ class Mundo(Planoteca, Trenes):
     nuevas = []; usa = usa_sale = None      # usa: la entrada reservada que se está conectando ahora; usa_sale: la salida que se conecta ahora
     minas_apartadas = (0, 0)
 
+    solo_normal = False      # mientras se repite con cinta normal una línea que no se podía pagar con la rápida
     def cintas_pagables(self):
         """Las cintas desbloqueadas, menos las que ni se hacen a mano ni están en el almacén."""
         C = tuple(self.C.cintas())
+        if self.solo_normal: return ("transport-belt",)
         if not set(C) - {"transport-belt"}: return C
         T = self.mod("materiales") or {}
         return tuple(c for c in C if c == "transport-belt" or T.get(c, 0) >= 100 or c not in self.cuentas({c: 100}, forzar=False)[3])

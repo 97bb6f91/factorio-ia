@@ -763,7 +763,16 @@ class Partida:
         return r[0] + "".join(f" This made the network too long, so it was fixed: {q}" for q in b) + "".join(f" WARNING: {q}; use repair." for q in m), dict(Counter(r[1]) + Counter(g))
     def _linea(self, it, a, de=None, ramal=False):
         """Conecta. Otra línea desde una fábrica nuestra recién puesta falla porque su cinta sigue vacía: si ya tiene todo, se la deja llenar y se repite."""
-        conecta = lambda: self._sin_cortar(it, self.W.conecta(it, a, *([de] if de else []), **({"ramal": True} if ramal else {})))
+        pide = lambda: self.W.conecta(it, a, *([de] if de else []), **({"ramal": True} if ramal else {}))
+        def conecta():
+            try: return self._sin_cortar(it, pide())
+            except NoSePuede as e:      # con la cinta rápida no se puede pagar: se prueba con la normal antes de rendirse
+                if not any(q in str(e) for q in ("not enough", "by hand would take")) or it in getattr(self.C, "d", {}).get("fluidos", ()) or not set(self.W.cintas_pagables()) - {"transport-belt"}: raise
+                self.W.solo_normal = True
+                try: t, g = pide()
+                except NoSePuede: raise e from None
+                finally: self.W.solo_normal = False
+                return t + (" It is laid with transport-belt because faster belts could not be paid or made in time." if "It is laid with transport-belt" not in t else ""), g
         try: return self._g(conecta())
         except NoSePuede as e:
             f = next((n for n, f in self.W.F.items() if de in (None, n) and f["item"] == it and f["sale"] and n != a and (f.get("destino") or "labs" in f["conectado"])), None)

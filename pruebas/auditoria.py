@@ -1650,6 +1650,21 @@ def con_juego(J, mira):
     finally:
         W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_v)
         W.F.clear(); W.F.update(Fv_); W.guarda(); hv1_ = W.mod("materiales") or {}; W.mod("cobra", q={k: hv1_[k] - hv0_.get(k, 0) for k in cosas_ if hv1_.get(k, 0) > hv0_.get(k, 0)}); J.C.refresca(); W.caidos()
+    # CINTA NORMAL SI LA RÁPIDA NO SE PUEDE PAGAR: connect repite con la normal, y solo entonces
+    from factorio_ia.mundo import NoSePuede; co_, cp_, vi_ = W.conecta, W.cintas_pagables, []
+    def falso_(it, a, *r, **k):
+        vi_.append(getattr(W, "solo_normal", False))
+        if a == "F1" and not vi_[-1]: raise NoSePuede("making the missing pieces by hand would take 23 minutes (limit is 15 minutes per action)")
+        if a == "F2": raise NoSePuede("making the missing pieces by hand would take 23 minutes (limit)" if not vi_[-1] else "otra cosa")
+        if a == "F3": raise NoSePuede("no free path")
+        return "CONNECTED: x.", {"transport-belt": 3}
+    try:
+        W.conecta = falso_; W.cintas_pagables = lambda: ("transport-belt", "fast-transport-belt"); r1_ = J.ejecuta({"action": "connect", "item": "iron-plate", "to": "labs"}) if False else J._linea("iron-plate", "F1"); a1_ = vi_[:]; vi_.clear(); rr_ = []
+        for q_ in ("F2", "F3"):
+            try: J._linea("iron-plate", q_)
+            except NoSePuede as e: rr_.append(str(e))
+        mira("cintas: si la rápida no se puede pagar, connect usa la normal y lo dice", a1_ == [False, True] and "transport-belt" in r1_.split("Paid")[0] and "23 minutes" in rr_[0] and rr_[1] == "no free path" and vi_ == [False, True, False] and not getattr(W, "solo_normal", False), (r1_, a1_, rr_, vi_))
+    finally: W.conecta, W.cintas_pagables = co_, cp_
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
