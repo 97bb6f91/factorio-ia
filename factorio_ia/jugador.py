@@ -41,7 +41,7 @@ class Partida:
     ini = None          # lo que investigaban los laboratorios la primera vez que se miraron
     def __init__(self):
         p = config.puerto("partida_rcon"); self.C = Consulta(p); self.T = Terreno(p); self.W = Mundo(self.C, self.T); self.W._corre = lambda *a, **k: self.corre(*a, **k); nuevo = self.W.mod("empieza").get("nuevo")
-        self.H = Herramientas(self.C); self.vel = config.lee()["partida"]["velocidad"]; self.avisado = False; self.obra = None; self.pausa()
+        self.H = Herramientas(self.C); self.H.cintas = self.cintas_pagables; self.vel = config.lee()["partida"]["velocidad"]; self.avisado = False; self.obra = None; self.pausa()
         if nuevo: self.corre(.05)          # el mapa explorado no aparece hasta que pasa algún instante
     def pausa(self): self.W.L("game.tick_paused=true rcon.print(1)")
 
@@ -458,6 +458,10 @@ class Partida:
         return f" The hand work took {m:.1f} minutes." if m else ""
 
     # --- lo que hace
+    def cintas_pagables(self):
+        """Las cintas con las que se puede diseñar: las desbloqueadas, menos las que ni se hacen a mano (la exprés lleva lubricante) ni están en el almacén."""
+        T = self.W.mod("materiales") or {}
+        return tuple(c for c in self.C.cintas() if c == "transport-belt" or T.get(c, 0) >= 100 or c not in self.W.cuentas({c: 100}, forzar=False)[3])
     def coloca(self):
         """La fábrica que acaba de pasar la prueba se paga y se pone en el sitio libre mejor situado."""
         H = self.H; u = H.union if len(H.hechas) > 1 else None

@@ -1523,6 +1523,11 @@ def con_juego(J, mira):
     finally:
         W.F.clear(); W.F.update(Fv_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % caja_v)
         despues_mu_ = W.mod("materiales") or {}; dif_mu_ = {n: antes_mu_.get(n, 0) - despues_mu_.get(n, 0) for n in mat_mu_}; W.mod("cobra", q={n: -k for n, k in dif_mu_.items() if k < 0}, sale={n: k for n, k in dif_mu_.items() if k > 0}); J.C.refresca(); W.caidos()
+    # CINTA EXPRÉS: lleva lubricante y no se hace a mano; sin ella en el almacén, ni el reparto ni el diseño cuentan con ella
+    exp_ = (W.mod("materiales") or {}).get("express-transport-belt", 0)
+    if exp_: W.mod("cobra", q={"express-transport-belt": exp_})
+    pide_ = {"action": "requirements", "item": "electronic-circuit", "per_min": 300, "available": ["iron-plate", "copper-plate"]}; sin_ = J.ejecuta(pide_); ct_ = getattr(J.H, "cintas", J.C.cintas)(); W.mod("cobra", q={}, sale={"express-transport-belt": 200}); con_ = J.ejecuta(pide_); cu_ = getattr(J.H, "cintas", J.C.cintas)(); W.mod("cobra", q={"express-transport-belt": 200 - exp_} if exp_ < 200 else {})
+    mira("cinta exprés: sin ella en el almacén no se cuenta con ella, y se dice", "express-transport-belt" not in ct_ and "all of it fits in one factory" not in sin_ and "does without express-transport-belt" in sin_, (ct_, sin_[-700:])); mira("cinta exprés: si la hay, se usa", "express-transport-belt" in cu_ and "all of it fits in one factory" in con_, (cu_, con_[-500:]))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

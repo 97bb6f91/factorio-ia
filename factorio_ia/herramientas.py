@@ -45,6 +45,7 @@ def accion(m):
 class Herramientas:
     """pedido = (objeto, por minuto, lo que entra de fuera). Sin pedido, vale el último 'requirements' que hizo la IA."""
     def __init__(self, consulta, pedido=None, limite=15):
+        self.cintas = consulta.cintas      # la partida la cambia por las que además se pueden pagar
         self.C, self.pedido, self.limite, self.fallidos, self.hecho, self.avisado, self.repes = consulta, pedido, limite, {}, False, False, 0; self.historia = []; self.pide = self.ultimo = self.union = None; self.pedidos = {}; self.lista, self.hechas, self.disenos = [], set(), {}      # fábricas de un pedido grande y cuáles están ya
 
     def ejecuta(self, a):
@@ -65,7 +66,8 @@ class Herramientas:
         if q == "requirements":
             cad = {}; t = self.C.requisitos(a["item"], a["per_min"], a.get("available"), cad); i = self.C.id(a["item"])
             if cad:
-                F, no = reparte(cad["orden"], cad["pide"], cad["entra"], lambda x: self.C.maquina(self.C.receta(x))[0], self.C.d["fluidos"], self.C.ajustes(), self.C.cintas()); t += texto(F, no, cad["orden"])
+                parte = lambda cintas: reparte(cad["orden"], cad["pide"], cad["entra"], lambda x: self.C.maquina(self.C.receta(x))[0], self.C.d["fluidos"], self.C.ajustes(), cintas); hay = self.cintas(); F, no = parte(hay); t += texto(F, no, cad["orden"])
+                if (sin := [c for c in self.C.cintas() if c not in hay]) and texto(*parte(self.C.cintas()), cad["orden"]) != texto(F, no, cad["orden"]): t += f"\nThis split does without {' and '.join(sin)}: there is too little in stock and it cannot be made by hand, only in a factory. With it the factories could be bigger."
                 if not any(f["sale"] == i for f in self.lista[:-1]): self.lista, self.hechas, self.disenos = (F if len(F) > 1 else []), set(), {}      # preguntar por una de las partes no borra la lista
             if i and "From the final product down" in t:
                 self.pide = (i, float(a["per_min"]), cad["base"])       # lo que el propio texto dice que viene de fuera, carbón incluido
@@ -123,7 +125,7 @@ class Herramientas:
             if self.repes > 1: return "NOT BUILT: the same failed plan again. Stop building and send \"answer\": tell the user honestly what cannot be built and why. Reason: " + self.fallidos[clave], None
             return "NOT BUILT: this is exactly the same plan as before, so it fails for the same reason. Change it. " + self.fallidos[clave], None
         parte = not self.pedido and any(f["sale"] == o for f in self.lista)
-        r, _ = coloca_parte({"steps": st}, o, n, mat, self.limite, self.C.ajustes(), self.C.cintas(), o == self.lista[-1]["sale"]) if parte else coloca({"steps": st}, o, n, mat, self.limite, self.C.ajustes(), self.C.cintas())
+        r, _ = coloca_parte({"steps": st}, o, n, mat, self.limite, self.C.ajustes(), self.cintas(), o == self.lista[-1]["sale"]) if parte else coloca({"steps": st}, o, n, mat, self.limite, self.C.ajustes(), self.cintas())
         if parte and r["ok"]: nota += " The program may add a few spare machines so that the joined factories keep the rate."
         nota += (" Note: " + "; ".join(r["avisos"]) + ".") if r.get("avisos") else ""
         if r["ok"]:
