@@ -5,7 +5,7 @@ from . import config
 from .consulta import Consulta
 from .herramientas import Herramientas
 from .sandbox import texto_lua
-from .mundo import Mundo, NoSePuede, TOPE_MANO, es_lanzallamas
+from .mundo import Mundo, NoCabe, NoSePuede, TOPE_MANO, es_lanzallamas
 from .sandbox import CINTAS, MAQUINAS, compilar
 from .terreno import Terreno
 
@@ -229,6 +229,9 @@ class Partida:
     def estado(self):
         if not self.ini: self.W.instante()      # al abrir una partida, lo que muestran las máquinas puede ser viejo
         self.C.refresca(); d = self.W.J(ESTADO); self.ini = self.ini or self.ritmo(d); l = [f"Game time {d['hora']} h."]
+        mano = self.W.mod("mano")
+        if mano["segundos"] >= 120:
+            largos = ", ".join(f"{i} {mano['hechas'][i]:.0f}" for i, _ in Counter(mano["tiempos"]).most_common(4)); l.append(f"Hand crafting in the last hour: {mano['segundos'] / 60:.0f} min ({largos}).")
         l.append(f"Research: {d['inv'][0]} at {d['inv'][1]}%; queue: {', '.join(l_(d['cola'])) or 'empty'}." if d.get("inv") else "Research: NOTHING is being researched; the queue is empty.")
         labs = d_(d["labs"]); tot = sum(labs.values()); l.append(f"Labs: {tot} ({', '.join(f'{v} {k}' for k, v in labs.items())}). Science packs inside them: {', '.join(f'{k} in {v} labs' for k, v in d_(d['packs']).items()) or 'none'}." if tot else "Labs: none.")
         if tot and d_(d.get("gasta")):
@@ -297,7 +300,8 @@ class Partida:
                 l[-1] = f"- {n}: {t}, {sitio}. {q['n']} standing, {mun}{q['muertos']} enemies killed."
             if f["clase"] == "radar": l[-1] += self.W.explora(n)
             if f["clase"] == "train": l.append(f"  Now: {self.W.revisa_tren(n)[0]}.")
-            suelta = f["clase"] in ("factory", "mine", "train") and not f.get("destino") and "labs" not in c
+            if f.get("cofre"): l[-1] += " A chest beside its belt fills stock."
+            suelta = f["clase"] in ("factory", "mine", "train") and not (f.get("destino") or f.get("cofre")) and "labs" not in c
             hechos = sum(v["hecho"] for k, v in D[n].items() if k == self._rec_de(f, D[n])); va = f"  It works, but nothing uses its output yet: connect it to something{'' if tubo else ' (or to stock, for a chest)'}, or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
             if f["clase"] == "factory" and not suelta and n not in mal and (m := D[n].get(self._rec_de(f, D[n]))) and m["n"] and m["llena"] == m["n"]: va = f"  Idle now, because its output is full: it makes more only when {'the labs take' if 'labs' in c else 'something takes'} it" + (f" ({hechos} made so far)" if hechos else "") + "."
             if n in mal: l.append(f"  PROBLEM: {mal[n]}.")
@@ -460,23 +464,24 @@ class Partida:
     # --- lo que hace
     def cintas_pagables(self):
         """Las cintas con las que se puede diseñar: las desbloqueadas, menos las que ni se hacen a mano (la exprés lleva lubricante) ni están en el almacén."""
-        T = self.W.mod("materiales") or {}
-        return tuple(c for c in self.C.cintas() if c == "transport-belt" or T.get(c, 0) >= 100 or c not in self.W.cuentas({c: 100}, forzar=False)[3])
+        return self.W.cintas_pagables()
     def coloca(self):
         """La fábrica que acaba de pasar la prueba se paga y se pone en el sitio libre mejor situado."""
-        H = self.H; u = H.union if len(H.hechas) > 1 else None
-        if len(H.lista) > 1 and not (u and u["ok"] and u["ents"]): return "NOT PLACED on the map: the factories are not joined."
+        return self._coloca(self.H)[1]
+    def _coloca(self, H, cerca=None):
+        u = H.union if len(H.hechas) > 1 else None
+        if len(H.lista) > 1 and not (u and u["ok"] and u["ents"]): return None, "NOT PLACED on the map: the factories are not joined."
         ents = u["ents"] if u else compilar(H.ultimo["diseno"]); it, q = (H.lista[-1]["sale"], H.lista[-1]["por_min"]) if u else H.ultimo_pedido; m = lambda e: MAQUINAS.get(e["name"], 1)
         E_ = [e for e in ents if e["name"] != "electric-energy-interface"]; x1, y1 = min(math.floor(e["x"] - m(e) / 2) for e in E_), min(math.floor(e["y"] - m(e) / 2) for e in E_); w, h = max(math.ceil(e["x"] + m(e) / 2) for e in E_) - x1, max(math.ceil(e["y"] + m(e) / 2) for e in E_) - y1
         self.W.paga(Counter("pipe" if e["name"] == "infinity-pipe" else e["name"] for e in E_))          # si no se puede pagar, se dice antes de buscar sitio
-        S = self.W.sitios(w, h, self.W.fuentes(sorted({v for e in ents for v in (e.get("source") or {}).values()})))
-        if not S: return f"NOT PLACED: no free spot of {w + 26}x{h + 8} near the base."
+        S = self.W.sitios(w, h, centro=cerca, centrado=True) if cerca else self.W.sitios(w, h, self.W.fuentes(sorted({v for e in ents for v in (e.get("source") or {}).values()})))
+        if not S: return None, f"NOT PLACED: no free spot of {w + 26}x{h + 8} near {'the source' if cerca else 'the base'}."
         for x, y in S[:6]:
-            try: n, g = self.W.fabrica(it, q, E_, x - x1, y - y1, (u or H.ultimo).get("conseguido")); break
+            try: n, g = self.W.fabrica(it, q, E_, x - x1, y - y1, (u or H.ultimo).get("conseguido"), al_colocar=cerca is not None); break
             except NoSePuede as e: ult = e
-        else: return f"NOT PLACED: {ult}"
+        else: return None, f"NOT PLACED: {ult}"
         maq = self.maquinas(E_)
-        return f"PLACED on the map as {n} {self.W.donde(n)}. Machines in it: {', '.join(f'{q} {i}' for i, q in maq.items())}." + self.W.espera(n) + self._g(("", g))
+        return n, f"PLACED on the map as {n} {self.W.donde(n)}. Machines in it: {', '.join(f'{q} {i}' for i, q in maq.items())}." + self.W.espera(n) + self._g(("", g))
 
     def comprueba(self):
         """Fallos que siguen ahí cuando la última obra lleva PRUEBA minutos en marcha: con lo que quedaba en una cinta cualquiera arranca. Devuelve (fallos, minutos esperados)."""
@@ -504,7 +509,7 @@ class Partida:
                 t += f" WARNING: {aviso} {', '.join(sorted(q or 'the rest of the base' for q in n))}; the status says which."
             self._rotas = set(C)
         # el juego está en pausa: unos instantes para que las máquinas se enteren de lo nuevo (la luz, por ejemplo) antes de mirarlas
-        if a.get("action") in ("build", "refinery", "silo", "connect", "power", "labs", "mine", "train", "power_plant", "place_blueprint", "radar", "repair", "defend", "wall", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
+        if a.get("action") in ("build", "expand", "refinery", "silo", "connect", "power", "labs", "mine", "train", "power_plant", "place_blueprint", "radar", "repair", "defend", "wall", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
         return t
     def _hace(self, a):
@@ -519,6 +524,7 @@ class Partida:
             if n and a.get("keep_waiting") is True: return f"{t:.0f} minutes passed. Meanwhile something destroyed pieces of {', '.join(sorted(q or 'the rest of the base' for q in n))}.\n" + self.estado()
             return (f"THE WAIT WAS CUT SHORT after {t:.1f} minutes: something is destroying {', '.join(sorted(q or 'the rest of the base' for q in n))}. Time is stopped now; see below what is missing.\n" if n else f"{t:.0f} minutes passed.\n") + self.estado()
         if k == "power": return self._g(W.luz(self.fab(a["factory"])))
+        if k == "expand": return self._amplia(a)
         if k == "dismantle" and str(a["factory"]).strip().lower() == "plan":
             if not self.H.lista: raise NoSePuede("there is no plan in progress")
             x = self.H.lista[-1]["sale"]; self.H.lista, self.H.hechas, self.H.disenos = [], set(), {}; return f"PLAN DROPPED: the plan for {x} is forgotten; nothing of it was on the map. build now makes the last requirements on its own."
@@ -655,8 +661,55 @@ class Partida:
         if k == "build" and r and r["ok"] and self.H.hecho:
             self.H.hecho = False; t = t.split(' Now send "answer"')[0].replace("ORDER COMPLETE. The factory is built and works: it can deliver", "DESIGN READY: in the simulator it delivers") + " " + self.coloca()
         return t
+    def _amplia(self, a):
+        W, C = self.W, self.C; de = self.fab(a["factory"]); f = W.F[de]; C.refresca()
+        salidas = f.get("salidas") or ({f["item"]: f["sale"]} if f["sale"] else {}); entrega = f"{de} delivers {', '.join(salidas) or 'no material'}"
+        try: i = self.item(a["make"])
+        except NoSePuede as e: raise NoSePuede(f"{entrega}. {e}") from None
+        r = C.receta(i); R = C.d["recetas"].get(r, {}); ent = list(R.get("e") or ())
+        x = next((x for x in ent if x in salidas), None)
+        if not x: raise NoSePuede(f"{entrega}. " + (f"{i} takes {', '.join(ent) or 'no inputs'}" if r else f"no recipe makes {i}"))
+        if not R["ok"]: raise NoSePuede(f"the recipe for {i} is locked" + (f" until {t} is researched" if (t := C.tec.get(r)) else ""))
+        q = a.get("per_min")
+        if q is not None:
+            try: q = float(q)
+            except (TypeError, ValueError, OverflowError): raise NoSePuede("per_min must be a number") from None
+            if not 0 < q < 1e6: raise NoSePuede("per_min must be above 0 and below a million")
+        capacidad = f.get("tope") or f["por_min"]
+        usa = {f.get("destino"), *f.get("ramas", ())} & W.F.keys(); libre = max(0, capacidad - sum(W.gasta(x, n) for n in usa if W.F[n]["clase"] != "labs"))
+        if "labs" in f["conectado"]:
+            d = W.J(ESTADO); actual = next(iter(l_(d.get("plan"))), None); g = d_(actual[3]) if actual else {}
+            if actual and actual[2]: libre = max(0, libre - g.get(x.removesuffix("-science-pack"), 0) * (d.get("vel") or 0) / actual[2])
+        da = libre * R["p"][i] / R["e"][x]; mqs = sorted(((m, M) for m, M in C.d["maquinas"].items() if m in MAQUINAS and R["cat"].keys() & M["cat"].keys()), key=lambda p: (-p[1]["v"], p[1]["w"]))
+        if not mqs: raise NoSePuede(f"no machine that build can place makes {i}")
+        error = None
+        for m, M in mqs:
+            ritmo = 60 * M["v"] * R["p"][i] * (1 + M["extra"]) / R["s"]; pedido = q if q is not None else min(60, da or ritmo); n = max(1, math.ceil(pedido / ritmo - 1e-6))
+            try: W.paga({m: n})
+            except NoSePuede as e: error = error or e; continue
+            break
+        else: raise error
+        E = list(dict.fromkeys([*ent, *(["coal"] if M["carbon"] and "chemical" in (M["comb"] or {}) else [])])); H = Herramientas(C, (i, pedido, E), self.H.limite)
+        t, d = H.ejecuta({"action": "build", "steps": [{"make": i, "machine": m, "count": n, "inputs": E}]})
+        if not (d and d["ok"]): raise NoSePuede(t.removeprefix("NOT BUILT: ").rstrip("."))
+        n, t = self._coloca(H, tuple(salidas[x]["c"]))
+        if not n: return "NOT DONE: " + t.partition(": ")[2].rstrip(".") + "."
+        W.instante(); falta, bien, toma = [], [], []
+        try: bien.append(self._g(W.luz(n)))
+        except NoSePuede as e: falta.append(f"power ({e})")
+        for g in [x, *(g for g in E if g != x)]:
+            try: bien.append(self._linea(g, n, de if g == x else None, ramal=g == x))
+            except (NoSePuede, NoCabe) as e: falta.append(f"{g} ({e})"); continue
+            toma.append(f"{g} from {', '.join(W.alimenta(n, g)) or (de if g == x else 'the base')}")
+        try: bien.append(self._linea(i, "stock", n))
+        except NoSePuede as e: falta.append(f"output to stock ({e})")
+        aviso = f" {de} has {libre:g}/min of {x} to spare, enough for {da:g}/min of {i}. The new factory is designed for {pedido:g}/min." if pedido > da + 1e-6 else ""
+        resumen = f"{n} {W.donde(n)} is set up to make {i}" + (f" and takes {', '.join(toma)}" if toma else "") + (". Its output goes to stock" if W.F[n].get("destino") == "stock" else "") + "."
+        bien = [re.sub(rf" {n} (?:still needs: [^.]*|has all its inputs and power, but its output goes nowhere yet: [^.]*)\.", "", t) for t in bien]      # lo de en medio ya no es verdad al acabar
+        return (f"PLACED: {resumen} Missing: {'; '.join(falta)}." if falta else "EXPANDED: " + resumen) + aviso + " " + " ".join(bien)
+
     def _fabrica(self, it, n):
-        g, hecho, seg, falta = self.W.cuentas({it: n}, fundir=True)
+        tiempos = {}; g, hecho, seg, falta = self.W.cuentas({it: n}, fundir=True, tiempos=tiempos)
         if falta or not hecho: raise NoSePuede(f"cannot make {n} {it} by hand: " + ("missing " + ", ".join(f"{b} {a}" for a, b in falta.items()) if falta and it not in falta else "it is not made by hand, or it is not unlocked, or it needs a stone-furnace in stock"))
         T = self.W.mod("materiales"); hornos = max(1, min(8, sum((T if isinstance(T, dict) else {}).get(h, 0) for h in ("stone-furnace", "steel-furnace")))); funde = any("smelting" in (self.C.d["recetas"].get(self.C.receta(i) or "") or {"cat": ()})["cat"] for i in hecho)
         if self.W.mano_seg + self.W.segundos + seg > TOPE_MANO:
@@ -666,7 +719,7 @@ class Partida:
         sobra = getattr(self.W, "sobra", {}); fund = f" Smelted in {hornos} furnace{'s' * (hornos != 1)} at once, all you have in stock (8 at most): with more it takes less." if funde else ""
         sale = {**sobra, it: hecho.get(it, n)}
         if self.W.mod("fabrica", sale=sale, mira=True).get("llena"): raise NoSePuede(f"there is no room for {sale[it]:g} {it} in your bag; nothing was spent")
-        self.W.mod("cobra", q=g); self.W._avanza(seg); r = self.W.mod("cobra", q={}, sale=sale, cuenta=hecho)
+        self.W.mod("cobra", q=g); self.W._avanza(seg); r = self.W.mod("cobra", q={}, sale=sale, cuenta=hecho, tiempos=tiempos)
         self.W.nuevas += l_(r["nuevas"])
         return f"CRAFTED {sale[it]:g} {it} by hand. Used: " + ", ".join(f"{b} {a}" for a, b in g.items()) + f". {self.W.mod('materiales').get(it, 0)} {it} in stock now.{fund}"
     def item(self, x):
@@ -682,14 +735,15 @@ class Partida:
         pide = {self.C.id(x) for m in mios for v in [hace[m].get("inputs") or []] for x in ([v] if isinstance(v, str) else v)} - set(hace) - {None}
         H.pide = (i, n, sorted((set(base) - set(mios)) | {x for x in pide if x in self.C.d["crudos"] or self.W.traible(x) == "flows"}))
         return f" Note: {', '.join(mios)} was in \"available\", but connect cannot bring it, so your own step for it is used."
-    def _linea(self, it, a, de=None):
+    def _linea(self, it, a, de=None, ramal=False):
         """Conecta. Otra línea desde una fábrica nuestra recién puesta falla porque su cinta sigue vacía: si ya tiene todo, se la deja llenar y se repite."""
-        try: return self._g(self.W.conecta(it, a, *([de] if de else [])))
+        conecta = lambda: self.W.conecta(it, a, *([de] if de else []), **({"ramal": True} if ramal else {}))
+        try: return self._g(conecta())
         except NoSePuede as e:
-            f = next((n for n, f in self.W.F.items() if f["item"] == it and f["sale"] and n != a and (f.get("destino") or "labs" in f["conectado"])), None)
+            f = next((n for n, f in self.W.F.items() if de in (None, n) and f["item"] == it and f["sale"] and n != a and (f.get("destino") or "labs" in f["conectado"])), None)
             if not f or "no belt carries it" not in str(e): raise
             if (faltan := [x for x in [*self.W.entradas(self.W.F[f]), "power"] if x not in self.W.F[f]["conectado"]]): raise NoSePuede(f"the belt of {f}, which makes {it}, is still empty because {f} needs: {', '.join(faltan)}. Connect that first, and then this line")
-        m = self.corre(2); return self._g(self.W.conecta(it, a, *([de] if de else []))) + f" ({m:.0f} minutes passed first, so that the belt of {f} had {it} on it.)"
+        m = self.corre(2); return self._g(conecta()) + f" ({m:.0f} minutes passed first, so that the belt of {f} had {it} on it.)"
     def a_medias(self):
         """Un pedido de varias fábricas con algunas ya diseñadas: todavía no hay nada en el mapa."""
         H = getattr(self, "H", None)

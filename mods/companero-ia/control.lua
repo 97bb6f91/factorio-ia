@@ -413,6 +413,22 @@ local function recoge_ataque(s, f, d)
   return { n = n, devuelto = dev }
 end
 
+local function mano(hechas, tiempos)
+  local ahora, l, n, s = game.tick, {}, {}, {}; local desde = ahora - 216000
+  for _, q in ipairs(storage.mano or {}) do
+    if q.fin > desde then
+      l[#l + 1] = q; local parte = math.min(1, (q.fin - desde) / math.max(1, q.fin - q.ini))
+      for i, t in pairs(q.tiempos) do s[i] = (s[i] or 0) + t * parte; n[i] = (n[i] or 0) + q.hechas[i] * parte end
+    end
+  end
+  if tiempos and next(tiempos) then
+    local total = 0; for _, t in pairs(tiempos) do total = total + t end
+    l[#l + 1] = { ini = ahora - total * 60, fin = ahora, hechas = hechas, tiempos = tiempos }
+  end
+  storage.mano = l; local total = 0; for _, t in pairs(s) do total = total + t end
+  return { segundos = total, hechas = n, tiempos = s }
+end
+
 local function con(fn) return function(j)
   local d = helpers.json_to_table(j or "{}")
   return helpers.table_to_json(fn(game.surfaces[d.superficie or "nauvis"], game.forces[d.fuerza or "player"], d))
@@ -424,7 +440,8 @@ remote.add_interface("companero_ia", {
   tren = con(function(s, f, d) return tren.poner(s, f, d, materiales, cobra, bolsa()) end), revisa_tren = con(tren.revisa), cabe_todo = con(tren.cabe_todo), semaforos_antes = con(tren.semaforos_antes), cambia_semaforos = con(function(s, f, d) return tren.cambia_semaforos(s, f, d, bolsa(), cobra) end), quita_tren = con(function(s, f, d) return tren.quitar(s, d, bolsa()) end),
   repara_trenes = con(function(s, f, d) return tren.repara(s, f, d, bolsa()) end),
   materiales = con(function(s, f) return materiales(s, f) end),
-  cobra = con(function(s, f, d) local r = cobra(s, f, d.q); local b = bolsa() for i, n in pairs(d.sale or {}) do local k = b.insert{ name = i, count = n } if k < n then for _, e in pairs(cofres(s, f)) do if k >= n then break end k = k + e.insert{ name = i, count = n - k } end end end return { falta = r.falta, nuevas = apunta(s, f, d.cuenta or {}) } end),
+  cobra = con(function(s, f, d) local r = cobra(s, f, d.q); local b = bolsa() for i, n in pairs(d.sale or {}) do local k = b.insert{ name = i, count = n } if k < n then for _, e in pairs(cofres(s, f)) do if k >= n then break end k = k + e.insert{ name = i, count = n - k } end end end if d.tiempos then mano(d.cuenta, d.tiempos) end return { falta = r.falta, nuevas = apunta(s, f, d.cuenta or {}) } end),
+  mano = con(function() return mano() end),
   -- En un mapa recién creado, sin jugadores, se explora el principio como haría uno al llegar.
   empieza = con(function(s, f)
     bolsa(); if #game.players > 0 or storage.explorado then return { ok = true } end

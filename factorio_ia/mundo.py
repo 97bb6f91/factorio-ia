@@ -185,7 +185,7 @@ class Mundo(Planoteca, Trenes):
         self.F[n] = {"clase": "factory", "item": None, "por_min": 0, "entra": [], "fluidos": [], "sale": None, "conectado": [], "piezas": [], **f}; self.guarda(); return n
     @staticmethod
     def _caja_de(ents): X, Y = [e["x"] for e in ents], [e["y"] for e in ents]; return [math.floor(min(X)) - 2, math.floor(min(Y)) - 2, math.ceil(max(X)) + 2, math.ceil(max(Y)) + 2]
-    def fabrica(self, item, por_min, ents, dx, dy, tope=None):
+    def fabrica(self, item, por_min, ents, dx, dy, tope=None, al_colocar=False):
         """Pone en el mapa una fábrica ya probada en el simulador, sin generador ni suministros de prueba. Devuelve (nombre, resultado de pagar)."""
         R, entra, flu, sale = [], [], [], None
         for e in ents:
@@ -196,12 +196,12 @@ class Mundo(Planoteca, Trenes):
             if e.get("source"): entra.append({"c": c, "tipo": e["name"], "lados": e["source"], "mezcla": None})
             if e.get("fuente"): flu.append({"c": c, "fluido": e["fuente"]})
             if e.get("sink") or e.get("sumidero"): sale = {"c": c, "tipo": q["name"]}
-        g = self.construye(R); return self.nueva(item=item, por_min=por_min, **({"tope": tope} if tope else {}), entra=entra, fluidos=flu, sale=sale, caja=self._caja_de(R), piezas=self._lista(R)), g
+        g = self.construye(R, al_colocar=al_colocar); return self.nueva(item=item, por_min=por_min, **({"tope": tope} if tope else {}), entra=entra, fluidos=flu, sale=sale, caja=self._caja_de(R), piezas=self._lista(R)), g
     @staticmethod
     def _lista(ents): return [[e["name"], e["x"], e["y"], *([e["dir"]] if e["name"] in ("straight-rail", "gate", LANZALLAMAS, "pipe-to-ground") and "dir" in e else [])] for e in ents if not e.get("cambia")]
 
     # --- materiales: de la bolsa, los cofres y los inventarios; lo que falte se fabrica a mano con lo que haya, y eso lleva su tiempo
-    def cuentas(self, cuenta, fundir=False, forzar=None, todo=False):
+    def cuentas(self, cuenta, fundir=False, forzar=None, todo=False, tiempos=None):
         """Qué se gasta para tener esas cosas: (gasto, lo fabricado a mano, segundos, lo que falta). forzar: fabricarlas aunque ya las haya. todo: contar también lo que aún no está desbloqueado."""
         T = self.mod("materiales"); T = T if isinstance(T, dict) else {}; gasto, falta, hecho, seg = Counter(), Counter(), Counter(), 0.0
         hornos = min(8, sum(T.get(h, 0) for h in ("stone-furnace", "steel-furnace"))) if fundir else 0
@@ -215,7 +215,8 @@ class Mundo(Planoteca, Trenes):
             r = self.C.receta(i) if nivel < 9 else None; R = self.C.d["recetas"].get(r) if r else None
             funde = bool(R) and "smelting" in R["cat"] and hornos > 0
             if not R or not (R["ok"] or todo) or not ("crafting" in R["cat"] or funde) or any(g in self.C.d["fluidos"] for g in (*R["e"], *R["p"])): falta[i] += n; return
-            v = math.ceil(n / R["p"][i] - 1e-9); seg += v * R["s"] / (hornos if funde else 1); hecho[i] += v * R["p"][i]; sobra[i] += v * R["p"][i] - n
+            v = math.ceil(n / R["p"][i] - 1e-9); s = v * R["s"] / (hornos if funde else 1); seg += s; hecho[i] += v * R["p"][i]; sobra[i] += v * R["p"][i] - n
+            if tiempos is not None: tiempos[i] = tiempos.get(i, 0) + s
             for a, q in R["e"].items(): coge(a, v * q, nivel + 1)
             if funde: coge("coal", v * R["s"] * 0.0225, nivel + 1)       # un horno de piedra gasta 90 kW
         for i, n in cuenta.items(): coge(i, n, 0, fundir if forzar is None else forzar)
@@ -231,13 +232,13 @@ class Mundo(Planoteca, Trenes):
     @staticmethod
     def _aviso_hechas(hechas):
         return ". What was crafted stays in stock: " + ", ".join(f"{n:g} {i}" for i, n in hechas.items()) if hechas else ""
-    def _paga(self, cuenta, tope=True):
+    def _paga(self, cuenta, tope=True, al_colocar=False):
         if self.debe: self.debe = self.mod("cobra", q=self.debe).get("falta") or {}
         if self.debe: raise NoSePuede("something already placed is not fully paid: first get " + ", ".join(f"{n} {i}" for i, n in self.debe.items()))
         c = {i: n for i, n in cuenta.items() if n > 0}
-        g, hecho, seg, falta = self.cuentas(c)
+        tiempos = {}; g, hecho, seg, falta = self.cuentas(c, tiempos=tiempos)
         if falta:                                  # con mineral en la bolsa y un horno, las placas también se hacen a mano
-            g, hecho, seg, f2 = self.cuentas(c, fundir=True, forzar=False)
+            tiempos.clear(); g, hecho, seg, f2 = self.cuentas(c, fundir=True, forzar=False, tiempos=tiempos)
             if f2: raise NoSePuede("not enough materials: missing " + ", ".join(f"{n:g} {i}" + self._bloqueado(i) for i, n in falta.items()) + " (not in the chests and it cannot be made by hand from what there is)" + self.a_mano(c) + self._esperar(falta))
         tot = self.mano_seg + self.segundos + seg
         if tope and tot > TOPE_MANO:
@@ -251,9 +252,14 @@ class Mundo(Planoteca, Trenes):
         hechas_c = {i: min(v, c[i]) for i, v in sale.items() if i in c}
         def prepara():
             if not hecho: return {}
+            if al_colocar:      # el juego puede rechazar el sitio: se corre el tiempo, pero se cobra solo si las piezas quedan puestas
+                self._avanza(seg); T = self.mod("materiales") or {}
+                if f_ := {i: n - T.get(i, 0) for i, n in g.items() if T.get(i, 0) < n}:
+                    raise NoSePuede("while crafting, stock lost " + ", ".join(f"{n:g} {i}" for i, n in f_.items()) + ", so nothing was built")
+                return {}
             if toma: r1 = self.mod("cobra", q=toma); self.debe = r1.get("falta") or {}
             self._avanza(seg)
-            r2 = self.mod("cobra", q={}, sale=sale, cuenta=hecho); self.nuevas += r2["nuevas"] or []
+            r2 = self.mod("cobra", q={}, sale=sale, cuenta=hecho, tiempos=tiempos); self.nuevas += r2["nuevas"] or []
             self.hechas_mano.update(hechas_c)
             T = self.mod("materiales"); T = T if isinstance(T, dict) else {}
             if (f_ := {i: n - T.get(i, 0) for i, n in c.items() if T.get(i, 0) < n}):
@@ -262,6 +268,8 @@ class Mundo(Planoteca, Trenes):
         prepara.hecho = bool(hecho)
         def cobra_hecho():
             if not c: return
+            if al_colocar and hecho:
+                r = self.mod("cobra", q=g, sale=sobra, cuenta=hecho, tiempos=tiempos); self.debe = r.get("falta") or {}; self.nuevas += r["nuevas"] or []; return
             r = self.mod("cobra", q=dict(c)); self.debe = r.get("falta") or {}
             for i, n in c.items():
                 if self.hechas_mano.get(i):
@@ -289,18 +297,31 @@ class Mundo(Planoteca, Trenes):
         largo = "; what takes longest is " + ", ".join(f"{h_[i]:g} {i} ({m:.0f} min)" for i, m in lento.most_common(3) if m >= .5) + ": craft some of it first in separate actions, or take it from a factory"
         tarde = f"; however, making it by hand would take {s_ / 60:.0f} minutes (over the {TOPE_MANO // 60}-minute limit per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" + largo if s_ > TOPE_MANO else ""
         return (f". Everything still to gather by hand for {para}: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ((f"; there is no furnace left to smelt {qu}: craft 1 stone-furnace, and then try this again" + tarde) if not horno else tarde if tarde else "" if not funde else f"; {qu} {'are' if pl else 'is'} then smelted on the spot, no need to craft {'them' if pl else 'it'}")
-    def construye(self, ents, quita=(), de=None, extra=None, ataque=False, antes=None):
+    def construye(self, ents, quita=(), de=None, extra=None, ataque=False, antes=None, stock_de=None, al_colocar=False):
         """Fabrica a mano lo que falte (dejando pasar el tiempo), pone las piezas, o ninguna, y las cobra. 'de': la fábrica a la que pertenecen, para poder desmontarlas."""
         c = self._cuesta(ents)
         if extra: c.update(extra)
-        gasto, prepara, cobra = self._paga(c); hechas = prepara()
+        gasto, prepara, cobra = self._paga(c, al_colocar=al_colocar); hechas = prepara()
         if antes: antes()
+        if stock_de: self._quita_stock(stock_de)
         r = self.mod("piezas", ents=ents, quita=[list(c) for c in quita], **({"ataque": True} if ataque else {}))
-        if not r["ok"]: e = NoSePuede("the game refuses these pieces, nothing was built: " + "; ".join(r["mal"][:8]) + (f" and {len(r['mal']) - 8} more" if len(r["mal"]) > 8 else "") + self._aviso_hechas(hechas)); e.mal = r["mal"]; raise e
+        if not r["ok"]:
+            aviso = ""
+            if stock_de:
+                try: self._stock(self.F[stock_de]["item"], stock_de)
+                except NoSePuede as e: self.guarda(); aviso = f". {stock_de} no longer fills stock: {e}"
+            e = NoSePuede("the game refuses these pieces, nothing was built: " + "; ".join(r["mal"][:8]) + (f" and {len(r['mal']) - 8} more" if len(r["mal"]) > 8 else "") + self._aviso_hechas(hechas) + aviso); e.mal = r["mal"]; raise e
         cobra(); self.nuevas += r.get("nuevas") or []
         if de: self.F[de]["piezas"] += self._lista(ents); self.guarda()      # apuntado en el acto: si el paso siguiente falla, siguen siendo suyas
         return gasto
     nuevas = []; usa = usa_sale = None      # usa: la entrada reservada que se está conectando ahora; usa_sale: la salida que se conecta ahora
+
+    def cintas_pagables(self):
+        """Las cintas desbloqueadas, menos las que ni se hacen a mano ni están en el almacén."""
+        C = tuple(self.C.cintas())
+        if not set(C) - {"transport-belt"}: return C
+        T = self.mod("materiales") or {}
+        return tuple(c for c in C if c == "transport-belt" or T.get(c, 0) >= 100 or c not in self.cuentas({c: 100}, forzar=False)[3])
 
     # --- de dónde se saca una cosa
     def tomas(self, item, cerca, fuente=None):
@@ -366,10 +387,10 @@ class Mundo(Planoteca, Trenes):
         """¿Dos casillas seguidas de la misma recta de cinta?"""
         return t[2] == u[2] and (t[1] == u[1] and abs(t[0] - u[0]) < 12 if t[2] in (4, 12) else t[0] == u[0] and abs(t[1] - u[1]) < 12)
 
-    def _toma(self, M, t, nom):
+    def _toma(self, M, t, nom, lado=None):
         """Divisor en la cinta t (una toma). Devuelve (piezas, casilla de salida, dirección) o None si no hay sitio a los lados."""
         x, y, d, _, tipo, _ = t; dx, dy = PASO[d]
-        for lx, ly in ((-dy, dx), (dy, -dx)):
+        for lx, ly in (lado,) if lado is not None else ((-dy, dx), (dy, -dx)):
             a, b = (x + lx, y + ly), (x + lx + dx, y + ly + dy)
             c = (b[0] + dx, b[1] + dy)
             if a in M.lleno or b in M.lleno or c in M.lleno: continue
@@ -395,7 +416,7 @@ class Mundo(Planoteca, Trenes):
         if not origen and not self.hay_divisor(): raise NoSePuede(self.sin_divisor(item))
         nom = f"{item}"; prox = metas[0][0]; ult = "no belt carries it alone with room beside it for a splitter"
         cands = [None] if origen else self.tomas(item, prox) if tomas is None else tomas
-        usados = []; rapidas = list(SALTO); hay = self.C.cintas(); juntas = a_labs and tomas is not None
+        usados = []; rapidas = list(SALTO); juntas = a_labs and tomas is not None
         cintas_labs = {(x, y) for f in self.F.values() if f.get("bocas_labs") for x, y, _ in f["lineas"]["research"]} if a_labs and not origen else set()
         secas, sucias, mezcladas = [], [], {}
         def vivas():
@@ -422,7 +443,8 @@ class Mundo(Planoteca, Trenes):
                 p = origen[0] if origen else (t[0], t[1])
                 if not juntas and any(abs(p[0] - u[0]) + abs(p[1] - u[1]) < 25 for u in usados): continue
                 if len(usados) >= 5: return
-                base = t[4] if t and t[4] in SALTO else tipo
+                base = t[4] if t and t[4] in SALTO else tipo; hay = self.cintas_pagables()
+                if t and base not in hay: base = "transport-belt"      # de una cinta exprés se puede sacar un ramal con cinta normal
                 # si no hay camino, otra vez con la cinta siguiente: sus tramos subterráneos son más largos
                 for tp in [base] + [c for c in rapidas[rapidas.index(base) + 1:] if c in hay]:
                     yield t, p, tp
@@ -520,6 +542,14 @@ class Mundo(Planoteca, Trenes):
         if not q: return
         self.mod("desmonta", piezas=q); s = {tuple(p[:3]) for p in q}; f["piezas"] = [p for p in f["piezas"] if tuple(p[:3]) not in s]
         if f.get("destino") == "stock": f.pop("destino")
+    def _repone_stock(self, item, n, gasto):
+        if not n: return "", gasto
+        if self.F[n].get("cofre"): return f" {n} still fills stock with {item} beside its belt.", gasto
+        try: t, g = self._cofre_al_lado(item, [n], repone=True)
+        except NoSePuede as e: return f" {item} from {n} no longer goes to stock ({e}).", gasto
+        aviso = f" {n} still fills stock with {item} beside its belt."
+        if " WARNING: " in t: aviso = f" The stock chest for {item} beside {n}'s belt has an unpowered inserter ({t.partition(' WARNING: ')[2].rstrip('.')})."
+        return aviso, dict(Counter(gasto) + Counter(g))
     def _libres(self, item, a=None):
         """Construcciones nuestras de 'item' con salida libre (sin destino, y después las que solo llenan un cofre), actualizando su cabo si quedó abierto."""
         sal = lambda f: (f.get("salidas") or {}).get(item) or (f["sale"] if f["item"] == item else None)
@@ -543,7 +573,7 @@ class Mundo(Planoteca, Trenes):
         """Pone un brazo y un cofre al final de una salida libre para guardar ese material en el almacén."""
         if item in self.C.d["fluidos"]: raise NoSePuede(f"{item} is a fluid and cannot be stored in a chest")
         C = [k for k, f in self.F.items() if f["item"] == item and f["sale"] and f["sale"]["tipo"] in SALTO]
-        L = [k for k in C if not self.F[k].get("destino") and "labs" not in self.F[k]["conectado"] and de in (None, k)]
+        L = [k for k in C if not (self.F[k].get("destino") or self.F[k].get("cofre")) and "labs" not in self.F[k]["conectado"] and de in (None, k)]
         if not L:
             if (ya := [k for k in C if self.F[k].get("destino") == "stock" and de in (None, k)]): raise NoSePuede(f"{ya[0]} already puts {item} into a stock chest")
             return self._cofre_al_lado(item, [k for k in C if de in (None, k)])
@@ -566,9 +596,9 @@ class Mundo(Planoteca, Trenes):
                 except NoSePuede as e: luz = f" WARNING: its new inserter has no electricity: {e}."
             return f"CONNECTED: {n} now puts {item} into a {cofre} (up to 10 stacks) for stock.{luz}" + self.espera(n), dict(g)
         raise NoSePuede(ult)
-    def _cofre_al_lado(self, item, C):
+    def _cofre_al_lado(self, item, C, repone=False):
         """Todas las salidas de ese material ya van a otro sitio: un brazo y un cofre junto a la cinta de una, que sigue sirviendo a los demás. Primero la que va sobrada."""
-        C = [k for k in C if "labs" not in self.F[k]["conectado"]]; libres = [k for k in C if not self.F[k].get("cofre")]
+        C = [k for k in C if repone or "labs" not in self.F[k]["conectado"]]; libres = [k for k in C if not self.F[k].get("cofre")]
         if not C: raise NoSePuede(f"no factory or mine of yours whose output belt can fill stock makes {item}")
         if not libres: raise NoSePuede(f"{' and '.join(C)} already fill{'s' if len(C) == 1 else ''} a stock chest of {item} beside the belt")
         T = self.mod("materiales") or {}; R = self.C.d["recetas"]; cofre = next((c for c in ("steel-chest", "iron-chest", "wooden-chest") if T.get(c, 0) >= 1), "iron-chest" if R.get("iron-chest", {}).get("ok") else "wooden-chest"); ult = "its belt has no straight stretch with room beside it for an inserter and a chest"
@@ -576,35 +606,51 @@ class Mundo(Planoteca, Trenes):
         for n in sorted(libres, key=lambda k: (not self._ociosa(k), -self.F[k].get("por_min", 0))):
             f = self.F[n]; sx, sy = f["sale"]["c"]
             r = l_(self.J('''local s=game.surfaces.nauvis local it="%s" local b=s.find_entities_filtered{position={%d+.5,%d+.5},radius=.3,type="transport-belt",force="player"}[1] local o,vis={},{}
-             while b and #o<40 and not vis[b.unit_number] do vis[b.unit_number]=true local puro=true for l=1,2 do local q=b.get_transport_line(l) if q.get_item_count(it)<#q then puro=false end end if not puro then break end
-              if b.belt_shape=="straight" then o[#o+1]={math.floor(b.position.x),math.floor(b.position.y),b.direction} end local q=b.belt_neighbours.outputs[1] b=q and q.type=="transport-belt" and q or nil end rcon.print(helpers.table_to_json(o))''' % (item, sx, sy)))
+             local function pura(e) for l=1,2 do local q=e.get_transport_line(l) if q.get_item_count(it)<#q then return false end end return true end
+             local function mete(e) o[#o+1]={math.floor(e.position.x),math.floor(e.position.y),e.direction,e.name} end
+             if %s and b then local e=b for j=1,40 do local q=e.belt_neighbours.inputs if #q~=1 or q[1].type~="transport-belt" or q[1].direction~=e.direction or q[1].belt_shape~="straight" or not pura(q[1]) then break end e=q[1] mete(e) end end
+             while b and #o<40 and not vis[b.unit_number] and pura(b) do vis[b.unit_number]=true if b.type=="transport-belt" and b.belt_shape=="straight" then mete(b) end local q=nil if b.type=="underground-belt" and b.belt_to_ground_type=="input" then q=b.underground_belt_neighbour else q=b.belt_neighbours.outputs[1] end b=q and (q.type=="transport-belt" or %s and q.type=="underground-belt") and q or nil end rcon.print(helpers.table_to_json(o))''' % (item, sx, sy, *["true" if repone else "false"] * 2)))
             if not r: continue
             M = self.mapa(self._caja(*[q[:2] for q in r], m=6)); P = self.postes(self._caja(*[q[:2] for q in r], m=12)); S_ = []
-            for i, (x, y, d) in enumerate(r):
+            propias = {(math.floor(p[1]), math.floor(p[2])): k for k in dict.fromkeys([*f.get("ramas", ()), f.get("destino"), n]) if k in self.F for p in self.F[k]["piezas"] if p[0] in SALTO}      # si su cinta es corta, vale la línea que sale de ella
+            for i, (x, y, d, tipo) in enumerate(r):
                 if (x, y) in mezcla: continue
                 dx, dy = PASO[d]
                 for u, v in ((dy, -dx), (-dy, dx)):
-                    a, b = (x + u, y + v), (x + 2 * u, y + 2 * v)
+                    rama = []
+                    if repone:
+                        # El divisor deja pasar material al consumidor aunque el brazo vacíe por completo su ramal.
+                        if (x, y) == (sx, sy) or (x, y) not in propias or not (q := self._toma(M, (x, y, d, 0, tipo, 0), item, (u, v))): continue
+                        rama, (_, (bx, by)), _ = q; a, b = (bx + dx, by + dy), (bx + 2 * dx, by + 2 * dy); giro = (d + 8) % 16
+                    else: a, b = (x + u, y + v), (x + 2 * u, y + 2 * v); giro = next(k for k, w in PASO.items() if w == (-u, -v))
                     if a in M.lleno or a in M.fijo or b in M.lleno or b in M.fijo: continue
-                    luz = any(max(abs(a[0] + .5 - p[0]), abs(a[1] + .5 - p[1])) <= p[4] for p in P if len(p) > 4 and isinstance(p[4], (int, float))); S_.append((not luz, i, a, b, next(k for k, w in PASO.items() if w == (-u, -v))))
-            for _, _, a, b, d in sorted(S_)[:3]:
+                    luz = any(max(abs(a[0] + .5 - p[0]), abs(a[1] + .5 - p[1])) <= p[4] for p in P if len(p) > 4 and isinstance(p[4], (int, float))); S_.append((not luz, i, a, b, giro, rama))
+            for _, i, a, b, d, rama in sorted(S_, key=lambda q: q[:5])[:3]:
                 ents = [{"name": "inserter", "x": a[0] + .5, "y": a[1] + .5, "dir": d}, {"name": cofre, "x": b[0] + .5, "y": b[1] + .5, "dir": 0, "tope": 11}]
-                g = Counter(self.construye(ents, de=n)); f["cofre"] = self._lista(ents); self.guarda(); self.instante(); luz = ""
+                try: g = Counter(self.construye(rama + ents, de=n))
+                except NoSePuede as e: ult = str(e); continue
+                if rama:
+                    x, y, _, tipo = r[i]; o = self.F[propias[x, y]]; o["piezas"] = [p for p in o["piezas"] if p[:3] != [tipo, x + .5, y + .5]]; o["piezas"].append([rama[0][k] for k in ("name", "x", "y")])
+                f["cofre"] = self._lista(ents); self.guarda(); self.instante(); luz = ""
                 if "power" in f["conectado"] and self.sin_poste(n):
                     try: g.update(self.luz(n)[1])
                     except NoSePuede as e: luz = f" WARNING: its new inserter has no electricity: {e}."
-                va = [q for q in (f.get("destino"), *f.get("ramas", ())) if q]
+                va = [q for q in (f.get("destino"), *f.get("ramas", ()), "labs" if "labs" in f["conectado"] else None) if q]
                 return f"CONNECTED: an inserter beside the belt of {n} now puts {item} into a {cofre} (up to 10 stacks) for stock; {n} still feeds {', '.join(va[:6])}{f' and {len(va) - 6} more' if len(va) > 6 else ''}, which get{'s' if len(va) == 1 else ''} less while the chest fills.{luz}", dict(g)
-            ult = f"the belt of {n} has no straight stretch with room beside it for an inserter and a chest"
+            if not S_: ult = f"the belt of {n} has no straight stretch with room for {'a stock branch' if repone else 'an inserter and a chest'}"
         raise NoSePuede(ult)
-    def conecta(self, item, a, de=None):
+    def conecta(self, item, a, de=None, ramal=False):
         """Conecta un material o producto con una fábrica (F1...), con los laboratorios ('labs') o con el almacén ('stock'). de: la construcción nuestra de la que tiene que salir."""
         if (f := self.F.get(a)) and f.get("clase") == "wall": raise NoSePuede(f"{a} is a wall and takes no inputs")
         if f and es_lanzallamas(f):
             if not any(x["fluido"] == item for x in f["fluidos"]): raise NoSePuede(f"{a} takes {self.combustibles(f)} through a pipe")
             otros = (set(f["conectado"]) | set(self.torretas(a).get("fluidos") or ())) - {item}
             if otros: raise NoSePuede(f"{a} already has {', '.join(sorted(otros))}; connecting {item} would mix fluids in its pipe")
-        if de: C, L = self._solo_de(item, a, de)
+        if de and ramal:
+            C, L = self._libres(item, a)
+            if de not in C: raise NoSePuede(f"{de} does not deliver {item}")
+            L = [de] if de in L else []
+        elif de: C, L = self._solo_de(item, a, de)
         if a == "stock": return self._stock(item, de)
         if not de: C, L = self._libres(item, a)
         if a == "labs" or a in self.F and self.F[a]["clase"] == "labs":
@@ -632,7 +678,7 @@ class Mundo(Planoteca, Trenes):
             if L and (flu := [x for x in f["fluidos"] if x["fluido"] == item]): return self._refuerza_fluido(item, a, flu, L)
             raise NoSePuede(f"{item} is already connected to {a}. If it gets too little, {self.otra(item)}: its pipe can join the same network")
         flu = [x for x in f["fluidos"] if x["fluido"] == item]
-        if flu: return self._fluido(item, a, flu)
+        if flu: return self._fluido(item, a, flu, de if ramal else None)
         bocas = [b for b in f.get("bocas", ()) if item in b["items"] or b["items"] == ["?"]]
         if (q := next((b for b in bocas if len(b["items"]) > 1), None)): raise NoSePuede(f"the belt of {a} at {q['c'][0]},{q['c'][1]} carries {' and '.join(q['items'])} mixed; connect cannot do that, the player has to join it")
         if not bocas and not any(item in e["lados"].values() for e in f["entra"]): ent = sorted({v for e in f["entra"] for v in e["lados"].values()} | {x["fluido"] for x in f["fluidos"]} | set(self.entradas(f))); raise NoSePuede(f"{a} does not take {item}" + (f"; it takes {', '.join(ent)}" if ent else "; it takes no inputs"))
@@ -652,6 +698,7 @@ class Mundo(Planoteca, Trenes):
         directas = [((e["c"][0] - dx, e["c"][1] - dy), e["d"]) for e in f["entra"] if "d" in e and item in e["lados"].values() for dx, dy in (PASO[e["d"]],)]
         n0 = len(f["piezas"]); previo = self.mezclas(a); extra_p = len(f["piezas"]) - n0; metas = directas + [((e["mezcla"][0], e["mezcla"][1] + (-1 if k == "1" else 1)), S if k == "1" else N) for e in f["entra"] if "d" not in e for k, v in e["lados"].items() if v == item] + [(tuple(b["c"]), b["d"]) for b in bocas]
         pide = 0 if L else self.gasta(item, a)
+        T = self.tomas(item, metas[0][0], fuente=de) if ramal and de and not L and metas else None
         vieja, cabos = self._linea_vieja(item, f)
         if vieja and not cabos and (D := self._duenos(vieja[0], item)):      # su línea sigue unida a otra de las nuestras: solo faltaba apuntarlo
             for k in D:
@@ -670,7 +717,7 @@ class Mundo(Planoteca, Trenes):
         for k in (L or [None]):
             self.usa_plano = a if bocas else None; self.usa = directas[0][0] if directas else None
             try:
-                ents, p = self.lleva(item, metas, ((self.F[k]["sale"]["c"][0], self.F[k]["sale"]["c"][1]), self.F[k]["sale"].get("d", E)) if k else None, "transport-belt" if not k or k in lenta else self.F[k]["sale"]["tipo"], quita=self._c_stock(k) if k else (), pide=pide)
+                ents, p = self.lleva(item, metas, ((self.F[k]["sale"]["c"][0], self.F[k]["sale"]["c"][1]), self.F[k]["sale"].get("d", E)) if k else None, "transport-belt" if not k or k in lenta else self.F[k]["sale"]["tipo"], quita=self._c_stock(k) if k else (), pide=pide, tomas=T)
                 if k and k not in lenta and self.F[k]["sale"]["tipo"] != "transport-belt":      # el camino de verdad puede salir más largo que la cuenta de antes
                     try: self._paga(self._cuesta(ents))
                     except NoSePuede: ents, p = self.lleva(item, metas, ((self.F[k]["sale"]["c"][0], self.F[k]["sale"]["c"][1]), self.F[k]["sale"].get("d", E)), "transport-belt", quita=self._c_stock(k), pide=pide); lenta[k] = self.F[k]["sale"]["tipo"]
@@ -681,7 +728,7 @@ class Mundo(Planoteca, Trenes):
         else: raise NoSePuede(mal[0][1] if len(mal) == 1 else f"cannot bring {item} from any of {', '.join(k for k, _ in mal)}: " + "; ".join(f"{k} ({e})" for k, e in mal))
         flujo = "" if n else self._flujo(p, item, a, pide)
         if n and n in lenta and not any(e["name"] == lenta[n] for e in ents): flujo = f" It is laid with transport-belt (up to 450/min in each lane) because there are not enough materials for {lenta[n]}, the kind that leaves {n}."
-        g = dict(Counter(self.construye(ents, de=a, antes=(lambda: self._quita_stock(n)) if n and self.F[n].get("stock") else None)) + previo)
+        stock = n if n and self.F[n].get("stock") else None; g = dict(Counter(self.construye(ents, de=a, stock_de=stock)) + previo)
         for b in bocas: b["items"] = [item]
         if n: self.F[n]["destino"] = a
         else:
@@ -689,8 +736,9 @@ class Mundo(Planoteca, Trenes):
                 if a not in self.F[k].setdefault("ramas", []): self.F[k]["ramas"].append(a)
         f.setdefault("lineas", {})[item] = [[math.floor(e["x"]), math.floor(e["y"]), e["dir"]] for e in ents if e["name"] in SALTO]
         f["conectado"].append(item); self.guarda()
+        aviso, g = self._repone_stock(item, stock, g)
         salto_aviso = f" (skipped {', '.join(k for k, _ in mal)}, which could not reach {a})" if mal else ""
-        return f"CONNECTED: {item} now goes from the belt at {p[0]},{p[1]} to {len(metas)} input(s) of {a}, with {len(ents) + extra_p} pieces.{flujo}{salto_aviso}" + self.espera(a), g
+        return f"CONNECTED: {item} now goes from the belt at {p[0]},{p[1]} to {len(metas)} input(s) of {a}, with {len(ents) + extra_p} pieces.{flujo}{salto_aviso}" + aviso + self.espera(a), g
     def _antes(self, puntos):
         """{casilla: a cuántas de esas entradas llega lo que pasa por ella}, siguiendo las cintas hacia atrás."""
         r = self.J('''local s=game.surfaces.nauvis local o={} for _,p in pairs{%s} do local b=s.find_entities_filtered{position={p[1]+.5,p[2]+.5},radius=.6,type={"transport-belt","splitter","underground-belt"}}[1] if b then local vis,cola,i={[b.unit_number]=true},{b},1
@@ -712,7 +760,7 @@ class Mundo(Planoteca, Trenes):
         return (L, C) if C else ([], [])
     def _alarga(self, item, a, n, cabo, vieja, pide):
         s = self.F[n]["sale"] if n else None; f = self.F[a]; ents, p = self.lleva(item, [cabo], (tuple(s["c"]), s.get("d", E)) if n else None, s["tipo"] if n else "transport-belt", quita=self._c_stock(n) if n else (), pide=pide); flujo = "" if n else self._flujo(p, item, a, pide)
-        g = self.construye(ents, de=a, antes=(lambda: self._quita_stock(n)) if n and self.F[n].get("stock") else None)
+        stock = n if n and self.F[n].get("stock") else None; g = self.construye(ents, de=a, stock_de=stock)
         if n: self.F[n]["destino"] = a
         else:
             for k in self._duenos(p, item):
@@ -724,7 +772,8 @@ class Mundo(Planoteca, Trenes):
                 if k not in self.F[d].setdefault("ramas", []): self.F[d]["ramas"].append(k)
             self.F[k]["conectado"].append(item)
         if otras: self.guarda()
-        return f"CONNECTED: {a} still had its old {item} line with nothing behind it; {len(ents)} pieces now join it to {n or f'the belt at {p[0]},{p[1]}'}." + (f" {', '.join(otras)}, fed from that same line, get{'s' if len(otras) == 1 else ''} {item} again too." if otras else "") + flujo + self.espera(a), g
+        aviso, g = self._repone_stock(item, stock, g)
+        return f"CONNECTED: {a} still had its old {item} line with nothing behind it; {len(ents)} pieces now join it to {n or f'the belt at {p[0]},{p[1]}'}." + (f" {', '.join(otras)}, fed from that same line, get{'s' if len(otras) == 1 else ''} {item} again too." if otras else "") + flujo + aviso + self.espera(a), g
     def _duenos(self, p, item):
         """Las construcciones nuestras cuya salida llega a la cinta p, siguiéndola hacia atrás."""
         S = {n: f["sale"]["c"] for n, f in self.F.items() if f["item"] == item and f["sale"]}
@@ -868,7 +917,7 @@ class Mundo(Planoteca, Trenes):
             u.append(c); prob.add((c, dm))
             try:
                 ents, _ = self.lleva(item, [(c, dm)], None if tomas else (tuple(o), s.get("d", E)), s["tipo"], quita=() if tomas else self._c_stock(n), tomas=tomas and sorted(tomas, key=lambda q: abs(c[0] - q[0]) + abs(c[1] - q[1])))
-                g = self.construye(ents, de=n, antes=(lambda: self._quita_stock(n)) if not tomas and self.F[n].get("stock") else None)
+                stock = n if not tomas and self.F[n].get("stock") else None; g = self.construye(ents, de=n, stock_de=stock)
             except NoSePuede as e:
                 if "not enough materials" in str(e): raise NoSePuede(f"{n} can join {f'the belt of {via}, which goes to {a},' if via else f'the line of {a}'} with {len(ents)} pieces, but there are {e}")      # hay camino: lo que falta es material, y otro sitio más lejos costaría más
                 ult = str(e); continue
@@ -880,7 +929,8 @@ class Mundo(Planoteca, Trenes):
                 if via: self.F[n]["via"] = via
                 self.guarda(); return f"CONNECTED: {n} had {item} to spare, and a branch of its belt now joins {f'the belt of {via}, which goes to {a}' if via else f'the line that {a} already had'}, with {len(ents)} pieces: {a} gets both supplies, and {n} still feeds the others." + falta, g
             self.F[n]["destino"] = a; self.F[n].update({"via": via} if via else {}); self.guarda()
-            return f"CONNECTED: {item} from {n} now joins {f'the belt of {via}, which goes to {a}' if via else f'the line that {a} already had'}, with {len(ents)} pieces: {a} gets both supplies." + falta + self.espera(n), g
+            aviso, g = self._repone_stock(item, stock, g)
+            return f"CONNECTED: {item} from {n} now joins {f'the belt of {via}, which goes to {a}' if via else f'the line that {a} already had'}, with {len(ents)} pieces: {a} gets both supplies." + falta + aviso + self.espera(n), g
         raise NoCabe(ult)
     def donde(self, n):
         """El centro de una construcción, dicho siempre igual."""
@@ -1125,13 +1175,16 @@ class Mundo(Planoteca, Trenes):
             luz = self._luz_bombas(k, nb, g); pb = f" ({nb} pump{'s' * (nb != 1)})" if nb else ""
             return f"CONNECTED: {item} from {k} now joins the pipe network of {a}, with {len(ents)} pieces{pb}.{luz}" + self.espera(k), dict(g)
         raise NoSePuede(f"{item} is already connected to {a}, and {L[0]} could not join that pipe network: {ult}")
-    def _fluido(self, item, a, flu):
+    def _fluido(self, item, a, flu, de=None):
         # Factorio corta el fluido de una red entera si mide más de 'tope' casillas: las largas se cortan con bombas
         mias, bajos_m = self._tubos_propios(item, a); f = self.F[a]; fuego = es_lanzallamas(f)
         propias = {(math.floor(p[1]), math.floor(p[2])) for p in f["piezas"] if p[0] in ("pipe", "pipe-to-ground")} if fuego else set()
         d = self.J('''local mias={} for _,p in pairs(helpers.json_to_table(%s)) do mias[p[1]..","..p[2]]=true end local o,r={},{} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",type="pipe"}) do local fx,fy=math.floor(e.position.x),math.floor(e.position.y) local x=e.get_fluid(1) if (x and x.name=="%s" and x.amount>20) or (mias[fx..","..fy] and (not x or x.name=="%s")) then local k=tostring(e.get_fluid_segment_id(1) or ("p"..e.unit_number)) if not r[k] then local ok,b=pcall(function() return e.get_fluid_segment_extent_bounding_box(1) end) r[k]=ok and b and {b.left_top.x,b.left_top.y,b.right_bottom.x,b.right_bottom.y} or {e.position.x,e.position.y,e.position.x,e.position.y} end o[#o+1]={fx,fy,k} end end rcon.print(helpers.table_to_json{t=o,redes=r,tope=prototypes.utility_constants.default_pipeline_extent})''' % (texto_lua([list(c) for c in mias]), item, item))
         cajas_sal = [f["caja"] for k, f in self.F.items() if k != a and f.get("salidas")]
         x0, y0, x1, y1 = self.F[a]["caja"]; tope = d.get("tope") or 320; red = {(c[0], c[1]): c[2] for c in d["t"] or [] if (c[0], c[1]) in mias or not (x0 <= c[0] <= x1 and y0 <= c[1] <= y1) and not any(b[0] <= c[0] <= b[2] and b[1] <= c[1] <= b[3] for b in cajas_sal)}; T = list(red); g = Counter(); ps = []; fuentes = []; nb_tot = 0
+        if de:
+            redes = {red[q] for q, k in mias.items() if k == de and q in red}; T = [q for q in T if red[q] in redes]
+            if not T: raise NoSePuede(f"no pipe from {de} carries {item} to connect to")
         if not T:
             if item != "water": raise NoSePuede(f"no pipe carries {item} yet; place pumpjacks on {item} wells with mine first" if item in self.C.d["crudos"] else f"no pipe of the base carries {item}")
             for x in flu: ents = self._agua(tuple(x["c"])); g.update(self.construye(ents, de=a)); ps.append(len(ents))
@@ -1258,7 +1311,7 @@ class Mundo(Planoteca, Trenes):
                             except NoSePuede as e2: raise NoSePuede(f"{e}. An upstream branch from {n} also failed: {e2}") from e2
                     except NoSePuede as e: nada = str(e); break
                     finally: self.usa = None
-                    gasto = self.construye(ents, de=n or dest, antes=(lambda: self._quita_stock(n)) if cerca and not ramal and f.get("stock") else None)
+                    stock = n if cerca and not ramal and f.get("stock") else None; gasto = self.construye(ents, de=n or dest, stock_de=stock)
                     if ramal:
                         f["piezas"] = [p for p in f["piezas"] if p[0] not in SALTO or (math.floor(p[1]), math.floor(p[2])) != tuple(ramal)]
                         f["piezas"] += [[e["name"], e["x"], e["y"]] for e in ents if e.get("cambia")]
@@ -1267,8 +1320,8 @@ class Mundo(Planoteca, Trenes):
                         self.F[dest]["conectado"].append(item)
                         if n and dest not in f.setdefault("bloques", []): f["bloques"].append(dest)
                     f.setdefault("carriles", []).append({"item": item, "l": l, "c": [c[:2] for c in g["cinta"]], **({"bloque": ancho} if ancho else {})})
-                    self.guarda(); n = n or bloque
-                    return f"CONNECTED: {item} from {'a belt of the base' if n == bloque else n} joins a free lane of the belt that feeds {g['labs']} labs, {len(ents)} pieces of belt." + aviso + self.espera(n), gasto
+                    self.guarda(); n = n or bloque; guarda, gasto = self._repone_stock(item, stock, gasto)
+                    return f"CONNECTED: {item} from {'a belt of the base' if n == bloque else n} joins a free lane of the belt that feeds {g['labs']} labs, {len(ents)} pieces of belt." + aviso + guarda + self.espera(n), gasto
         if otra and t["g"] and not t.get("sin"): nada = f"no lab lacks {item} at this moment, and the belts that do not carry it have both lanes busy with other sciences"
         if otra and t["g"] and (G := [g for g in todos if g["lleva"] and 2 * g.get("sin", 0) > g["labs"]]):      # a los demás no les cabe otra ciencia, pero hay cintas que ya la llevan y se quedan cortas
             for k in [n, *(q for q, h in self.F.items() if q != n and h["item"] == item and h["sale"] and "labs" in h["conectado"])]:
@@ -1314,7 +1367,7 @@ class Mundo(Planoteca, Trenes):
             try:
                 if T: ents, _ = self.lleva(item, [(c, d)], tomas=sorted(T, key=lambda q: abs(c[0] - q[0]) + abs(c[1] - q[1])))
                 else: ents, _ = self.lleva(item, [(c, d)], (tuple(s["c"]), s.get("d", E)), s["tipo"], quita=self._c_stock(k))
-                g2 = self.construye(ents, de=k, antes=(lambda: self._quita_stock(k)) if not T and self.F[k].get("stock") else None)
+                stock = k if not T and self.F[k].get("stock") else None; g2 = self.construye(ents, de=k, stock_de=stock)
             except NoSePuede as e:
                 if "not enough materials" in str(e): raise NoSePuede(f"it takes {len(ents)} pieces and there are {e}")
                 ult = str(e); continue
@@ -1324,7 +1377,8 @@ class Mundo(Planoteca, Trenes):
                 if g["bloque"] not in self.F[k].setdefault("bloques", []): self.F[k]["bloques"].append(g["bloque"])
             if not T:
                 if "labs" not in self.F[k]["conectado"]: self.F[k]["conectado"].append("labs")
-                self.guarda(); return f"CONNECTED: {item} from {k} joins, with {len(ents)} pieces, the line that already takes it to {g['labs']} labs{' of ' + g['bloque'] if g.get('bloque') else ''}, {g['sin']} of which had none: they get both supplies." + self.espera(k), g2
+                self.guarda(); aviso, g2 = self._repone_stock(item, stock, g2)
+                return f"CONNECTED: {item} from {k} joins, with {len(ents)} pieces, the line that already takes it to {g['labs']} labs{' of ' + g['bloque'] if g.get('bloque') else ''}, {g['sin']} of which had none: they get both supplies." + aviso + self.espera(k), g2
             self.guarda()
             return f"CONNECTED: {k} only fed labs that already had enough {item}; a branch of its belt, {len(ents)} pieces, now joins the line of {item} that goes to {g['labs']} labs, {g['sin']} of which had none. It takes some minutes to arrive.", g2
         raise NoSePuede(ult)

@@ -22,7 +22,7 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 - **Factories:** works out what is needed, designs the factory, tests it in the simulator and connects it.
 - **Mines and wells:** iron, copper, coal, stone and oil, up to about 1,000 tiles from the base if the area has been explored.
-- **Transport:** belts, pipes (long ones get their pumps) and a shared rail network. `connect` also shares out what a mine, a factory or a train has to spare.
+- **Transport:** belts, pipes (long ones get their pumps) and a shared rail network. `expand` adds the next factory of a chain in one order, for example piercing rounds after normal magazines, and keeps both filling stock. `connect` also shares out what a mine, a factory or a train has to spare.
 - **Power:** steam and solar plants. Solar plants get accumulators for the night if there are any.
 - **Research:** labs and a technology queue, with a forecast of what will run short.
 - **Exploration:** radars, and a list of the known free ore patches.

@@ -1545,6 +1545,40 @@ def con_juego(J, mira):
     finally:
         W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_v)
         W.F.clear(); W.F.update(Fv_); W.guarda(); J.C.refresca(); W.caidos()
+    # AMPLIA: una fábrica de cargadores se amplía a la perforante con una sola orden, sin dejar de guardar los normales
+    vx_, vy_ = int(x) - 200, int(y) + 2700; Fv_ = dict(W.F); caja_v = (vx_ - 80, vy_ - 70, vx_ + 100, vy_ + 70); cosas_ = ("firearm-magazine", "piercing-rounds-magazine", "steel-plate", "copper-plate", "iron-plate", "assembling-machine-2", "inserter", "fast-inserter", "transport-belt", "underground-belt", "splitter", "medium-electric-pole", "iron-chest", "steel-chest", "wooden-chest"); hv0_ = W.mod("materiales") or {}
+    W.L(S + 'for i=-3,4 do for j=-3,3 do s.request_to_generate_chunks({%d+i*32,%d+j*32},0) end end s.force_generate_chunk_requests() f.chart(s,{{%d,%d},{%d,%d}}) for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end for _,e in pairs(s.find_entities_filtered{position={%d,%d},radius=200,force="enemy"}) do e.destroy() end local t={} for i=%d,%d do for j=%d,%d do t[#t+1]={name="grass-1",position={i,j}} end end s.set_tiles(t) rcon.print(1)' % (vx_, vy_, *caja_v, *caja_v, vx_, vy_, caja_v[0], caja_v[2], caja_v[1], caja_v[3]))
+    W.L(S + '''local X,Y=%d,%d local function p(n,x,y,d) return s.create_entity{name=n,position={X+x+.5,Y+y+.5},force=f,direction=d or 0} end
+     local e=s.create_entity{name="electric-energy-interface",position={X-60,Y},force=f} e.electric_buffer_size=1e9 e.power_production=1e7 e.energy=1e9 s.create_entity{name="solar-panel",position={X-60.5,Y+4.5},force=f} for x=-57,3,6 do p("medium-electric-pole",x,2) end for y=-18,22,8 do p("medium-electric-pole",-52,y) end
+     for i,y in pairs{-20,20} do local c=p("infinity-chest",-50,y) c.set_infinity_container_filter(1,{name=i==1 and "steel-plate" or "copper-plate",count=200,mode="at-least"}) p("fast-inserter",-49,y,12) for x=-48,-40 do p("transport-belt",x,y,4) end p("medium-electric-pole",-49,y+2) end
+     local c=p("infinity-chest",-3,0) c.set_infinity_container_filter(1,{name="iron-plate",count=200,mode="at-least"}) p("fast-inserter",-2,0,12) local m=p("assembling-machine-2",0,0) m.set_recipe("firearm-magazine") p("fast-inserter",2,0,12) for x=3,14 do p("transport-belt",x,0,4) end
+     local b=p("steel-chest",-65,10) for n,k in pairs{["assembling-machine-2"]=6,["inserter"]=30,["fast-inserter"]=10,["transport-belt"]=600,["underground-belt"]=40,["splitter"]=6,["medium-electric-pole"]=40,["iron-chest"]=6} do b.insert{name=n,count=k} end rcon.print(1)''' % (vx_, vy_)); J.corre(.1)
+    hay_ = lambda k: (W.mod("materiales") or {}).get(k, 0); nuevas_ = lambda a: (lambda antes, r: (r, [k for k in W.F if k not in antes]))(set(W.F), J.ejecuta(a)); infinito_ = {"infinity-chest"}
+    try:
+        for k in list(W.F): W.F.pop(k)
+        ac_, co_ = (W.nueva(clase="factory", item=i, por_min=140, conectado=["power"], sale={"c": [vx_ - 40, vy_ + d], "tipo": "transport-belt", "d": 4}, caja=[vx_ - 50, vy_ + d - 1, vx_ - 40, vy_ + d + 2], piezas=[["transport-belt", vx_ + q + .5, vy_ + d + .5] for q in range(-48, -39)]) for i, d in (("steel-plate", -20), ("copper-plate", 20)))
+        ba_ = W.nueva(clase="factory", item="firearm-magazine", por_min=45, conectado=["power"], sale={"c": [vx_ + 14, vy_], "tipo": "transport-belt", "d": 4}, caja=[vx_ - 3, vy_ - 1, vx_ + 14, vy_ + 2], piezas=[["assembling-machine-2", vx_ + .5, vy_ + .5], ["fast-inserter", vx_ + 2.5, vy_ + .5]] + [["transport-belt", vx_ + q + .5, vy_ + .5] for q in range(3, 15)]); W.guarda()
+        rv_ = J.ejecuta({"action": "connect", "item": "firearm-magazine", "to": "stock"}); mira("ampliar: el escenario guarda cargadores normales", rv_.startswith("CONNECTED") and W.F[ba_].get("destino") == "stock", rv_)
+        antes_ = {k: hay_(k) for k in cosas_[5:]}; rv_, n_ = nuevas_({"action": "expand", "factory": ba_, "make": "electronic-circuit"}); mira("ampliar: si el producto no usa lo que hace la fábrica, no toca nada", rv_.startswith("NOT DONE") and not n_ and "firearm-magazine" in rv_ and {k: hay_(k) for k in cosas_[5:]} == antes_, (rv_, n_))
+        rv_, n_ = nuevas_({"action": "expand", "factory": ba_, "make": "piercing-rounds-magazine", "per_min": 20}); fn_ = W.F[n_[0]] if n_ else {}
+        mira("ampliar: una sola orden monta la siguiente fábrica con su luz y todas sus entradas", rv_.startswith("EXPANDED") and len(n_) == 1 and fn_["item"] == "piercing-rounds-magazine" and {"power", "firearm-magazine", "steel-plate", "copper-plate"} <= set(fn_["conectado"]) and fn_.get("destino") == "stock", (rv_, n_, fn_.get("conectado")))
+        mira("ampliar: la nueva queda cerca de la que amplía", bool(n_) and max(fn_["caja"][0] - vx_ - 14, vx_ - 3 - fn_["caja"][2], fn_["caja"][1] - vy_, vy_ - fn_["caja"][3]) <= 45, fn_.get("caja"))
+        J.corre(4); a_, b_ = hay_("firearm-magazine"), hay_("piercing-rounds-magazine"); J.corre(3); mira("ampliar: la perforante llega al almacén y la normal sigue llegando", hay_("piercing-rounds-magazine") > b_ and hay_("firearm-magazine") > a_ and "stock" in rv_, (a_, b_, hay_("firearm-magazine"), hay_("piercing-rounds-magazine"), J.fallos()))
+        W.F.pop(ac_, None); W.L(S + 'for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do e.destroy() end rcon.print(1)' % (vx_ - 52, vy_ - 22, vx_ - 38, vy_ - 18)); J.corre(.05)
+        if n_: J.ejecuta({"action": "dismantle", "factory": n_[0]})
+        W.mod("cobra", q={k: v for k, v in (W.mod("materiales") or {}).items() if k == "steel-plate"}); rv_, m_ = nuevas_({"action": "expand", "factory": ba_, "make": "piercing-rounds-magazine", "per_min": 20})
+        mira("ampliar: si falta quien haga un ingrediente, lo dice y lo demás queda puesto", rv_.startswith("PLACED") and len(m_) == 1 and "steel-plate" in rv_ and "steel-plate" not in W.F[m_[0]]["conectado"] and {"power", "firearm-magazine", "copper-plate"} <= set(W.F[m_[0]]["conectado"]), (rv_, m_))
+        W.L(S + 's.find_entities_filtered{name="steel-chest",position={%d+.5,%d+.5},radius=1}[1].insert{name="iron-plate",count=1500} rcon.print(1)' % (vx_ - 65, vy_ + 10)); mano0_ = (W.mod("mano")["hechas"] or {}).get("firearm-magazine", 0); rm_ = J.ejecuta({"action": "craft", "item": "firearm-magazine", "count": 200}); e_ = J.estado()
+        mano_ = re.search(r"Hand crafting in the last hour: \d+ min \(.*firearm-magazine (\d+)", e_)
+        mira("estado: dice cuánto se ha ido en fabricar a mano y en qué", rm_.startswith("CRAFTED 200 firearm-magazine") and mano_ and 200 <= int(mano_[1]) <= round(mano0_ + 200), (rm_, mano0_, [l[:300] for l in e_.split("\n") if "and craft" in l]))
+        vel_ = J.vel; J.vel = max(vel_, 240)
+        try: J.corre(61)
+        finally: J.vel = vel_
+        mira("estado: pasada una hora ya no lo cuenta", "Hand crafting in the last hour" not in J.estado(), "")
+    finally:
+        W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_v)
+        for k in [k for k in W.F if k not in Fv_]: W.mod("desmonta", piezas=[p for p in W.F[k]["piezas"] if not (caja_v[0] < p[1] < caja_v[2] and caja_v[1] < p[2] < caja_v[3])])
+        W.F.clear(); W.F.update(Fv_); W.guarda(); hv1_ = W.mod("materiales") or {}; W.mod("cobra", q={k: hv1_[k] - hv0_.get(k, 0) for k in cosas_ if hv1_.get(k, 0) > hv0_.get(k, 0)}); J.C.refresca(); W.caidos()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

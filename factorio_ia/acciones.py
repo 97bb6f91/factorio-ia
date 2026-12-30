@@ -14,6 +14,7 @@ ACCIONES = {
  "place_blueprint": ({"name": T, "near": T}, "Places one of those blueprints on a free spot of the base (\"near\":\"base\") or as close as it fits to one of your constructions (\"near\":\"F1\"), whole and paid from the stock. It then works like a factory of yours: give it power and connect what it takes." + MANO),
  "requirements": ({"item": T, "per_min": NUM, "available": L}, "Full chain for an item at a rate: machine counts, inputs, missing technologies and how to split it into factories. \"available\": items you will bring from outside with connect; if an item has several recipes, the one made from them is used. Needed before build."),
  "build": ({"steps": {"type": "array", "items": PASO, "minItems": 1, "maxItems": 20}}, "Designs a factory from the last requirements and tests it in a simulator. If the order has several factories, send one build for each; the last one joins them. The result is paid from the stock and placed on a free spot, without power or inputs until you connect them." + MANO),
+ "expand": ({"factory": T, "make": T, "per_min": NUM}, "Builds a factory near the named source to make an item that directly uses its output. Connects power, inputs and output to stock. Optional per_min defaults to what the source has spare, capped at 60/min." + MANO),
  "refinery": ({"refineries": {"type": "integer", "minimum": 1, "maximum": 6}}, "Places an advanced oil processing complex (1 to 6 refineries) with heavy and light oil cracking, a storage tank for each oil, and circuit-controlled pumps so cracking runs above 10000 and heavy or light oil never stall petroleum gas. Give it power and connect water and crude-oil; connect then takes heavy-oil, light-oil or petroleum-gas from it." + MANO),
  "silo": ({}, "Places one rocket silo with poles and separate belts for processing-unit, low-density-structure and rocket-fuel. Uses stock and hand-crafts missing pieces."),
  "launch": ({"factory": T}, "Launches a ready rocket from this silo and waits for the launch to count. The first launch wins the base game, even with no cargo."),
@@ -38,7 +39,7 @@ ACCIONES = {
  "report_issue": ({"problem": T, "evidence": T}, "If the tools contradict each other or a result looks wrong. A suspicion is enough. Then go on playing in another way."),
  "answer": ({"text": T}, "Your report to the user, in Spanish: what you decided, what you did, what changed in the numbers and what you would do next. State only what the results show."),
 }
-OPCIONALES = {"requirements": ("available",), "power_plant": ("kind",), "defend": ("kind",), "wall": ("layers",), "connect": ("from",), "wait": ("keep_waiting",)}      # campos que se pueden dejar fuera
+OPCIONALES = {"requirements": ("available",), "expand": ("per_min",), "power_plant": ("kind",), "defend": ("kind",), "wall": ("layers",), "connect": ("from",), "wait": ("keep_waiting",)}      # campos que se pueden dejar fuera
 
 def esquema(n):
     p = ACCIONES[n][0]; return {"type": "object", "properties": p, "required": [k for k in p if k not in OPCIONALES.get(n, ())], "additionalProperties": False}
