@@ -1,6 +1,10 @@
 config.toml
 /data/
 /results/
+# folders of versions before the translation
+/datos/
+/resultados/
+/planos/
 __pycache__/
 *.pyc
 /blueprints/

@@ -104,19 +104,27 @@ If you use llama.cpp, `python ia.py model` starts it and shows live what it is t
 | `python ia.py test` | Runs all the tests (about 14 minutes). `--quick`: only those that do not open Factorio |
 | `python ia.py stop` | Closes the copy and the simulator |
 
-The copy is in `data/game/saves/current.zip`. If you like what the AI has done, copy it to your saves folder yourself under another name. To open it you need the mods `companero-ia` and `simulador-ia`, from the `mods` folder.
+The copy is in `data/game/saves/current.zip`. Preparing another game keeps the last one as `previous.zip`, only one back, so save the ones you like elsewhere. If you like what the AI has done, copy it to your saves folder yourself under another name. To open it you need the mods `companero-ia` and `simulador-ia`, from the `mods` folder.
 
 Use `FACTORIO_AI_CONFIG`, `FACTORIO_AI_DATA`, and `FACTORIO_AI_RESULTS` to override the config file, data directory, and results directory. The port overrides are `FACTORIO_AI_PORT_GAME`, `FACTORIO_AI_PORT_GAME_RCON`, `FACTORIO_AI_PORT_SIMULATOR`, and `FACTORIO_AI_PORT_SIMULATOR_RCON`.
 
 ## Using it from another program (MCP)
 
-The MCP server gives the same actions and the same prompt to any compatible program (Claude Code, Claude Desktop, LM Studio...). First prepare a game with `python ia.py play SAVE --turns 0`, and then:
+The MCP server gives the same actions and the same prompt to any compatible program (Claude Code, Claude Desktop, LM Studio...). **This way of connecting is experimental, and it does not close the other program.** The tools of this server only touch the game, but the AI of your program keeps whatever else you gave it: terminal, files, browser. In our tests, a model whose Factorio server was missing went looking for the game on the disk and used the terminal. So use a program or a profile where this is the only server and the rest is turned off, and never a mode that skips permissions. If you are not sure how, connect the model with an API key in `config.toml` instead: then the AI only has the actions of the game. See [SECURITY.md](SECURITY.md).
+
+First prepare a game with `python ia.py play SAVE --turns 0`, and then:
 
 ```
 python ia.py mcp --config
 ```
 
 Copy the output into your program's settings.
+
+## What it costs and what it sends
+
+- **Tokens or quota.** Every turn sends the state of the base and the rules to the model. The actions that only look are free inside the game, but they use tokens too. With a paid provider, start with a few turns and look at the bill.
+- **What leaves your computer.** With a model on your own computer, nothing. With a provider, it receives what the AI reads and writes: the state of the game, the names of stations and blueprints, and messages from players. The program sends no telemetry.
+- **What stays.** `results/` keeps each game, the reasoning of the model, errors and warnings; `data/` keeps the copies and the logs of the server. You can delete both folders when the program is stopped, and the copies go with them. Look inside before sharing any of it.
 
 ## Achievements
 
@@ -164,7 +172,7 @@ In round 6 the tools had no internal errors; they did refuse some actions, expla
 - **Basic defence.** What enemies destroy is left as a ghost, except drills with no ore under them. The status says so, a wait is cut short if there is a new attack, `repair` puts it back and `defend` places gun, laser or flamethrower turrets, or a field of up to 50 land mines, where they attacked and `wall` closes a ring of 1 to 3 layers around a construction, with gates over rails and openings where belts already pass. Ammunition is topped up by hand, all the gun turrets in one order if wanted; flamethrower turrets take oil through a pipe. It does not use tanks, grenades or robots, and it avoids building within 40 tiles of a nest.
 - **Clearing nests.** Only those already explored, within 150 tiles of one of its constructions or around a point of the map it chooses. It attacks with waves of gun turrets, or with 1 to 4 tanks that drive there and come back. Turrets are lost, above all against big worms, and tanks do not survive very crowded nests. It does not use grenades or artillery.
 - **Refinery.** The advanced one (`refinery`, 1 to 6 refineries) has cracking, a tank for each oil and pumps that open by level, so it does not stop while gas is being used. If nobody uses the gas, it fills up and everything stops; the status says so.
-- **Rocket silo.** It cannot use it yet.
+- **Rocket silo.** `silo` places it and `launch` launches the rocket. The AI has done it once, in the split test above; it still has to do it in one clean run.
 - **It only connects from belts with a single material.** If everything in your base is mixed, in chests or in trains, it will not see it.
 - **One belt per input.** It does not balance lanes or expand factories already placed: it builds another one.
 - **It does not use modules, beacons or quality.**

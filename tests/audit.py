@@ -1976,6 +1976,23 @@ def with_game(J, check_that):
         W.r.lua('remote.call("companero_ia","ore_deposits","{}")'); W.seen_deposit = None; w1_ = ya_.notice_text(W); w2_ = ya_.notice_text(W, True); check_that("deposits: warns when one of two drills runs dry, and warns only once", "ORE WARNING" in w1_ and "1 of its 2 drills are dry" in w1_ and "F960" in w1_ and "F960" not in w2_, (w1_, w2_))
         o_ = J.execute_action({"action": "ore_left", "site": "F960"}); nm_ = o_.split(",")[0][2:]; check_that("deposits: query gives name, %, dry drill count, and room for more drills", nm_.startswith("iron-ore-") and "300k" in o_ and "2 drills, 1 dry" in o_ and "more drills at most" in o_, o_)
         W.L(S + 'for _,e in pairs(s.find_entities_filtered{type="resource",name="iron-ore",area={{%d+11,%d-2},{%d+25,%d+5}}}) do e.amount=400 end rcon.print(1)' % (lx, ly, lx, ly)); o_ = J.execute_action({"action": "ore_left"}); li_ = next(q for q in o_.split("\n") if nm_ + "," in q); check_that("deposits: keeps the name and lowers the % as ore is depleted", ", 8% of what it had" in li_ and nm_ in J.execute_action({"action": "status"}), li_)
+        # Two stone patches in neighbouring chunks with 14 empty tiles between them, and a copper patch that crosses a chunk border.
+        from factorio_ia.sandbox import lua_text; cx_ = (lx - 28) // 32 * 32 + 64; W.L(S + '''local X,Y,B=%d,%d,%d local function ore(n,a,b,q) for i=a,b do for j=-2,2 do s.create_entity{name=n,position={i+.5,Y+j+.5},amount=q} end end end local function drill(x,y) s.create_entity{name="electric-mining-drill",position={x+.5,y+.5},force=f} end
+         ore("stone",X-28,X-24,80) drill(X-26,Y) ore("stone",X-9,X+5,1334) for i=0,4 do drill(X-8+3*i,Y) end
+         Y=Y-9 ore("copper-ore",B-12,B+11,500) drill(B-10,Y) drill(B+9,Y) for i=0,4 do s.create_entity{name="substation",position={X-21+17*i,Y+5},force=f} end local e=s.create_entity{name="electric-energy-interface",position={X-26,Y+5},force=f} e.electric_buffer_size=1e9 e.power_production=1e7 e.energy=1e9 rcon.print(1)''' % (lx, ly - 12, cx_))
+        W.F["F961"] = {**base, "site_kind": "mine", "item": "stone", "connected_items": [], "goes_out": None, "area_box": [lx - 28, ly - 14, lx - 24, ly - 10], "components": [["electric-mining-drill", lx - 25.5, ly - 11.5]]}
+        W.F["F962"] = {**base, "site_kind": "mine", "item": "stone", "connected_items": [], "goes_out": None, "area_box": [lx - 9, ly - 14, lx + 5, ly - 10], "components": [["electric-mining-drill", lx - 7.5 + 3 * i, ly - 11.5] for i in range(5)]}
+        W.F["F963"] = {**base, "site_kind": "mine", "item": "copper-ore", "connected_items": [], "goes_out": None, "area_box": [cx_ - 12, ly - 23, cx_ + 11, ly - 19], "components": [["electric-mining-drill", cx_ + x_ + .5, ly - 20.5] for x_ in (-10, 9)]}
+        ow_ = lambda: {k: next((q for q, v in ya_.census(W).items() if k in v["mine_sites"]), None) for k in ("F961", "F962", "F963")}; J.run_for(.1); w0_ = ya_.notice_text(W, True); n0_ = ow_(); cu_ = lambda: [k for k, v in ya_.census(W).items() if v["item"] == "copper-ore" and "F963" in v["mine_sites"]]; c0_ = cu_()
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{name="stone",area={{%d,%d},{%d,%d}}}) do e.destroy() end for _,e in pairs(s.find_entities_filtered{name="copper-ore",area={{%d,%d},{%d,%d}}}) do e.destroy() end rcon.print(1)' % (lx - 29, ly - 15, lx - 22, ly - 9, cx_ - 7, ly - 24, cx_ + 7, ly - 18)); J.run_for(.2)
+        w1_ = ya_.notice_text(W, True); w2_ = ya_.notice_text(W, True); n1_ = ow_(); o_ = J.execute_action({"action": "ore_left"})
+        check_that("deposits: two patches 14 tiles apart have two names, and only the empty one is reported, once", n0_["F961"] != n0_["F962"] and None not in n0_.values() and n1_ == n0_ and "F961" in w1_ and "F962" not in w1_ and "ORE WARNING" not in w2_ and "WORKED OUT" in next(q for q in o_.split("\n") if "F961" in q), (n0_, n1_, w0_, w1_, w2_, o_))
+        check_that("deposits: one patch across a chunk border has one name, also when its middle is gone", len(c0_) == 1 and cu_() == c0_, (c0_, cu_()))
+        # A save from before: chunks instead of cells, with both patches under one name
+        W.r.lua('remote.call("companero_ia","ore_deposits",%s)' % lua_text({"stone-old": {"item": "stone", "from_site": 1, "tier_level": 0, "ini": 40000, "x": lx, "y": ly - 12, "oil_well": False, "c": sorted({((lx + i) // 32, (ly - 12 + j) // 32) for i in range(-28, 6) for j in range(-2, 3)})}}))
+        q_ = ya_.census(W); check_that("deposits: reads the records of older saves", "stone-old" in q_ and "F962" in q_["stone-old"]["mine_sites"] and 45 < q_["stone-old"]["remaining_amount"] <= 100, {k: (v["remaining_amount"], v["mine_sites"]) for k, v in q_.items()})
+        for k in ("F961", "F962", "F963"): W.F.pop(k)
+        W.r.lua('remote.call("companero_ia","ore_deposits","{}")'); ya_.save_game(W, ya_.census(W)); nm_ = next(k for k, v in ya_.census(W).items() if "F960" in v["mine_sites"])
         check_that("deposits: an unknown name lists the available deposits", (r_ := J.execute_action({"action": "ore_left", "site": "zzz"})).startswith("NOT DONE") and nm_ in r_, r_)
         i_ = J.execute_action({"action": "inspect", "item": "F960"}); check_that("ore patches: reports how many drills are dry and whether more will fit", "1 of its 2 drills already have none" in i_ and re.search(r"ground for [1-9]\d* more drills", i_), i_)
         J.run_for((f_ - m_ * 1.15) * 60 * .3 + .2); s_ = J.execute_action({"action": "status"}); i_ = J.execute_action({"action": "inspect", "item": "F960"})
@@ -2251,10 +2268,22 @@ def with_game(J, check_that):
     a = found_ones().get("iron-plate", 0); r = J.execute_action({"action": "craft", "item": "pipe", "count": 5}); check_that("audit: crafting with a full inventory spends nothing", r.startswith("NOT DONE") and "no room" in r and found_ones().get("iron-plate", 0) == a, (r, a, found_ones().get("iron-plate")))
     # preparing a game from its own start.zip keeps the file
     from factorio_ia import game_server
-    game_server.stop_game(); z = game_server.FOLDER["game"] / "saves" / "start.zip"; a = z.read_bytes()
+    game_server.stop_game(); z = game_server.FOLDER["game"] / "saves" / "start.zip"; a = z.read_bytes(); u_ = z.with_name("current.zip"); u_.write_bytes(b"played")
     try: game_server.prepare_game(str(z), True); r = ""
     except Exception as e: r = repr(e)
     check_that("audit: preparing from start.zip preserves it", z.exists() and z.read_bytes() == a, r)
+    check_that("audit: preparing another game keeps what had been played", z.with_name("previous.zip").read_bytes() == b"played" and not u_.exists(), r)
+    # if the new map cannot be made, the game that was there stays complete
+    u_.write_bytes(b"played 2"); keep_ = game_server._create
+    def fails_(*q): raise config.MissingAmount("no map")
+    from factorio_ia import config
+    try: game_server._create = fails_; game_server.prepare_game(None, True); r = "did not fail"
+    except config.MissingAmount: r = ""
+    finally: game_server._create = keep_
+    check_that("audit: a failed preparation leaves the previous game in place", not r and z.read_bytes() == a and u_.read_bytes() == b"played 2", r); u_.unlink()
+    # a process number that now belongs to another Factorio is never closed
+    p_ = game_server.start_game("simulator"); f_ = game_server._pid("simulator"); t_ = f_.read_text(); f_.write_text(t_.split("\n")[0] + "\nanother"); game_server._kill("simulator"); a_ = p_.poll() is None
+    f_.write_text(t_); game_server._kill("simulator"); time.sleep(1); check_that("audit: closes only the Factorio it started", len(t_.split("\n")[1]) > 5 and a_ and p_.poll() is not None, (t_, a_, p_.poll()))
 
 if __name__ == "__main__":
     import sys

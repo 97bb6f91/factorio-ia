@@ -62,17 +62,34 @@ def prepare_game(game_session=None, without_mods=False, map_seed=None):
     for q in FOLDER: _ini(FOLDER[q])
     origin_point = find_game_session(game_session) if game_session else None
     m = None if without_mods else config.user_name() / "mods"; _mods(m if m and m.exists() else None)
-    s = FOLDER["game"] / "saves"; s.mkdir(exist_ok=True); startup = s / "start.zip"
-    if origin_point and startup.exists() and origin_point.samefile(startup): pass      # it is already the same file: deleting it before copying would lose it
-    elif origin_point: startup.unlink(missing_ok=True); shutil.copy2(origin_point, startup)
-    else: _create("game", startup, *(("--map-gen-seed", map_seed) if map_seed else ()))
-    (s / "current.zip").unlink(missing_ok=True); _create("simulator", FOLDER["simulator"] / "simulator.zip")
+    s = FOLDER["game"] / "saves"; s.mkdir(exist_ok=True); new_one = s / "start-new.zip"
+    # The new game is made complete before replacing the one that was there, and what the AI had played is kept as previous.zip.
+    if origin_point: new_one.unlink(missing_ok=True); shutil.copy2(origin_point, new_one)
+    else: _create("game", new_one, *(("--map-gen-seed", map_seed) if map_seed else ()))
+    _create("simulator", FOLDER["simulator"] / "simulator.zip")
+    if (s / "current.zip").exists(): os.replace(s / "current.zip", s / "previous.zip")
+    os.replace(new_one, s / "start.zip")
 
 def _create(q, f, *extra):
     f.unlink(missing_ok=True); cod, t = _factorio(q, "--create", f, *extra)
     if not f.exists(): raise MissingAmount("Factorio could not create the map:\n" + "\n".join(t.strip().splitlines()[-12:]))
 
 def _pid(q): return FOLDER[q] / "pid.txt"
+
+def _born(pid):
+    """When a Factorio process started, or "" if that process is gone or is another program. A process number alone is not enough: the system reuses them."""
+    if sys.platform != "win32":
+        r = subprocess.run(["ps", "-p", str(pid), "-o", "lstart=,comm="], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"}).stdout.strip()
+        return r if "factorio" in r.lower() else ""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32"); k.OpenProcess.restype = wintypes.HANDLE; k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD); h = k.OpenProcess(0x1000, False, int(pid))
+    if not h: return ""
+    try:
+        h = wintypes.HANDLE(h); T = [wintypes.FILETIME() for _ in range(4)]; b = ctypes.create_unicode_buffer(1024); n = wintypes.DWORD(1024); code = wintypes.DWORD()
+        if not k.GetExitCodeProcess(h, ctypes.byref(code)) or code.value != 259 or not k.GetProcessTimes(h, *map(ctypes.byref, T)) or not k.QueryFullProcessImageNameW(h, 0, b, ctypes.byref(n)): return ""
+        return str(T[0].dwHighDateTime << 32 | T[0].dwLowDateTime) if "factorio" in pathlib.Path(b.value).name.lower() else ""
+    finally: k.CloseHandle(h)
 
 def live_view(q):
     try:
@@ -86,7 +103,7 @@ def start_game(q, saved_game=None):
     _our_mods(c / "mods"); reg = open(c / "server.log", "w", encoding="utf-8")
     p = subprocess.Popen([str(config.executable_path()), "-c", str(c / "config.ini"), "--mod-directory", str(c / "mods"), "--start-server", str(f), "--server-settings", str(c / "server.json"), "--bind", "127.0.0.1", "--port", str(config.port_number(q)),
                           "--rcon-bind", f"127.0.0.1:{config.port_number(q + '_rcon')}", "--rcon-password", config.rcon_key()], stdin=subprocess.DEVNULL, stdout=reg, stderr=subprocess.STDOUT, cwd=c, creationflags=0x08000200 if sys.platform == "win32" else 0, start_new_session=sys.platform != "win32")
-    _pid(q).write_text(str(p.pid)); t0 = time.time()
+    _pid(q).write_text(f"{p.pid}\n{_born(p.pid)}"); t0 = time.time()
     while time.time() - t0 < 300:
         if p.poll() is not None: break
         if live_view(q):
@@ -99,18 +116,17 @@ def start_game(q, saved_game=None):
     raise MissingAmount(f"Factorio ({q}) failed to start. Last lines:\n" + "\n".join(t[-12:]))
 
 def _kill(q):
-    """Stops only the process we started, and only if it is Factorio."""
+    """Stops only the process we started: same number, same program and same start time."""
     f = _pid(q)
     if not f.exists(): return
-    pid = f.read_text().strip()
-    if sys.platform == "win32":
-        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace").stdout.lower()
-        if "factorio" in r: subprocess.run(["taskkill", "/PID", pid, "/F"], capture_output=True)
+    pid, _, born = f.read_text().strip().partition("\n")
+    f.unlink(missing_ok=True)
+    if not (pid.isdigit() and born and _born(pid) == born): return
+    if sys.platform == "win32": subprocess.run(["taskkill", "/PID", pid, "/F"], capture_output=True)
     else:
-        try:
-            if "factorio" in subprocess.run(["ps", "-p", pid, "-o", "comm="], capture_output=True, text=True).stdout.lower(): os.kill(int(pid), 15)
-        except (OSError, ValueError): pass
-    f.unlink(missing_ok=True); t0 = time.time()
+        try: os.kill(int(pid), 15)
+        except OSError: pass
+    t0 = time.time()
     while live_view(q) and time.time() - t0 < 20: time.sleep(.3)
 
 def save_game(name_text="current"):
