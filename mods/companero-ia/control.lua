@@ -34,8 +34,12 @@ local function lugares(s, f)
   return l
 end
 local reg_txt, reg_cache
-local function sueltas(s, f)
+local function registro()
   if storage.registro ~= reg_txt then reg_txt = storage.registro; reg_cache = reg_txt and helpers.json_to_table(reg_txt) or {} end
+  return reg_cache or {}
+end
+local function sueltas(s, f)
+  registro()
   local l, vis = {}, {}
   for _, g in pairs(reg_cache or {}) do
     local labs = false
@@ -248,7 +252,7 @@ script.on_event(defines.events.on_entity_died, function(ev)
   if e.type == "inserter" then q.pickup = { e.pickup_position.x - q.x, e.pickup_position.y - q.y }; q.drop = { e.drop_position.x - q.x, e.drop_position.y - q.y } end
   if e.type == "container" then local i = e.get_inventory(defines.inventory.chest); if i.supports_bar() and i.get_bar() <= #i then q.tope = i.get_bar() end; q.carbon = tren.es_carbon(e) or nil end
   if e.type == "mining-drill" then q.calidad = e.quality.name end
-  q.id = e.unit_number; if sirve(e.surface, q) then l[#l + 1] = q; if #l > 3000 then table.remove(l, 1) end else inutil(q) end
+  q.id = e.unit_number; if sirve(e.surface, q) then l[#l + 1] = q; if #l > 10000 then table.remove(l, 1) end else inutil(q) end
   if not q.enemigo then return end
   local a = storage.ataques or {}; storage.ataques = a; a[#a + 1] = { q.x, q.y, game.tick }; if #a > 300 then table.remove(a, 1) end
 end)
@@ -266,8 +270,29 @@ script.on_event(defines.events.on_post_entity_died, function(ev)
     pon_fantasma(game.surfaces[ev.surface_index], q)
   end
 end)
+-- Una pieza nuestra que no está, con su fantasma en el suelo, falta aunque no conste en la lista (en un ataque enorme se caen las más antiguas): se vuelve a apuntar con lo que sabe el fantasma.
+local function recuerda_fantasmas(s, f)
+  local G = s.find_entities_filtered{ type = "entity-ghost", force = f }; if #G == 0 then return end
+  local clave = function(n, x, y, dir) return n .. x .. "," .. y .. (n == "straight-rail" and "d" .. (dir or 0) % 8 or "") end
+  local l, ya, sueltos = storage.caidos or {}, {}, {}; for _, q in pairs(l) do ya[clave(q.name, q.x, q.y, q.dir)] = true end
+  for _, g in pairs(G) do if not ya[clave(g.ghost_name, g.position.x, g.position.y, g.direction)] then sueltos[#sueltos + 1] = g end end
+  if #sueltos == 0 then return end
+  local mias = {}; for _, F in pairs(registro()) do for _, p in pairs(F.piezas or {}) do mias[p[1] .. p[2] .. "," .. p[3]] = true end end
+  local v = {}
+  for _, g in pairs(sueltos) do local x, y = g.position.x, g.position.y
+    if mias[g.ghost_name .. x .. "," .. y] then
+      local q = { name = g.ghost_name, tipo = g.ghost_type, x = x, y = y, dir = g.direction, tick = 0, id = 0, enemigo = true }
+      if q.tipo == "assembling-machine" then pcall(function() local r = g.get_recipe(); q.recipe = r and r.name end) end
+      if q.tipo == "underground-belt" then pcall(function() q.boca = g.belt_to_ground_type end) end
+      if q.tipo == "inserter" then pcall(function() local a, b = g.pickup_position, g.drop_position; q.pickup = { a.x - x, a.y - y }; q.drop = { b.x - x, b.y - y } end) end
+      if q.tipo == "mining-drill" then pcall(function() q.calidad = g.quality.name end) end
+      v[#v + 1] = q
+    end end
+  if #v > 0 then for _, q in ipairs(l) do v[#v + 1] = q end storage.caidos = v end
+end
 -- Lo que sigue faltando: si alguien ya ha puesto algo en ese sitio, se olvida.
 local function caidos(s, f, d)
+  recuerda_fantasmas(s, f)
   local l, hay = {}, {}; local pasa = { ["straight-rail"] = 1, ["entity-ghost"] = 1, ["tile-ghost"] = 1, character = 1, ["construction-robot"] = 1, ["logistic-robot"] = 1, ["item-request-proxy"] = 1 }
   for _, q in pairs(storage.caidos or {}) do
     local libre = q.tipo ~= "locomotive" and q.tipo ~= "cargo-wagon" and q.tipo ~= "fluid-wagon"

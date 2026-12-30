@@ -13,7 +13,7 @@ POSTES = (("medium-electric-pole", 9, 3.5), ("small-electric-pole", 7.5, 2.5))  
 LANZALLAMAS = "flamethrower-turret"
 TOPE_MANO = 900      # segundos máximos de trabajo a mano en una sola acción (15 min): evita bloqueos largos y timeouts
 class NoCabe(Exception): pass      # no hay sitio en esa cinta, pero puede haberlo en otra
-class NoSePuede(Exception): pass
+class NoSePuede(Exception): mal = ()      # mal: las piezas que el juego no deja poner, si es por eso
 def es_lanzallamas(f): return f.get("clase") == "defence" and f.get("item") == LANZALLAMAS
 
 LEE = '''local fl0=math.floor local s=game.surfaces.nauvis local A={{%d,%d},{%d,%d}} local o={b={},r={},t={},u={},q={},f={},m={},agua={}}
@@ -296,7 +296,7 @@ class Mundo(Planoteca, Trenes):
         gasto, prepara, cobra = self._paga(c); hechas = prepara()
         if antes: antes()
         r = self.mod("piezas", ents=ents, quita=[list(c) for c in quita], **({"ataque": True} if ataque else {}))
-        if not r["ok"]: raise NoSePuede("the game refuses these pieces, nothing was built: " + "; ".join(r["mal"])[:400] + self._aviso_hechas(hechas))
+        if not r["ok"]: e = NoSePuede("the game refuses these pieces, nothing was built: " + "; ".join(r["mal"][:8]) + (f" and {len(r['mal']) - 8} more" if len(r["mal"]) > 8 else "") + self._aviso_hechas(hechas)); e.mal = r["mal"]; raise e
         cobra(); self.nuevas += r.get("nuevas") or []
         if de: self.F[de]["piezas"] += self._lista(ents); self.guarda()      # apuntado en el acto: si el paso siguiente falla, siguen siendo suyas
         return gasto
@@ -2981,7 +2981,13 @@ class Mundo(Planoteca, Trenes):
                 if not L: continue
             q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
             try:
-                gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L]))
+                pon = lambda L: gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L]))
+                try: pon(L)
+                except NoSePuede as e:      # unas piezas que no caben no dejan sin reponer a las demás
+                    import re; no = {(m[1], float(m[2]), float(m[3])) for t in e.mal if (m := re.match(r"(\S+) (-?[\d.]+),(-?[\d.]+) \(", t))}; caben = [q_ for q_ in L if (q_["name"], q_["x"], q_["y"]) not in no]
+                    if not no or not caben or len(caben) == len(L): raise
+                    pon(caben); k_ = len(L) - len(caben); L = caben; q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
+                    mal.append(f"{n or 'the rest of the base'}: {k_} piece{'s' * (k_ > 1)} the game refuses: " + "; ".join(e.mal[:6]) + (f" and {len(e.mal) - 6} more" if len(e.mal) > 6 else ""))
                 T = [[e["x"], e["y"]] for e in L if es_t(e)]
                 if n in self.F and self.F[n]["clase"] == "defence" and self.F[n]["item"] == "laser-turret": laseres.append(n)
                 bien.append(q)
