@@ -1996,6 +1996,19 @@ def con_juego(J, mira):
         c_ = J._carbon()["F970"]; mira("inicio: dice cuánto dura el carbón puesto a mano", "27 fuel left" in c_ and " 1 min at full power" in c_, c_); W.F["F970"]["conectado"].append("coal"); mira("inicio: con el carbón conectado no lo dice", "F970" not in J._carbon())
     finally: W.L(S + 'local b=s.find_entity("boiler",{%s,%s}) if b then b.destroy() end rcon.print(1)' % tuple(p_)); W.F.clear(); W.F.update(Fi_); W.guarda()
     W.mano_min = 2.0; t_ = J._cobra_tiempo(); mira("inicio: el trabajo a mano dice qué hora es", re.search(r"took 2\.0 minutes\. Game time now: [\d.]+ (min|h)\.$", t_), t_)
+    # RAIZ: una fábrica parada nombra la entrada suya que no llega, no la pieza que hace por dentro
+    Fr_ = dict(W.F); m_ = lambda falta=(), llena=0, **o: {"n": 1, "w": 0, "llena": llena, "hecho": 5, "falta": {i: 1 for i in falta}, "otros": o}
+    try:
+        W.F["F980"] = {**base, "clase": "factory", "item": "military-science-pack", "por_min": 10, "bocas": [], "fluidos": [{"fluido": "light-oil"}], "entra": [{"lados": {"a": "coal", "b": "iron-plate"}}, {"lados": {"a": "piercing-rounds-magazine", "b": "stone-brick"}}], "conectado": ["power", "coal", "iron-plate", "piercing-rounds-magazine", "stone-brick"], "sale": None}
+        W.F["F981"] = {**base, "clase": "factory", "item": "iron-plate", "por_min": 60, "destino": "F980", "ramas": ["F982"], "conectado": ["power"], "sale": None}; W.F["F982"] = {**W.F["F981"], "item": "pipe", "destino": None, "ramas": []}
+        D_ = {"military-science-pack": m_(["grenade"], item_ingredient_shortage=1), "grenade": m_(["iron-plate"], item_ingredient_shortage=1), "stone-wall": m_([], 1)}
+        q_ = J._raiz_falta(W.F["F980"], D_, {"grenade": 1}); mira("raíz: sigue la pieza de dentro hasta la entrada que falta", q_ == ["iron-plate"], q_)
+        q_ = J._raiz_falta(W.F["F980"], {**D_, "grenade": m_([], no_fuel=1)}, {"grenade": 1}); mira("raíz: si la pieza de dentro no tiene combustible, lo que falta es carbón", q_ == ["coal"], q_)
+        q_ = J._raiz_falta(W.F["F980"], {**D_, "grenade": m_([])}, {"grenade": 1}); mira("raíz: si no se sabe, no se inventa la entrada", q_ == [], q_)
+        q_ = J._raiz_falta(W.F["F980"], {"rocket-fuel": m_(["solid-fuel"]), "solid-fuel-from-light-oil": m_(["light-oil"], fluid_ingredient_shortage=1)}, {"solid-fuel": 1}); mira("raíz: reconoce la receta que no se llama como lo que hace", q_ == ["light-oil"], q_)
+        t_ = J._de_donde("F980", "iron-plate", {}); mira("raíz: dice quién la manda y cuántas más la comparten", "F981 (it works, planned for 60/min, and 1 more construction takes from it)" in t_, t_)
+        t_ = J._de_donde("F980", "iron-plate", {"F981": "x"}); mira("raíz: dice si quien la manda tiene su propio problema", "F981 (it has a problem of its own)" in t_, t_)
+    finally: W.F.clear(); W.F.update(Fr_); W.guarda()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

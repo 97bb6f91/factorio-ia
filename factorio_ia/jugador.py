@@ -77,7 +77,7 @@ class Partida:
     def fallos(self, dentro=None, refs=None, silos=None):
         """Construcciones nuestras que no funcionan, y por qué."""
         dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); pel_c = self.W.peligro_caidos(rotas) if rotas and hasattr(self.W, "peligro_caidos") else {}; cortes = self.W.sin_cinta(); solas = Counter(q[4] for q in self.W.sin_poste()); largos = self.W.tubos_largos() if hasattr(self.W, "tubos_largos") else {}
-        bala = None
+        bala = None; paradas = {}
         for n, f in self.W.F.items():
             if es_campo(f):
                 k = self.W.minas_vivas(n)
@@ -130,7 +130,10 @@ class Partida:
                 m = D.get(self._rec_de(f, D)) or D.get(f["item"])
                 if not m or not m["hecho"]:      # si es que no le llega luz, eso es lo que hay que decir: lo dice la línea de la luz, más abajo
                     if not any(d_(q["otros"]).get("no_power") for q in D.values()): r[n] = f"it has made no {f['item']} yet"
-                elif m and not m["w"] and not m["llena"]: r[n] = f"it is stopped now: {', '.join(d_(m['otros'])) or 'not working'}" + (f" (missing {', '.join(d_(m['falta']))})" if d_(m["falta"]) else "")
+                elif m and not m["w"] and not m["llena"]: 
+                    q = self._raiz_falta(f, D, d_(m["falta"])); dentro_ = [i for i in d_(m["falta"]) if i not in q]
+                    if q: paradas[n] = q; r[n] = f"it is stopped now: too little {' and '.join(q)} reaches it" + (f", so it cannot make its own {', '.join(dentro_)}" if dentro_ else "")
+                    else: r[n] = f"it is stopped now: {', '.join(d_(m['otros'])) or 'not working'}" + (f" (missing {', '.join(d_(m['falta']))})" if d_(m["falta"]) else "")
                 elif f.get("refineria") and not m["w"] and m["llena"]:
                     er = (refs.get(n) if refs is not None else None) or self.W.estado_refineria(n); tq = d_(er.get("tanques"))
                     g_amt, g_cap = tq.get("petroleum-gas", [0, 25000]); low = [k for k in ("heavy-oil", "light-oil") if k in tq and tq[k][0] < 8000]
@@ -152,7 +155,28 @@ class Partida:
             if n not in r and "power" in f["conectado"] and (k := max(solas[n], sum(d_(m["otros"]).get("no_power", 0) for m in D.values()))): r[n] = f"{k} of its machines and arms have no electricity: " + (f"use power on {n} again, it puts the missing poles" if solas[n] else "the poles are there, but the network gives none")
             if f["clase"] == "labs" and D and any("missing_science_packs" in d_(m["otros"]) for m in D.values()):
                 r[n] = f"{sum(d_(m['otros']).get('missing_science_packs', 0) for m in D.values())} of its labs lack a science" + "".join(f". {i}{q}" for i in f["conectado"] if i.endswith("science-pack") and not (q := self.W._llegan(i, n)).startswith(", and all"))
+        for n, q in paradas.items(): r[n] += "".join(self._de_donde(n, i, r) for i in q[:3])
         return r
+    def _raiz_falta(self, f, D, falta):
+        """De lo que le falta a una fábrica, las entradas suyas que no llegan: lo que hace ella misma por dentro se sigue hasta lo que necesita."""
+        ent = set(self.W.entradas(f)); R = getattr(self.C, "d", {}).get("recetas", {}); pila, vistas, q = list(falta), set(), []
+        while pila:
+            i = pila.pop(0)
+            if i in vistas: continue
+            vistas.add(i)
+            if i in ent: q.append(i); continue
+            for k, m in D.items():
+                if k == i or i in (R.get(k) or {}).get("p", ()): pila += list(d_(m["falta"])) + (["coal"] if "coal" in ent and d_(m["otros"]).get("no_fuel") else [])
+        return q
+    def _de_donde(self, n, i, mal):
+        """Quién le manda esa entrada a la fábrica y cómo está, para saber si hay que arreglar al que la hace o hacer más."""
+        L = [k for k, g in self.W.F.items() if n in (g.get("destino"), *g.get("ramas", ())) and (g["item"] == i or i in (g.get("salidas") or {}))]
+        if not L: return ""
+        t = []
+        for k in L[:3]:
+            g = self.W.F[k]; otras = {z for z in (g.get("destino"), *g.get("ramas", ())) if z and z != n and z in self.W.F}
+            t.append(k + (" (it has a problem of its own)" if k in mal else f" (it works, planned for {g['por_min']:g}/min" + (f", and {len(otras)} more construction{'s' * (len(otras) != 1)} take{'s' * (len(otras) == 1)} from it" if otras else "") + ")" if g["item"] == i and g.get("por_min") else " (it works)"))
+        return f". Its {i} comes from {', '.join(t)}" + (f" and {len(L) - 3} more" if len(L) > 3 else "")
     @staticmethod
     def maquinas(ents):
         """Cuántas máquinas de cada clase lleva un diseño. Los hornos no llevan receta puesta: se cuentan sin decir de qué."""
