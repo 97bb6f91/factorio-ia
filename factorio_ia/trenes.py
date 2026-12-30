@@ -279,7 +279,10 @@ class Trenes(Redes):
             lineas[n] = dict(parada=a, cantidad=nt, vagon=v, vagones=VAGONES, railes=sum(p[0] in RAILES for p in f["piezas"]), item=f["item"], fuel=f.get("fuel", "coal"), **({"descarga": b} if b else {}), **({"red": raiz} if raiz else {}))
         if not lineas: return bien, mal, gasto
         for n, r in (self.mod("repara_trenes", lineas=lineas, redes=redes) or {}).items():
-            if r.get("mal"): mal.append(f"{n} ({r['mal']})"); continue
+            if r.get("mal"):
+                if (rotas := self.caidos().get(n)): mal.append(f"{n} (its train cannot be put back yet: {', '.join(f'{k} {i}' for i, k in Counter(q['name'] for q in rotas).most_common())} of it {'is' if len(rotas) == 1 else 'are'} missing, not repaired or broken again during this repair. Send repair again)")
+                else: mal.append(f"{n} ({r['mal']})")
+                continue
             d = lineas[n]; fuel = d["fuel"]; faltan = r["faltan"] or {}; cuenta = {**faltan, fuel: (40 if fuel in ("coal", "wood") else 8) * r["cantidad"]}
             try: g, cobra = self.paga(cuenta); cobra()
             except NoSePuede as e: mal.append(f"{n} (its train: {e})"); continue

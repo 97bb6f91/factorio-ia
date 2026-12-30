@@ -3058,6 +3058,8 @@ class Mundo(Planoteca, Trenes):
             except NoSePuede as e: mal.append(f"{n}: {e}")
         carga()
         tot = self.a_mano(sum(faltan, Counter()), "all of them together") if len(faltan) > 1 else ""
+        if len(faltan) > 1:      # la cuenta de todas juntas va al final: no se repite en cada una
+            import re; mal = [re.sub(r" \(not in the chests and it cannot be made by hand from what there is\)|\. Everything still to gather by hand for this: [^.;]*", "", t) for t in mal]
         if not bien: raise NoSePuede("; ".join(mal) + tot)
         self._cablea_refineria()
         return "REPAIRED: " + "; ".join(bien) + "." + (" WARNING: " + "; ".join(avisos) + "." if avisos else "") + (" Still missing: " + "; ".join(mal) + tot + "." if mal else ""), gasto

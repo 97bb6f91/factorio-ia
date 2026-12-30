@@ -1579,6 +1579,13 @@ def con_juego(J, mira):
         W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_v)
         for k in [k for k in W.F if k not in Fv_]: W.mod("desmonta", piezas=[p for p in W.F[k]["piezas"] if not (caja_v[0] < p[1] < caja_v[2] and caja_v[1] < p[2] < caja_v[3])])
         W.F.clear(); W.F.update(Fv_); W.guarda(); hv1_ = W.mod("materiales") or {}; W.mod("cobra", q={k: hv1_[k] - hv0_.get(k, 0) for k in cosas_ if hv1_.get(k, 0) > hv0_.get(k, 0)}); J.C.refresca(); W.caidos()
+    # PARADA ROTA A MITAD: si mientras se repara vuelven a romper la parada, repair manda repetir repair y no algo que no se puede hacer
+    Fv_ = dict(W.F); mo_, ca_ = W.mod, W.caidos
+    try:
+        W.F.clear(); W.F["F981"] = {**base, "clase": "train", "item": "iron-ore", "parada": [1, 1], "piezas": [["train-stop", 1, 1], ["train-stop", 9, 9]]}; W.mod = lambda f, **d: {"F981": {"mal": "its train cannot be put back: a station is missing or disconnected; restore both stops and their track, then use repair again"}} if f == "repara_trenes" else mo_(f, **d)
+        W.caidos = lambda: {"F981": [{"name": "train-stop", "x": 1, "y": 1}]}; m1_ = W._repone_trenes()[1]; W.caidos = lambda: {}; m2_ = W._repone_trenes()[1]
+        mira("parada: rota otra vez durante la reparación, dice qué falta y que se repita", len(m1_) == 1 and "train-stop" in m1_[0] and "Send repair again" in m1_[0] and "restore both stops" not in m1_[0] and "restore both stops" in m2_[0], (m1_, m2_))
+    finally: W.mod, W.caidos = mo_, ca_; W.F.clear(); W.F.update(Fv_); W.guarda()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})
