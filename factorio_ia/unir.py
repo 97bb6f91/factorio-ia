@@ -21,12 +21,12 @@ class Plano:
         self.ents.append(e); self.lleno.update(casillas or _casillas(e))
     def dentro(self, c): x0, y0, x1, y1 = self.limites; return x0 <= c[0] <= x1 and y0 <= c[1] <= y1
 
-    def cinta(self, desde, dire, meta, dir_meta, tipo, nom):
-        """Traza una cinta: sale de la casilla 'desde' mirando a 'dire' y su última pieza está en 'meta' mirando a 'dir_meta'."""
+    def cinta(self, desde, dire, meta, dir_meta, tipo, nom, tope=None):
+        """Traza una cinta: sale de la casilla 'desde' mirando a 'dire' y su última pieza está en 'meta' mirando a 'dir_meta'. tope: casillas repasadas antes de rendirse (cada paso repasa todo su camino)."""
         salto, nombre = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo], tipo.replace("transport-belt", "underground-belt")
         h = lambda c: abs(c[0] - meta[0]) + abs(c[1] - meta[1])
         libre = lambda c: self.dentro(c) and (c not in self.lleno or c == meta)
-        cola, coste, de, k = [(h(desde), 0, desde, dire, 0)], {(desde, dire): 0}, {}, 0
+        cola, coste, de, k, hecho = [(h(desde), 0, desde, dire, 0)], {(desde, dire): 0}, {}, 0, 0
         while cola:
             _, g, c, d, _ = heapq.heappop(cola)
             if c == meta and d == dir_meta: break
@@ -44,6 +44,8 @@ class Plano:
                 mias.add(z[0]); a0, a1, b = de[z]
                 if b: mias.update(b); (ax, ay), (bx, by) = sorted(b); bajo_mio.update((a1 % 8, (x, y)) for x in range(ax, bx + 1) for y in range(ay, by + 1))
                 z = (a0, a1)
+            hecho += len(mias)
+            if tope and hecho > tope: raise NoSeUne(nom)
             for c2, d2, q, bajo in ops:
                 if c2 in mias or bajo and (mias & set(bajo) or any((d % 8, x) in bajo_mio for x in bajo)): continue
                 if g + q < coste.get((c2, d2), 1e9):

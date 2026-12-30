@@ -85,48 +85,71 @@ class Mapa(Plano):
         """Como 'cinta', para distancias grandes: primero sin vigilar los cruces consigo misma, y si los hay, con cuidado."""
         salto = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo]; h = lambda c: 1.15 * (abs(c[0] - meta[0]) + abs(c[1] - meta[1])); cola, coste, de, k, fin = [(h(desde), 0, 0, desde, dire)], {(desde, dire): 0}, {}, 0, None
         libre = lambda c: c == meta or c not in self.lleno and self.dentro(c); caro = getattr(self, "mineral", ()); tapa = lambda c: 3 if c in caro else 0      # una cinta encima del mineral quita sitio a los taladros: mejor rodearlo o ir por debajo
-        if abs(desde[0] - meta[0]) + abs(desde[1] - meta[1]) > 80 and not self.llega(desde, meta, dir_meta, salto):      # destino encerrado: sin esto se recorre medio mapa para nada
-            self.paro = (meta, False); raise NoSeUne(nom)
+        if abs(desde[0] - meta[0]) + abs(desde[1] - meta[1]) > 80 and (tope := self.llega(desde, meta, dir_meta, salto)):      # destino encerrado: sin esto se recorre medio mapa para nada
+            self.paro = (tope, False); raise NoSeUne(nom)
+        # el mismo recorrido de siempre, sin llamadas en el bucle: en una línea de 400 casillas se pasa por aquí millones de veces
+        lleno, dentro, tramos, mete, saca, INF = self.lleno, self.dentro, self.tramos, heapq.heappush, heapq.heappop, 1e9; mx, my = meta; visto = {meta: True}
+        giros = {d: [(d2, 1 + (d2 != d) * .8) for d2 in PASO if d2 != (d + 8) % 16] for d in PASO}
+        def hueco(c):
+            r = visto[c] = c not in lleno and dentro(c); return r
         while cola:
-            _, g, _, c, d = heapq.heappop(cola)
+            _, g, _, c, d = saca(cola)
             if c == meta and d == dir_meta: fin = (c, d); break
             if g > coste[c, d] or c == meta: continue
-            dx, dy = PASO[d]; n = (c[0] + dx, c[1] + dy)
-            if not libre(n): continue
-            ops = [(n, d2, 1 + (d2 != d) * .8 + tapa(n), None) for d2 in PASO if d2 != (d + 8) % 16 and (n != meta or d2 == dir_meta)]
-            if n != meta:
-                for j in range(2, salto + 1):
-                    s = (n[0] + dx * j, n[1] + dy * j)
-                    if any((d % 8, (n[0] + dx * i, n[1] + dy * i)) in self.tramos for i in range(j + 1)): break
-                    if s != meta and libre(s): ops.append((s, d, 6 + j * .6 + tapa(n) + tapa(s), (n, s)))
-            for c2, d2, q, bajo in ops:
-                if g + q < coste.get((c2, d2), 1e9): coste[c2, d2] = g + q; de[c2, d2] = (c, d, bajo); k += 1; heapq.heappush(cola, (g + q + h(c2), g + q, k, c2, d2))
+            dx, dy = PASO[d]; nx, ny = n = (c[0] + dx, c[1] + dy)
+            if not (visto[n] if n in visto else hueco(n)): continue
+            t_n = 3 if n in caro else 0; hn = 1.15 * (abs(nx - mx) + abs(ny - my)); es = n == meta
+            for d2, q in giros[d]:
+                if es and d2 != dir_meta: continue
+                g2 = g + (q + t_n); st = n, d2
+                if g2 < coste.get(st, INF): coste[st] = g2; de[st] = (c, d, None); k += 1; mete(cola, (g2 + hn, g2, k, n, d2))
+            if es or not salto: continue
+            e8 = d % 8
+            if (e8, n) in tramos or (e8, (nx + dx, ny + dy)) in tramos: continue
+            for j in range(2, salto + 1):
+                s = (nx + dx * j, ny + dy * j)
+                if (e8, s) in tramos: break
+                if s != meta and (visto[s] if s in visto else hueco(s)):
+                    g2 = g + (6 + j * .6 + t_n + (3 if s in caro else 0)); st = s, d
+                    if g2 < coste.get(st, INF): coste[st] = g2; de[st] = (c, d, (n, s)); k += 1; mete(cola, (g2 + 1.15 * (abs(s[0] - mx) + abs(s[1] - my)), g2, k, s, d))
         if not fin:
             self.paro = ((desde[0] + PASO[dire][0], desde[1] + PASO[dire][1]), True) if len(coste) == 1 else (min(coste, key=lambda st: abs(st[0][0] - meta[0]) + abs(st[0][1] - meta[1]))[0], False)
             raise NoSeUne(nom)
         P, st, pis = [], fin, [desde]
         while st in de:
             c, d, bajo = de[st]; P.append((st, d, bajo)); pis += list(bajo) if bajo else [st[0]]; st = (c, d)
-        if len(set(pis)) < len(pis): return self.cinta(desde, dire, meta, dir_meta, tipo, nom)
+        if len(set(pis)) < len(pis): return self.cinta(desde, dire, meta, dir_meta, tipo, nom, 10_000_000 if abs(desde[0] - meta[0]) + abs(desde[1] - meta[1]) > 80 else None)
         for st, d, bajo in P:
             if bajo:
                 for z, boca in zip(bajo, ("input", "output")): self.pon({"name": tipo.replace("transport-belt", "underground-belt"), "x": z[0] + .5, "y": z[1] + .5, "dir": d, "boca": boca, "id": nom})
                 (ax, ay), (bx, by) = sorted(bajo); self.tramos.update((d % 8, (x, y)) for x in range(ax, bx + 1) for y in range(ay, by + 1))
             else: self.pon({"name": tipo, "x": st[0][0] + .5, "y": st[0][1] + .5, "dir": st[1], "id": nom})
-    def llega(self, desde, meta, dir_meta, salto, lejos=40):
-        """¿Puede llegar una cinta a 'meta' desde al menos 'lejos' casillas? Va hacia atrás desde el destino y pasa por alto los cruces bajo tierra: si dice que no, es que no."""
-        libre = lambda c: c == desde or c not in self.lleno and self.dentro(c); pila, vis = [(meta, dir_meta)], {(meta, dir_meta)}
-        while pila and len(vis) < 30000:
-            (x, y), e = pila.pop()
-            for d, (dx, dy) in PASO.items():
-                if d == (e + 8) % 16: continue
-                antes = [(x - dx, y - dy)]
-                if d == e: antes += [(x - dx * (j + 1), y - dy * (j + 1)) for j in range(2, salto + 1) if libre((x - dx * j, y - dy * j))]
-                for c in antes:
+    def llega(self, desde, meta, dir_meta, salto):
+        """¿Puede llegar una cinta a 'meta'? Va hacia atrás desde el destino, primero hacia donde está 'desde'. Con camino casi va derecho; si el destino está encerrado, se agota pronto en vez de recorrer medio mapa hacia delante. Devuelve None si llega (o no se sabe), o la casilla más cercana a 'desde' de la que no se pasa."""
+        lleno, dentro, tramos = self.lleno, self.dentro, self.tramos; dx0, dy0 = desde; visto = {desde: True}
+        def libre(c):
+            r = visto.get(c)
+            if r is None: r = visto[c] = c not in lleno and dentro(c)
+            return r
+        lejos = lambda c: abs(c[0] - dx0) + abs(c[1] - dy0); cola, vis, mejor = [(lejos(meta), 0, meta, dir_meta)], {(meta, dir_meta)}, meta; k = 0; antes = {e: [(d, *PASO[d]) for d in PASO if d != (e + 8) % 16] for e in PASO}
+        while cola:
+            _, _, m, e = heapq.heappop(cola); x, y = m
+            if len(vis) > 400000: return None
+            for d, dx, dy in antes[e]:
+                L = [(x - dx, y - dy)]
+                if d == e and m != meta and salto:
+                    d8 = d % 8
+                    if (d8, m) not in tramos and (d8, L[0]) not in tramos:
+                        for q in range(2, salto + 1):
+                            n = (x - dx * q, y - dy * q)
+                            if (d8, n) in tramos: break
+                            if libre(n): L.append((n[0] - dx, n[1] - dy))
+                for c in L:
                     if (c, d) in vis or not libre(c): continue
-                    if c == desde or abs(c[0] - meta[0]) + abs(c[1] - meta[1]) >= lejos: return True
-                    vis.add((c, d)); pila.append((c, d))
-        return bool(pila)
+                    if c == desde: return None
+                    vis.add((c, d)); k += 1; z = lejos(c); heapq.heappush(cola, (z, k, c, d))
+                    if z < lejos(mejor): mejor = c
+        return mejor
     def llegan(self, meta, dir_meta, tipo):
         """Desde dónde puede llegar una cinta a 'meta': función (casilla, dirección) -> bool. Recorre una sola vez hacia atrás desde el destino; cuenta los tramos subterráneos ya ocupados, como hace larga."""
         salto = 0 if tipo in getattr(self, "sin_salto", ()) else SALTO[tipo]; libre = lambda c: c not in self.lleno and self.dentro(c); pila, vis = [(meta, dir_meta)], {(meta, dir_meta)}

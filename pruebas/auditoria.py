@@ -1926,6 +1926,35 @@ def con_juego(J, mira):
         mira("research: el tiempo que anuncia es el que tarda, y el estado lo dice al acabar", "just wait" in r2_ and (a_, b_) == ("false", "true") and "FINISHED since your last status: automation (unlocks" in e3_, (r2_, m_, a_, b_, [q for q in e3_.split("\n") if "FINISHED" in q]))
     finally:
         W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-15,%d-15},{%d+15,%d+15}},force=f}) do if e.type~="character" then e.destroy() end end f.research_queue={} f.technologies["automation"].researched=true rcon.print(1)' % ((lx_, ly_) * 2)); J.C.refresca(); W.caidos()
+    # ESPERA: una orden larga no se pierde ni se repite, y research no manda esperar sin luz o con las ciencias repartidas
+    import time as ti_, threading as th_; from factorio_ia import mcp as mc_; from factorio_ia.jugador import Partida as Pa_
+    s_ = mc_.Servidor(); s_.espera = .3; vi_ = []; pu_ = th_.Event()
+    class Jf_:
+        def ejecuta(self, d):
+            vi_.append(d["action"]); d["action"] == "connect" and pu_.wait(20); return "CONNECTED: ok" if d["action"] == "connect" else "ESTADO bien"
+    s_.J = Jf_(); us_ = lambda n, **a: s_.atiende({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": n, "arguments": a}})["result"]
+    a_ = us_("connect", item="coal", to="F1"); b_ = us_("mine", item="coal", per_min=60); pu_.set(); ti_.sleep(.1); c_ = us_("status"); e_ = us_("status"); tx_ = [q["content"][0]["text"] for q in (a_, b_, c_, e_)]
+    mira("mcp: la orden larga avisa, no se repite y su resultado llega después", "STILL WORKING" in tx_[0] and "was NOT run" in tx_[1] and "RESULT OF YOUR EARLIER ORDER" in tx_[2] and "CONNECTED: ok" in tx_[2] and "ESTADO bien" in tx_[2] and "EARLIER" not in tx_[3] and vi_ == ["connect", "status", "status"], (tx_, vi_))
+    s_.atiende({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "codex-mcp-client"}}}); mira("mcp: con Codex avisa antes de sus 60 segundos", s_.espera < 60, s_.espera)
+    pv_ = lambda n_: Pa_.prevision({"vel": 2, "flujo": [], "hay": {"A": 999}, "labs": {"working": 2 - n_, "no_power": n_}, "packs": {"A": 2}, "grupos": [[1, ["A"], "no_power" if i_ < n_ else "working"] for i_ in range(2)], "plan": [["t", 100, 1, {"A": 1}]]})[0]
+    mira("previsión: sin luz dice que está parada", "no lab has electricity" in pv_(2) and "research is stopped" in pv_(2) and "until they get power" in pv_(2) and "Total 50 min" in pv_(0), (pv_(2), pv_(0)))
+    hx_, hy_ = int(x) + 900, int(y) + 300
+    W.L(S + 's.request_to_generate_chunks({%d,%d},1) s.force_generate_chunk_requests() for _,e in pairs(s.find_entities{{%d-15,%d-15},{%d+15,%d+15}}) do if e.type~="character" then e.destroy() end end local t={} for i=-15,15 do for j=-15,15 do t[#t+1]={name="grass-1",position={%d+i,%d+j}} end end s.set_tiles(t) f.technologies["logistic-science-pack"].researched=true f.technologies["steel-processing"].researched=true local q=f.technologies["advanced-material-processing"] q.researched=false f.research_queue={} for i=0,1 do s.create_entity{name="lab",position={%d+.5+i*4,%d+.5},force=f}.insert{name=i==0 and "automation-science-pack" or "logistic-science-pack",count=200} end rcon.print(1)' % ((hx_, hy_) * 5))
+    inv_ = lambda: J.ejecuta({"action": "research", "names": ["advanced-material-processing"]})
+    try:
+        J.corre(.05); r1_ = inv_(); mira("research: sin luz no manda esperar", "NONE of your labs has electricity" in r1_ and "just wait" not in r1_, r1_)
+        W.L(S + 's.create_entity{name="electric-energy-interface",position={%d+2,%d+6},force=f} s.create_entity{name="medium-electric-pole",position={%d+2.5,%d+3.5},force=f} rcon.print(1)' % ((hx_, hy_) * 2)); J.corre(.1); r2_ = inv_(); mira("research: ciencias repartidas entre laboratorios, no manda esperar", "NO lab holds all the sciences" in r2_ and "just wait" not in r2_, r2_)
+        W.L(S + 's.find_entity("lab",{%d+.5,%d+.5}).insert{name="logistic-science-pack",count=200} rcon.print(1)' % (hx_, hy_)); r3_ = inv_(); mira("research: solo puede uno, lo dice con su tiempo", "Only 1 of the 2 labs" in r3_ and "at least" in r3_, r3_)
+    finally:
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-15,%d-15},{%d+15,%d+15}},force=f}) do if e.type~="character" then e.destroy() end end f.research_queue={} f.technologies["advanced-material-processing"].researched=true rcon.print(1)' % ((hx_, hy_) * 2)); J.C.refresca(); W.caidos()
+    # AZAR: lo que tapa la vía de un tren no cuenta como perdido; lo que falta de verdad, sí
+    from pruebas import azar as az_
+    Fz_ = dict(W.F); R_ = az_.Ronda.__new__(az_.Ronda); R_.J = J; zx_, zy_ = int(x) + 1200, int(y); ca_ = W.caidos
+    try:
+        W.F.clear(); W.F["F970"] = {**base, "clase": "factory", "item": "x", "conectado": [], "caja": [zx_, zy_, zx_ + 1, zy_ + 1], "piezas": [["transport-belt", zx_ + .5, zy_ + .5], ["transport-belt", zx_ + 9.5, zy_ + .5]]}
+        W.F["F971"] = {**base, "clase": "train", "item": "x", "conectado": [], "caja": [zx_, zy_, zx_ + 1, zy_ + 1], "piezas": [], "muro": [["transport-belt", zx_ + .5, zy_ + .5, 0]]}; W.caidos = lambda *q, **z: {}
+        q_ = R_.faltan(); mira("azar: distingue lo tapado por la vía de lo perdido", [z[2] for z in q_] == [zx_ + 9.5], q_)
+    finally: W.__dict__.pop("caidos", None); W.F.clear(); W.F.update(Fz_)
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

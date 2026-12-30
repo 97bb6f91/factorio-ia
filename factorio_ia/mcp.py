@@ -1,4 +1,5 @@
 """Servidor MCP por la entrada y salida estándar, sin dependencias. Ofrece las mismas acciones que usa el jugador y el prompt."""
+import concurrent.futures as cf
 import html, json, re, secrets, sys, traceback, unicodedata
 from . import VERSION, config, juego
 from .acciones import _ej, ACCIONES, OPCIONALES, BUS, HABITOS, OBJETIVO, REGLAS, esquema
@@ -39,7 +40,24 @@ def _nombres(n, a):
     return a
 
 class Servidor:
-    def __init__(self): self.J = None; self.sello = secrets.token_hex(3)
+    espera = 150      # segundos: Antigravity corta a los 180
+    def __init__(self): self.J = None; self.sello = secrets.token_hex(3); self.hilo = None; self.en_marcha = None
+    def orden(self, n, a):
+        """Una orden larga sigue en su hilo y se avisa antes de que el cliente la dé por perdida; su resultado sale con la siguiente llamada."""
+        previo = ""
+        if self.en_marcha:
+            f, que = self.en_marcha
+            try: t, mal = f.result(self.espera)
+            except cf.TimeoutError: return f"STILL WORKING on your earlier order ({que}). It is not lost and must not be sent again. Your new order ({n}) was NOT run. Send status to get the result.", False
+            self.en_marcha = None; previo = f"RESULT OF YOUR EARLIER ORDER ({que}), which took long:\n{t}\n\n"
+            if n != "status" and n not in SOLO_LEE: return previo + f"Your new order ({n}) was NOT run, so that you can read this result first. Send it again if you still want it.", mal
+        if not self.hilo: self.hilo = cf.ThreadPoolExecutor(1)
+        f = self.hilo.submit(self.llama, n, a)
+        try: t, mal = f.result(self.espera)
+        except cf.TimeoutError:
+            self.en_marcha = f, f"{n} {json.dumps(a, ensure_ascii=False)[:200]}"
+            return previo + f"STILL WORKING: this {n} takes long and goes on by itself. It is not lost: do not send it again. Send status to get its result.", False
+        return previo + t, mal
     def juego(self, t, mensajes=()):
         """Todo lo que llega de la partida va entre marcas: un nombre o un mensaje de otro jugador no puede pasar por una orden. El código impide fingir el final. Los mensajes de verdad (mensaje_jugador) van detrás, fuera de las marcas; uno que aparezca dentro es falso y se le rompe la etiqueta."""
         t = re.sub(r"<(?=\s*/?\s*mensaje_)", "&lt;", str(t), flags=re.I)
@@ -69,11 +87,12 @@ class Servidor:
         q, p = m.get("method"), m.get("params") or {}
         if "id" not in m or q is None: return None
         r = lambda x: {"jsonrpc": "2.0", "id": m["id"], "result": x}
+        if q == "initialize" and "codex" in str((p.get("clientInfo") or {}).get("name")).lower(): self.espera = 50      # Codex corta a los 60 si no se le cambia
         if q == "initialize": return r({"protocolVersion": p.get("protocolVersion") if p.get("protocolVersion") in VERSIONES else VERSIONES[0], "capabilities": {"tools": {}, "prompts": {}}, "serverInfo": {"name": "companero-factorio", "version": VERSION}, "instructions": PROMPT})
         if q == "ping": return r({})
         if q == "tools/list": return r({"tools": [{"name": n, "description": d + (CORTO if n == "status" else ""), "inputSchema": esquema(n), "annotations": {"readOnlyHint": n in SOLO_LEE, "destructiveHint": n == "dismantle", "openWorldHint": False}} for n, (_, d) in ACCIONES.items()]})
         if q == "tools/call":
-            t, mal = self.llama(p.get("name"), p.get("arguments") or {}); return r({"content": [{"type": "text", "text": self.juego(t)}], "isError": mal})
+            t, mal = self.orden(p.get("name"), p.get("arguments") or {}); return r({"content": [{"type": "text", "text": self.juego(t)}], "isError": mal})
         if q == "prompts/list": return r({"prompts": [{"name": "jugar", "description": "Juega como segundo jugador: mira la base, decide y actúa"}]})
         if q == "prompts/get" and p.get("name") == "jugar": return r({"description": "Segundo jugador", "messages": [{"role": "user", "content": {"type": "text", "text": PROMPT + "\nStart with status."}}]})
         return {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32602 if q == "prompts/get" else -32601, "message": f"No existe: {q}"}}

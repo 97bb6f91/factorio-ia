@@ -94,12 +94,13 @@ class Ronda:
     def foto(self):
         W = self.J.W; m = W.mod("materiales"); n = W.L(S + 'rcon.print(s.count_entities_filtered{force=f}-s.count_entities_filtered{force=f,type={"entity-ghost","character"}})'); return (m if isinstance(m, dict) else {}), int(n), {k: json.dumps(f["piezas"]) for k, f in W.F.items()}, int(W.L("rcon.print(game.tick)"))
     def faltan(self):
-        """Piezas apuntadas a una construcción que no están en el mapa ni figuran como caídas."""
+        """Piezas apuntadas a una construcción que no están en el mapa ni figuran como caídas. Lo que tapa la vía de un tren sigue apuntado a su dueño, porque vuelve al quitar la vía."""
         W = self.J.W; C = {(q["name"], q["x"], q["y"]) for L in W.caidos(**({"gastadas": True} if hasattr(W, "_puestos_minas") else {})).values() for q in L} | {(q["name"], q["x"], q["y"]) for L in (getattr(W, "agotados", None) or {}).values() for q in L}
         P = [[k, p[0], p[1], p[2]] for k, f in W.F.items() for p in f["piezas"]]; o = []
         for i in range(0, len(P), 1500):
             z = W.J(S + 'local o={} for i,q in ipairs(helpers.json_to_table([==[%s]==])) do local p=prototypes.entity[q[2]] local c=p and p.type:find("belt",1,true) local z={area={{q[3]-.1,q[4]-.1},{q[3]+.1,q[4]+.1}},force=f} if c then z.type={"transport-belt","underground-belt","splitter"} else z.name=q[2] end if p and s.count_entities_filtered(z)==0 then o[#o+1]=i end end rcon.print(helpers.table_to_json(o))' % json.dumps(P[i:i + 1500])); o += [P[i + j - 1] for j in (z if isinstance(z, list) else [])]
-        return [q for q in o if (q[1], q[2], q[3]) not in C]
+        V = {(k, w[1], w[2]) for k, f in W.F.items() for w in f.get("muro", ())}
+        return [q for q in o if (q[1], q[2], q[3]) not in C and not any(k != q[0] and (x, y) == (q[2], q[3]) for k, x, y in V)]
     def haz(self, a):
         if a["action"] in ("build", "mine", "labs", "refinery", "silo", "power_plant") and "near" not in a and self.r.random() < .35: a = {**a, "near": self.r.choice(["base", "north", "south", "east", "west", f"{self.r.randint(-300, 300)},{self.r.randint(-300, 300)}", "nowhere", *list(self.J.W.F)[-6:]])}      # sitios al azar
         J = self.J; m0, n0, p0, t0 = self.foto(); t = time.time()

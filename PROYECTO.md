@@ -5,7 +5,9 @@ An AI, as a second player, must be able to **complete the whole of Nauvis**:
 
 - on a forest map, without gameplay mods and with normal enemies;
 - playing through MCP in a game opened with the player's real Factorio;
-- making its own decisions. The program does the maths and places the pieces, and gives it no hints on how to play.
+- making its own decisions. The program does the maths and places the pieces, and nobody helps it during the game.
+
+The general advice that the program itself gives (habits, the main bus, the steps to start without electricity) is part of the tool, because every player who uses the mod gets it too, so it stays in the final exam (decided by the user on 2026-12-30).
 
 "Complete" means going from nothing to launching a rocket (confirmed by the user).
 

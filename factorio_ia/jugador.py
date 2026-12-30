@@ -169,12 +169,13 @@ class Partida:
             k0 = min(c, key=tiene, default=None); n0 = tiene(k0) if k0 else tot; f0 = n0 / tot if tot else 0          # solo investigan los que tienen todas sus ciencias a la vez
             if isinstance(G, list): B = [q for q in G if set(c) <= set(l_(q[1]))]; n0 = len(B); f0 = sum(q[0] for q in B) / vel
             m = u * e / vel / (f0 or 1)
+            if tot and d_(d.get("labs")).get("no_power", 0) == tot and not para: para = (n, True, "no lab has electricity", "until they get power")
             if not n0 and tot and not para: para = (n, not filas)      # aquí se para: ningún laboratorio las tiene todas
             if n0 < tot and k0 not in pocos: pocos[k0] = (n, t, n0)
             t0, t = t, t + m; pide.update({k: u * v for k, v in c.items()}); filas.append(f"{n} {m:.0f} min ({', '.join(f'{u * v:.0f} {k}' for k, v in c.items())}" + (f"; {f'ONLY {n0} of {tot} labs have' if n0 else 'NO lab has'} {k0 if n0 == tiene(k0) else 'all its sciences together'} now, {'the others cannot work on it' if n0 else f'and the {w} that work now are using up the last packs they took: they stop unless more arrive; this is the time once all labs have them' if w and not filas else 'so it does not advance; this is the time once all labs have them'}" if n0 < tot else "") + ")")
             for k in c:
                 if k not in antes and pide[k] > hay.get(k, 0) + hecho.get(k, 0) * t: antes[k] = (n, t0)      # cuándo empieza, no cuándo acaba
-        s = "Forecast of the queue at the full speed of the labs you have that hold its sciences (each technology spends a different time per pack): " + "; ".join(filas) + (f". Total {t:.0f} min, then research stops unless you queue more." if not para else f". Total unknown: no lab holds all the sciences of {para[0]} together now, so research " + ((f"stops when the {w} labs that still work use up their last packs" if w else "is stopped") if para[1] else f"stops when it gets to {para[0]}") + f", until those sciences reach the same labs (it would then take {t:.0f} min).") + "\nPacks for the whole queue: " + "; ".join(f"{k} needs {v:.0f}, there are {hay.get(k, 0)} on belts, in chests and in labs, made {hecho.get(k, 0)}/min" + (f" -> NOT ENOUGH, it slows down or stops at {antes[k][0]}" if k in antes else "") for k, v in pide.items()) + "."
+        s = "Forecast of the queue at the full speed of the labs you have that hold its sciences (each technology spends a different time per pack): " + "; ".join(filas) + (f". Total {t:.0f} min, then research stops unless you queue more." if not para else f". Total unknown: {para[2] if len(para) > 2 else f'no lab holds all the sciences of {para[0]} together'} now, so research " + ((f"stops when the {w} labs that still work use up their last packs" if w else "is stopped") if para[1] else f"stops when it gets to {para[0]}") + f", {para[3] if len(para) > 3 else 'until those sciences reach the same labs'} (it would then take {t:.0f} min).") + "\nPacks for the whole queue: " + "; ".join(f"{k} needs {v:.0f}, there are {hay.get(k, 0)} on belts, in chests and in labs, made {hecho.get(k, 0)}/min" + (f" -> NOT ENOUGH, it slows down or stops at {antes[k][0]}" if k in antes else "") for k, v in pide.items()) + "."
         mal = [f"the research queue lasts only {t:.0f} minutes, then the labs stop: queue more technologies"] if t < PREVISION and not para else []
         # una ciencia que frena algo que empieza dentro de la previsión
         mal += [f"{k} science is not enough for {n} ({hay.get(k, 0)} left, {hecho.get(k, 0)}/min made), so the labs will slow down or stop there: make more of it, or queue first technologies that do not need it" for k, (n, m) in antes.items() if m < PREVISION]
@@ -824,16 +825,23 @@ class Partida:
         if not N: return ""
         q = "; ".join(n + (f" (unlocks {T[n]})" if T[n] else "") for n in N[:6]) + (f"; and {len(N) - 6} more" if len(N) > 6 else "")
         return f"Technologies FINISHED since your last status: {q}."
-    def _tarda(self):
+    def _tarda(self, otra=False):
         """Cuánto tarda lo que se acaba de poner en cola, para no tener que adivinar la espera."""
-        d = self.W.J('''local f,s=game.forces.player,game.surfaces.nauvis local o={n=0,v=0,q={},p={}} local L=s.find_entities_filtered{force=f,type="lab"} o.n=#L for _,e in pairs(L) do o.v=o.v+e.prototype.get_researching_speed(e.quality)*(1+(e.speed_bonus or 0)) for _,i in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do o.p[i.name]=(o.p[i.name] or 0)+i.count end end
+        d = self.W.J('''local f,s=game.forces.player,game.surfaces.nauvis local o={n=0,v=0,q={},p={},l={},w=0} local L=s.find_entities_filtered{force=f,type="lab"} o.n=#L for _,e in pairs(L) do local v,k=e.prototype.get_researching_speed(e.quality)*(1+(e.speed_bonus or 0)),{} o.v=o.v+v if e.status==defines.entity_status.working then o.w=o.w+1 end for _,i in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do o.p[i.name]=(o.p[i.name] or 0)+i.count k[#k+1]=i.name end o.l[#o.l+1]={v,e.energy>.05*(e.electric_buffer_size or 0),k} end
          for k,t in pairs(f.research_queue) do local c={} for _,i in pairs(t.research_unit_ingredients) do c[i.name]=i.amount end local u=t.research_unit_count*(1-(k==1 and f.research_progress or t.saved_progress or 0)) o.q[k]={t.name,u,u*t.research_unit_energy/3600,c} end rcon.print(helpers.table_to_json(o))''')
         if not d["n"]: return ". You have no labs yet, so nothing is researched until you place some"
         if not d["v"] or not l_(d["q"]): return ""
         F, P = [], d_(d["p"])
         for n, u, e, c in l_(d["q"]): F.append(f"{n} {max(.1, e / d['v']):.1f} min ({', '.join(f'{u * k:.0f} {i}' for i, k in c.items())})")
-        n, u, e, c = d["q"][0]; falta = [f"{u * k - P.get(i, 0):.0f} {i}" for i, k in c.items() if P.get(i, 0) < u * k - 1e-6]
-        return f". Time at the full speed of your {d['n']} lab{'s' * (d['n'] != 1)}, with electricity and all the packs: {'; '.join(F)}. " + (f"The labs hold too few packs to finish {n}: {', '.join(falta)} more must reach them" if falta else f"The labs already hold every pack {n} needs, so just wait; the next status says when it is finished")
+        n, u, e, c = d["q"][0]; falta = [f"{math.ceil(z - 1e-6)} {i}" for i, k in c.items() if (z := u * k - P.get(i, 0) - k * d["w"]) > 1e-6]      # cada laboratorio que trabaja ya ha cogido el paquete que está gastando
+        luz = sum(bool(l[1]) for l in d["l"]); B = [l[0] for l in d["l"] if l[1] and set(c) <= set(l_(l[2]))]      # los que pueden con ella ahora mismo
+        if not luz and not otra: self.corre(.05); return self._tarda(True)      # recién puestos o recién enchufados: hasta que pasa un momento no tienen carga
+        if not luz: fin = "NONE of your labs has electricity now, so nothing advances: give them power first"
+        elif falta: fin = f"The labs hold too few packs to finish {n}: {', '.join(falta)} more must reach them"
+        elif not B: fin = f"The packs are spread among different labs and NO lab holds all the sciences of {n} together, so it does not advance until one does"
+        elif len(B) < d["n"]: fin = f"Only {len(B)} of the {d['n']} labs have electricity and every science of {n} now, so at this rate it takes at least {e / sum(B):.1f} min"
+        else: fin = f"The labs already hold every pack {n} needs, so just wait; the next status says when it is finished"
+        return f". Time at the full speed of your {d['n']} lab{'s' * (d['n'] != 1)}, with electricity and all the packs: {'; '.join(F)}. " + fin
     def a_medias(self):
         """Un pedido de varias fábricas con algunas ya diseñadas: todavía no hay nada en el mapa."""
         H = getattr(self, "H", None)

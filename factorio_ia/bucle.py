@@ -10,7 +10,7 @@ INICIO = "Take a look at the base, decide what comes next and try to move it for
 def _quedan(n):
     """Cuántas acciones le quedan, contando la que va a mandar ahora."""
     if n == 1: return "\n(LAST ACTION: your next reply is the last one. Send answer now; anything else could not be finished or checked.)"
-    return f"\n({n} actions left, counting your next reply" + ("; finish what you have started and keep the last one for answer.)" if n <= 6 else ".)")
+    return f"\n({n} actions left: {n - 1} to play and the last one for answer" + (". Finish what you have started and keep the last one for answer.)" if n <= 6 else ".)")
 
 def juega(J, M, turnos, nombre, di=print):
     """J: Partida, M: Modelo. Devuelve la lista de jugadas."""
