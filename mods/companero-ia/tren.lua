@@ -404,8 +404,9 @@ function M.revisa(s, f, d)
   local cofres = M.carbon(s, d.parada, d.carbon); local reserva, er, res_min = 0, 0, nil
   for _, e in pairs(cofres) do local c = e.get_item_count(); reserva = reserva + c; er = er + energia(e.get_inventory(defines.inventory.chest)); res_min = res_min and math.min(res_min, c) or c end
   if #cofres < 2 then res_min = 0 end
+  local cf = prototypes.item[d.fuel or "coal"]; local cabe = 0; for _, e in pairs(cofres) do cabe = cabe + e.get_inventory(defines.inventory.chest).get_insertable_count(cf.name) end
   local ip = not d.tanques and d.item and prototypes.item[d.item]
-  return { estado = e, trenes = n, ajenas = ajenas, lleva = lleva, otros = otros, fuel = fuel, cap = cap, poco = poco, seca = seca, bajo = ef + er < 160e6 * locos, min = min_c, reserva = reserva, res_min = res_min or 0, roto = roto, descargado = espera, pila = ip and ip.stack_size or 50 }
+  return { tick = game.tick, unidades = (ef + er) / cf.fuel_value, cabe = cabe, estado = e, trenes = n, ajenas = ajenas, lleva = lleva, otros = otros, fuel = fuel, cap = cap, poco = poco, seca = seca, bajo = ef + er < 160e6 * locos, min = min_c, reserva = reserva, res_min = res_min or 0, roto = roto, descargado = espera, pila = ip and ip.stack_size or 50 }
 end
 function M.locomotoras(s, xy) local a, l = parada(s, xy), {}; for _, t in pairs(a and a.get_train_stop_trains() or {}) do for _, c in pairs(t.carriages) do if c.type == "locomotive" then l[#l + 1] = c end end end return l end
 -- Quita solo los trenes de esa línea. mira: si hay otro en su vía no se toca nada, porque se quedaría sin ella.

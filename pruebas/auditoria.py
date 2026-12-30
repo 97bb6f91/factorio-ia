@@ -2086,6 +2086,15 @@ def con_juego(J, mira):
         mira("postes: repair repone con medianos, lo dice y lo apunta", bool(L_) and q_ == "medium-electric-pole" and "medium-electric-pole took their places" in t_ and W.F["F985"]["piezas"][0][0] == "medium-electric-pole", (L_, q_, t_[:300], W.F["F985"]["piezas"])); mira("postes: ya no falta nada ahí", "F985" not in W.caidos(), W.caidos().get("F985"))
     finally:
         W.cuentas = ac_; W.F.clear(); W.F.update(Fp_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}},force=f}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (X_ - 20, Y_ - 20, X_ + 20, Y_ + 20))
+    # QUEMA: lo que gasta un tren por hora y lo que le dura
+    Fq_ = dict(W.F); dt_ = W._datos_tren; fal_ = {"tick": 0, "unidades": 300, "cabe": 1600, "estado": "on_the_path", "lleva": 0, "otros": 0, "descargado": 0, "fuel": 100, "cap": 300, "reserva": 200, "bajo": False, "poco": False, "res_min": 50, "min": 10, "roto": None, "trenes": 1, "ajenas": False, "seca": False}
+    try:
+        W.F["F990"] = {**base, "clase": "train", "item": "iron-ore", "por_min": 100, "fuel": "coal", "origen": None, "conectado": ["power"]}; W._datos_tren = lambda n: dict(fal_)
+        t_ = W.revisa_tren("F990")[0]; mira("quema: sin medir todavía no da un ritmo", "burns" not in t_, t_)
+        fal_.update(tick=108000, unidades=250); t_ = W.revisa_tren("F990")[0]; mira("quema: mide el gasto por hora y lo que dura", "burns about 100 coal an hour, so that lasts 2.5 h, and the chests have room for 1600 more" in t_, t_)
+        fal_.update(tick=108060, unidades=20, bajo=True, reserva=0); t_ = W.revisa_tren("F990")[1]; mira("quema: el aviso dice cuánto echar para no volver en un buen rato", "low on fuel" in t_ and "feed coal to F990. It burns about 100 an hour and its chests have room for 1600: 1000 would last 10 h" in t_, t_)
+        fal_.update(tick=200000, unidades=900); W.revisa_tren("F990"); mira("quema: echarle más no cuenta como gasto", W.F["F990"]["quema"][0] == 200000 and abs(W.F["F990"]["quema"][2] - 100) < 1, W.F["F990"]["quema"])
+    finally: W._datos_tren = dt_; W.F.clear(); W.F.update(Fq_); W.guarda()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

@@ -301,13 +301,21 @@ class Trenes(Redes):
     def _datos_tren(self, n):
         f = self.F[n]; fuel = f.get("fuel", "coal")
         return self.mod("revisa_tren", parada=f["parada"], nombre=n, item=f["item"], fuel=fuel, cantidad=f.get("trenes", 1), vagon="fluid-wagon" if f.get("tanques") else "cargo-wagon", vagones=VAGONES, **{k: f[k] for k in ("carbon", "cofres", "tanques") if f.get(k)}, **({"red": self._previsto(self._raiz(n))} if f.get("red") else {}))
+    def _quema(self, n, r):
+        """Cuánto combustible gasta esa línea por hora de juego, medido entre dos miradas separadas al menos 20 minutos: (por hora o None). Si entre medias se le echó más, se vuelve a empezar a contar."""
+        f = self.F[n]; q = f.get("quema"); t, u = r["tick"], r["unidades"]
+        if not q or t < q[0] or u > q[1] + 1: f["quema"] = [t, u, q[2] if q else None]; self.guarda()
+        elif t - q[0] >= 72000: f["quema"] = [t, u, (q[1] - u) * 216000 / (t - q[0])]; self.guarda()
+        k = f["quema"][2]; return k if k and k >= 1 else None
     def revisa_tren(self, n):
         """Cómo va la línea: (texto para el estado, problema o "")."""
         f = self.F[n]; fuel = f.get("fuel", "coal"); r = self._datos_tren(n); o = f.get("origen")
         if r.get("mal"): return r["mal"], r["mal"]
         t = f"train {r['estado']}, carrying {r['lleva']} {f['item']}{f" and {r['otros']} other things that block its wagons" if r['otros'] else ''}; {r['descargado']} waiting in the unloading {'tanks' if f.get('tanques') else 'chests'}; fuel left: {r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in the two chests that refill them"
+        k = self._quema(n, r); dura = f"; it burns about {k:.0f} {fuel} an hour, so that lasts {r['unidades'] / k:.1f} h, and the chests have room for {r['cabe']} more" if k else ""; t += dura
+        echa = f"feed {fuel} to {n}" + (f". It burns about {k:.0f} an hour and its chests have room for {r['cabe']}: {min(r['cabe'], 50 * math.ceil(k * 10 / 50))} would last {min(r['cabe'], 50 * math.ceil(k * 10 / 50)) / k:.0f} h" if k and r["cabe"] else f". Its chests have room for {r['cabe']}, so a big load saves feeding it again soon" if r["cabe"] >= 400 else "")
         if f.get("red") and r["roto"]: return t, f"DANGER of collision: the shared network is not as the program built it ({r['roto']}). The program stopped its trains; put it back or dismantle this line"
         if not f.get("red") and (r["trenes"] > 1 or r["ajenas"]): return t, "DANGER of collision: another train or another track was joined to this line. The program stopped its train; remove what was joined"
         if f.get("tanques") and (z := self.sin_luz(n, {"pump"})): return t, f"{len(z)} of its pumps, around ({z[0][0]:.0f},{z[0][1]:.0f}), get no electricity: use power on {n} and check its poles and generators"
         falta = r["bajo"] or r["poco"] and r["res_min"] < r["min"]
-        return t, (f"low on fuel ({r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in its fuel chests; without fuel its trains stay in the station): feed {fuel} to {n}" if falta else f"a locomotive is out of fuel ({r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in its fuel chests): feed {fuel} to {n}") if falta or r["seca"] else "the train finds no path: its track is broken" if r["estado"] == "no_path" else f"{' and '.join(ya)} no longer exists, so {'nothing loads the train' if len(ya) == len(o.split(' and ')) else 'one of its wagons gets nothing'}" if o and (ya := [d for d in o.split(" and ") if d not in self.F]) else ""
+        return t, (f"low on fuel ({r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in its fuel chests; without fuel its trains stay in the station): {echa}" if falta else f"a locomotive is out of fuel ({r['fuel']}/{r['cap']} in the locomotives, {r['reserva']} in its fuel chests): {echa}") if falta or r["seca"] else "the train finds no path: its track is broken" if r["estado"] == "no_path" else f"{' and '.join(ya)} no longer exists, so {'nothing loads the train' if len(ya) == len(o.split(' and ')) else 'one of its wagons gets nothing'}" if o and (ya := [d for d in o.split(" and ") if d not in self.F]) else ""
