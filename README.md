@@ -35,7 +35,7 @@ An AI model plays Factorio with you as a second player. It looks at the base, de
 
 ## Where it stands
 
-The goal is for the AI to complete Nauvis: start from nothing and launch a rocket. **It did it once in the tests, on 2026-12-30:** Gemini, playing over MCP from an empty start, launched the rocket after about 47 hours of game time. That run was split into 150 stages, and the tools were being fixed between them, so it is not a clean run yet: that is the final exam, a new game from zero without touching the program. The roadmap is in [PROJECT.md](PROJECT.md).
+The goal is for the AI to complete Nauvis: start from nothing and launch a rocket. **It did it once in the tests, on 2026-12-30:** Gemini, playing over MCP from an empty start, launched the rocket after about 47 hours of game time. That run was split into 150 stages, and the tools were being fixed between them, so it is not a clean run yet: that is the final exam, a new game from zero without touching the program. The roadmap is in [PROJECT.md](PROJECT.md). There is also an idea waiting for opinions, not programmed yet: [a computer that you build in the game to switch the AI on](docs/computer-concept.md).
 
 In that game, without gameplay mods, the base reached:
 
