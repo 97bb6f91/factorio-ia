@@ -2037,7 +2037,7 @@ class Mundo(Planoteca, Trenes):
         ya_luz = self._ya_con_luz(n)
         if ya_luz: self.F[n]["conectado"].append("power"); self.guarda()
         c = self.F[n]["caja"]; dist = math.dist(((c[0] + c[2]) / 2, (c[1] + c[3]) / 2), (cx, cy)); lejos = f" ({dist:.0f} tiles from the base{'' if dist <= 450 or not mal_cerca and not poco else ', because there is no room for a mine of that size nearer; train is an alternative to a belt that long'})" if dist > 150 else ""
-        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n, zona)}{lejos}: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once it has power'}" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + ("" if r >= por_min * .98 else "." + self._reparto(item, V)[:-1]) + f". Its belt ends at ({sal[0]},{sal[1]}); use connect to take the {item} to a factory.", g
+        return f"PLACED: {n} is a mine of {item} with {len(D)} electric drills {self.donde(n, zona)}{lejos}: up to {r:.0f}/min{', and it already has power' if ya_luz else ' once it has power'}" + (f" (fewer than the {por_min:g}/min you asked: that is what fits in the best free row or belt; call mine again to add another row, if there is room)" if r < por_min * .98 else "") + ("" if r >= por_min * .98 else "." + self._reparto(item, V)[:-1]) + f". Its belt ends at ({sal[0]},{sal[1]}); use connect to take the {item} to a factory. {self.texto_reserva(next(iter(self.reservas().get(n, {}).values()), []))}.", g
 
     def _no_vistos(self, caja):
         """Casillas dentro de 'caja' que caen en bloques aún sin explorar."""
@@ -3325,6 +3325,55 @@ class Mundo(Planoteca, Trenes):
         r = self.J('local s,f=game.surfaces.nauvis,game.forces.player local todo=remote.call("companero_ia","explorado") local e=s.find_entity("radar",{%s,%s}) local a,b=math.floor(%s/32),math.floor(%s/32) local v=0 for i=-14,14 do for j=-14,14 do local c={a+i,b+j} if f.is_chunk_charted(s,c) or (todo and s.is_chunk_generated(c)) then v=v+1 end end end rcon.print(helpers.table_to_json{v=v,w=e and e.status==defines.entity_status.working or false,p=e and e.energy>0 or false,e=e~=nil})' % (x, y, x, y))
         est = "is NOT exploring, because the radar itself is gone" if not r["e"] else ("has no electricity" if r["v"] >= 841 else "is NOT exploring, for lack of electricity") if not (r["w"] or r["p"]) else "has finished exploring (nothing new left within its reach)" if r["v"] >= 841 else "is exploring"
         return f" It {est}: {r['v']} of the 841 pieces of land (32x32 tiles) within its reach are known."
+    def taladros(self):
+        """[[x, y, mena, mineral que le toca, lo que gasta por minuto, lo que saca por minuto], ...] de cada taladro. El mineral al que llegan varios se reparte entre ellos."""
+        d = self.J('''local s,f=game.surfaces.nauvis,game.forces.player local T,U={},{}
+         for _,e in pairs(s.find_entities_filtered{type="mining-drill",force=f}) do local P=e.prototype local c=P.resource_categories or {} if not c["basic-fluid"] then local L,Q,V={},{},{} for _,m in pairs(s.find_entities_filtered{type="resource",area=e.mining_area}) do local mp=m.prototype.mineable_properties if c[m.prototype.resource_category] and not m.prototype.infinite_resource then local k=m.position.x..","..m.position.y U[k]=(U[k] or 0)+1 L[#L+1]={k,m.amount,m.name,mp.mining_time} Q[m.name]=(Q[m.name] or 0)+m.amount end end
+          local it,n="",0 for k,v in pairs(Q) do if v>n then it,n=k,v end end local mt=1 for _,q in pairs(L) do if q[3]==it then mt=q[4] end end local vel=60*P.mining_speed*(1+(e.speed_bonus or 0))/mt local ok,g=pcall(function() return P.resource_drain_rate_percent end) T[#T+1]={e.position.x,e.position.y,it,vel*(ok and g or 100)/100,vel*(1+(e.productivity_bonus or 0)),L} end end
+         local o={} for _,t in pairs(T) do local a=0 for _,q in pairs(t[6]) do if q[3]==t[3] then a=a+q[2]/U[q[1]] end end o[#o+1]={t[1],t[2],t[3],a,t[4],t[5]} end rcon.print(helpers.table_to_json(o))''')
+        return d if isinstance(d, list) else []
+    def reservas(self):
+        """Lo mismo, por minas: {mina, o None para los taladros sueltos: {mena: [[mineral, gasto, saca], ...]}}."""
+        de = {(p[1], p[2]): n for n, f in self.F.items() if f["clase"] == "mine" for p in f["piezas"] if "mining-drill" in p[0]}; r = {}
+        for x, y, it, a, g, v in self.taladros():
+            n = de.get((x, y)); r.setdefault(n, {}).setdefault(it or (self.F[n]["item"] if n else ""), []).append([a, g, v])
+        return r
+    @staticmethod
+    def ritmo_en(L, h):
+        """Lo que sacan por minuto esos taladros dentro de h horas de juego sin parar."""
+        return sum(v for a, g, v in L if a > 0 and a >= g * 60 * h)
+    @staticmethod
+    def dura(L):
+        """(horas hasta quedarse en la mitad, horas hasta el final) trabajando sin parar."""
+        H = sorted((a / g / 60, v) for a, g, v in L if a > 0 and g > 0); tot = sum(v for _, v in H); fuera = 0
+        for h, v in H:
+            fuera += v
+            if fuera >= tot / 2: return h, H[-1][0]
+        return 0, 0
+    def texto_reserva(self, L):
+        """Lo que queda bajo los taladros de una mina y cuánto dura, para la IA."""
+        q = sum(a for a, _, _ in L)
+        if q < 1: return "Nothing is left under its drills: dismantle it, which returns its pieces"
+        m, f = self.dura(L); t = lambda h: f"{h * 60:.0f} min" if h < 1 else f"{h:.1f} h" if h < 10 else f"{h:.0f} h"; s = sum(a <= 0 for a, _, _ in L)
+        return f"About {f'{q / 1000:.{0 if q >= 10000 else 1}f}k' if q >= 1000 else f'{q:.0f}'} ore left under its drills: without pause it " + (f"runs out in {t(f)} of game" if f <= m * 1.05 else f"gives half of what it gives now in {t(m)} of game, and nothing in {t(f)}") + (f". {s} of its {len(L)} drills already have none" if s else "")
+    def veta(self, *minas):
+        """La veta de una o varias minas: cuánto queda en toda ella, a cuánto no llega ningún taladro y cuántos más caben."""
+        item = self.F[minas[0]]["item"]; K = [self.F[n]["caja"] for n in minas]; a, b = (min(k[i] for k in K) for i in (0, 1)); c, e = (max(k[i] for k in K) for i in (2, 3)); R = 160
+        d = self.J('''local todo=remote.call("companero_ia","explorado") local s,f=game.surfaces.nauvis,game.forces.player local o={v={},a={}} local A={{%d,%d},{%d,%d}}
+         for _,e in pairs(s.find_entities_filtered{type="resource",area=A}) do local es=false for _,q in pairs(e.prototype.mineable_properties.products or {}) do if q.name=="%s" then es=true end end if es and (todo or f.is_chunk_charted(s,{math.floor(e.position.x/32),math.floor(e.position.y/32)})) then o.v[#o.v+1]={math.floor(e.position.x),math.floor(e.position.y),e.amount} end end
+         for _,e in pairs(s.find_entities_filtered{type="mining-drill",area=A,force=f}) do local a=e.mining_area o.a[#o.a+1]={a.left_top.x,a.left_top.y,a.right_bottom.x,a.right_bottom.y} end rcon.print(helpers.table_to_json(o))''' % (a - R, b - R, c + R, e + R, item))
+        N = {(x, y): q for x, y, q in (d["v"] if isinstance(d["v"], list) else [])}; faltan = set(N); pila = [q for q in N if any(k[0] - 8 <= q[0] <= k[2] + 8 and k[1] - 8 <= q[1] <= k[3] + 8 for k in K)]; faltan -= set(pila); veta = set(pila)
+        while pila: x, y = pila.pop(); k = {(x + i, y + j) for i in range(-3, 4) for j in range(-3, 4)} & faltan; faltan -= k; veta |= k; pila += k
+        if not veta: return ""
+        ya = {q for x0, y0, x1, y1 in (d["a"] if isinstance(d["a"], list) else []) for x in range(math.floor(x0), math.ceil(x1)) for y in range(math.floor(y0), math.ceil(y1)) if (q := (x, y)) in veta}; sin = {q for q in veta - ya if N[q] >= 100}; k = 0
+        if sin:
+            X, Y = [q[0] for q in sin], [q[1] for q in sin]; lleno = set(self.mapa((min(X) - 4, min(Y) - 4, max(X) + 4, max(Y) + 4)).lleno)
+            for y in range(min(Y) - 2, max(Y) + 1):
+                for x in range(min(X) - 2, max(X) + 1):
+                    z = {(x + i, y + j) for i in range(3) for j in range(3)}
+                    if not z & lleno and sum((x + i, y + j) in sin for i in range(-1, 4) for j in range(-1, 4)) >= 9: k += 1; lleno |= z
+        fuera = sum(N[q] for q in veta - ya); otra = (getattr(self, "veta_cerca", None) or {}).get(item)
+        return f"Its whole patch has {sum(N[q] for q in veta) / 1000:.0f}k {item} left, {fuera / 1000:.0f}k of it out of reach of your drills. " + (f"There is ground for {k} more drills at most, and their belts need some of it" if k else f"No more drills fit on it, so more {item} means another patch") + (f". Free patch nearest to the base: {otra}" if otra else f". No free patch of {item} is known" if not k else "") + "."
     def vetas_libres(self, separa=False):
         """Vetas conocidas sin taladros y pozos libres, hasta 1000 casillas de la base: textos (o (minables, otras) si separa=True)."""
         cx, cy = self.centro()
@@ -3339,7 +3388,8 @@ class Mundo(Planoteca, Trenes):
             if any(q["t"] for q in v): continue
             c = sum(q["c"] for q in v); a = sum(q["a"] for q in v); x, y = round(sum(q["sx"] for q in v) / c), round(sum(q["sy"] for q in v) / c); fl = v[0].get("fl") or k[0] in self.C.d["fluidos"]; req = v[0].get("rf")
             (r if v[0].get("ok") and not fl else otras).append((a, f"{k[0]}, {c} wells around ({x},{y})" if fl else f"{v[0]['n']} {a / 1000:.0f}k{f' (needs {req})' if req else ''} around ({x},{y})", math.dist((x, y), (cx, cy))))
-        fmt = lambda L: [f"{t}, {d:.0f} tiles away" for _, t, d in sorted(L, key=lambda q: q[2])[:10]]
+        fmt = lambda L: [f"{t}, {d:.0f} tiles away" for _, t, d in sorted(L, key=lambda q: q[2])[:10]]; self.veta_cerca = {}
+        for _, t, u in sorted(r, key=lambda q: q[2]): self.veta_cerca.setdefault(t.split(" ")[0], f"{t.split(' ', 1)[1]}, {u:.0f} tiles away")
         return (fmt(r), fmt(otras)) if separa else fmt(r + otras)
     def torretas(self, n): f = self.F[n]; en = [p[1:3] for p in f.get("piezas", ()) if "turret" in p[0]]; return self.mod("torretas", tipo={"laser-turret": "electric-turret", LANZALLAMAS: "fluid-turret"}.get(f["item"], "ammo-turret"), **({"en": en} if en else {"area": [f["caja"][:2], f["caja"][2:]]}))
     def minas_vivas(self, n):

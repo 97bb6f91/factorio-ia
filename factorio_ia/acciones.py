@@ -9,6 +9,7 @@ CERCA = ' Optional "near" takes a construction ID, "base", "north", "south", "ea
 ACCIONES = {
  "status": ({}, "The whole base: research, labs, production, power, stock and your constructions."),
  "combat_stats": ({}, "Compares your defences and the enemies with the damage and speed upgrades you have researched so far: health, range, damage and shots per second of each turret, ammunition, land mine and tank, and health, armour, healing, damage and speed of each biter, spitter, worm and nest, with the time that one of each defence needs to kill it. Also the enemy evolution and which ones are destroying your pieces."),
+ "ore_left": ({"site": T}, "Every ore patch and oil field you are mining, each with its own name: % left, drills on it and how many are dry, and what it can give now, in 2 h and in 10 h. Optional \"site\" takes one of those names, or a mine like F1, and also says whether more drills fit there. A warning comes by itself when a site falls to 10% or more than 20% of its drills are dry."),
  "look": ({"x": NUM, "y": NUM}, "Terrain, ores, water, enemies and buildings around a point."),
  "search": ({"text": T}, "Finds the internal name of an item."),
  "inspect": ({"item": T}, "Everything about an item, fluid or machine, also of mods: recipes, what uses it, size in tiles, energy, modules, where its fluids go in and out, and if build can place it. With one of your constructions (\"item\":\"F1\") it gives its whole status."),
@@ -41,7 +42,7 @@ ACCIONES = {
  "report_issue": ({"problem": T, "evidence": T}, "If the tools contradict each other or a result looks wrong. A suspicion is enough. Then go on playing in another way."),
  "answer": ({"text": T}, "Your report to the user, in Spanish: what you decided, what you did, what changed in the numbers and what you would do next. State only what the results show."),
 }
-OPCIONALES = {"requirements": ("available",), "expand": ("per_min",), "build": ("near",), "mine": ("near",), "labs": ("near",), "refinery": ("near",), "silo": ("near",), "power_plant": ("kind", "near"), "place_blueprint": ("near",), "defend": ("kind",), "wall": ("layers",), "connect": ("from",), "wait": ("keep_waiting",), "clear_nests": ("turrets", "tanks")}      # campos que se pueden dejar fuera
+OPCIONALES = {"ore_left": ("site",), "requirements": ("available",), "expand": ("per_min",), "build": ("near",), "mine": ("near",), "labs": ("near",), "refinery": ("near",), "silo": ("near",), "power_plant": ("kind", "near"), "place_blueprint": ("near",), "defend": ("kind",), "wall": ("layers",), "connect": ("from",), "wait": ("keep_waiting",), "clear_nests": ("turrets", "tanks")}      # campos que se pueden dejar fuera
 
 def esquema(n):
     p = ACCIONES[n][0]; return {"type": "object", "properties": p, "required": [k for k in p if k not in OPCIONALES.get(n, ())], "additionalProperties": False}

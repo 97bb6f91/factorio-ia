@@ -25,6 +25,13 @@ The general advice that the program itself gives (habits, the main bus, the step
 
 Nothing is published, and the repository is not made public, without the owner's express permission at that moment.
 
+## What the AI is not told (user's idea, 2026-12-30)
+The tools say well how things are now, but little about where they are heading. A small model gets stuck where information is missing, and a big one fills the gap by itself and says nothing, so the doubts of the small ones are the guide. The whole game has to be reviewed for important facts that are missing, one subject at a time.
+
+- [x] Ore: each site has a name, `ore_left` tells what is left in it and for how long, and a warning comes by itself at 10% or when more than 20% of the drills are dry
+- [ ] The full review: list every important fact that a player sees and the tools do not tell
+- [ ] First candidates, still to be confirmed by that review: power (what is about to fall short), ammunition of the turrets, and which factory feeds each one
+
 ## Nauvis roadmap
 One tool at a time: it is added, polished by playing, and only then comes the next one. They are in the order in which they block the game.
 

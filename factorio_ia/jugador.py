@@ -6,7 +6,7 @@ from .consulta import Consulta
 from .herramientas import Herramientas
 from .sandbox import texto_lua
 from .mundo import Mundo, NoCabe, NoSePuede, TOPE_MANO, ZonaObra, es_campo, es_lanzallamas
-from . import combate
+from . import combate, yacimientos
 from .sandbox import CINTAS, MAQUINAS, compilar
 from .terreno import Terreno
 
@@ -269,7 +269,7 @@ class Partida:
         if C: l.append(f"{'ENEMIES HAVE' if any(e.get('enemigo') for L in C.values() for e in L) else 'SOMETHING, NOT ENEMIES, HAS'} DESTROYED {sum(map(len, C.values()))} of your pieces, now missing: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common(4))}{f' and {z} more' if (z := len(L) - sum(k for _, k in Counter(e['name'] for e in L).most_common(4))) else ''}" for n, L in C.items()) + ". Each one is marked with a ghost that keeps its place. A cut pole or belt also stops what comes after it. " + nota_c)
         self._rotas = set(C)
         if (G := getattr(self.W, "agotados", None)): l.append("Destroyed and NOT marked, because no ore is left under them: " + "; ".join(f"{n or 'rest of the base'} {', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).items())}" for n, L in G.items()) + ".")
-        l.append(("Your constructions (their required power and inputs are connected, and nothing is stopped, unless their line says so):" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); refs = {n: self.W.estado_refineria(n) for n, f in self.W.F.items() if f.get("refineria")}; silos = {n: self.W.estado_silo(n) for n, f in self.W.F.items() if f.get("silo")}; mal = self.fallos(D, refs, silos); breves, medias, filas, cortos = {}, {}, {}, {}
+        l.append(("Your constructions (their required power and inputs are connected, and nothing is stopped, unless their line says so):" if self.W.F else "Your constructions: none yet.") + self.a_medias()); D = self.dentro(); reserva = self.W.reservas(); secas = {n: sum(map(len, r.values())) for n, r in reserva.items() if n and not any(a > 0 for L in r.values() for a, _, _ in L)}; refs = {n: self.W.estado_refineria(n) for n, f in self.W.F.items() if f.get("refineria")}; silos = {n: self.W.estado_silo(n) for n, f in self.W.F.items() if f.get("silo")}; mal = {n: q for n, q in self.fallos(D, refs, silos).items() if n not in secas or n in C}; breves, medias, filas, cortos = {}, {}, {}, {}
         def usan(n):
             u = []
             while mas := [k for k, q in self.W.F.items() if q.get("via") in (n, *u) and k not in u]: u += mas
@@ -299,7 +299,7 @@ class Partida:
             es_ref = bool(f.get("refineria")); laser = f["clase"] == "defence" and f["item"] == "laser-turret"
             t = {"factory": f"advanced refinery ({f['refineria']['R']} refineries with cracking): makes heavy-oil, light-oil and petroleum-gas (up to {f['por_min']:g}/min gas)" if es_ref else f"makes {f['item']}, planned for {f['por_min']:g}/min", "mine": (f"{np_ or 1} pumpjack{'s' * (np_ != 1)} on {f['item']} wells, up to {self.ritmo_mina(f, D[n]):.0f}/min" if pozo else f"mine of {f['item']}, up to {self.ritmo_mina(f, D[n]):.0f}/min") + (f" ({f['por_min']:g}/min when it was placed)" if self.ritmo_mina(f, D[n]) < f['por_min'] * .99 else ""), "radar": "radar", "blueprint": f"the player's blueprint \"{f.get('plano')}\"", "power": f"solar power plant of {f['por_min']:g} MW average ({np_s} solar panels, {f'{na_s} accumulators' if na_s else 'no accumulators'})" if es_sol else f"power plant of {f['por_min']:g} MW", "junction": f"railway junction, {len(f.get('usa', ()))} of 4 arms in use", "train": f"train line of {f['item']} from {f.get('origen')}, up to {f['por_min']:g}/min", "labs": f"{f['por_min']} labs", "defence": f"{f['por_min']} gun turrets" + (f" that protect {f['destino']}" if f.get("destino") else "")}[f["clase"]]
             filas[n] = len(l); cortos[n] = corto = (f"{n} solar {f['por_min']:g} MW" if es_sol else f"{n} refinery (heavy-oil, light-oil, petroleum-gas)" if es_ref else f"{n} {f['item'] if f['clase'] in ('factory', 'mine', 'train') else f['clase']}{' ' + ('wells' if pozo else f['clase']) if f['clase'] in ('mine', 'train') else ''}") + (f" {self.ritmo_mina(f, D[n]) if f['clase'] == 'mine' else f['por_min']:.4g}/min" if f["sale"] else "") + (" to " + ", ".join([f["destino"], *f.get("ramas", ())]) if f.get("destino") and f["clase"] != "defence" else " to the labs" if "labs" in c else "") + (f" via {via}" if via else "") + (f" ({'pipe' if tubo else 'belt'} used by {', '.join(u)})" if u else "")
-            l.append(f"- {n}: {t}, {sitio}." + (" Power: NOT connected." if 'power' not in c else " Power: joined to the network, but no electricity arrives." if any(d_(m['otros']).get('no_power') for m in D[n].values()) and not any(m['w'] for m in D[n].values()) else "") + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if fal else f" Takes {', '.join(ent)}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
+            l.append(f"- {n}: {t}, {sitio}." + (f" {self.W.texto_reserva(max(reserva[n].values(), key=len))}." if f["clase"] == "mine" and n in reserva and not (n in secas and n not in mal) else "") + (" Power: NOT connected." if 'power' not in c else " Power: joined to the network, but no electricity arrives." if any(d_(m['otros']).get('no_power') for m in D[n].values()) and not any(m['w'] for m in D[n].values()) else "") + (f" Connected inputs: {', '.join(i for i in ent if i in c) or 'none'}." if fal else f" Takes {', '.join(ent)}." if ent else "") + (f" NOT connected: {', '.join(fal)}." if fal else "")
                      + ("" if f["clase"] in ("power", "labs", "radar", "blueprint") else (" Output: goes to the labs" if "labs" in c else f" Output: goes to {f['destino']}{', and branches of its ' + ('pipe' if tubo else 'belt') + ' also feed ' + ', '.join(f['ramas']) if f.get('ramas') else ''}{f' (via {via})' if via else ''}" if f.get("destino") else " Output: not connected") + (f"; {', '.join(u)} also {'use' if len(u) > 1 else 'uses'} its {'pipe' if tubo else 'belt'}" if u else "") + "."))
             cerr = set(l_((refs.get(n) or {}).get("cerradas"))) if es_ref else set()
             if es_ref and (tq := d_((refs.get(n) or {}).get("tanques"))):
@@ -319,6 +319,7 @@ class Partida:
             hechos = sum(v["hecho"] for k, v in D[n].items() if k == self._rec_de(f, D[n])); va = f"  It works, but nothing uses its output yet: connect it to something{'' if tubo else ' (or to stock, for a chest)'}, or dismantle it." if suelta else f"  Works{f' ({hechos} made so far)' if hechos else ''}."
             if f["clase"] == "factory" and not suelta and n not in mal and (m := D[n].get(self._rec_de(f, D[n]))) and m["n"] and m["llena"] == m["n"]: va = f"  Idle now, because its output is full: it makes more only when {'the labs take' if 'labs' in c else 'something takes'} it" + (f" ({hechos} made so far)" if hechos else "") + "."
             if n in mal: l.append(f"  PROBLEM: {mal[n]}.")
+            elif n in secas: l.append(f"  Worked out: {self.W.texto_reserva([[0, 0, 0]])[0].lower()}{self.W.texto_reserva([[0, 0, 0]])[1:]}.")
             elif quieta:
                 l.append(va)
                 if not suelta: medias[n] = corto + " (" + ", ".join(f"{k} {v['w']}/{v['n']} working: " + ", ".join(f"{b} {a}" for a, b in d_(v["otros"]).items()) + (f" (missing {', '.join(d_(v['falta']))})" if d_(v["falta"]) else "") for k, v in D[n].items() if d_(v["otros"]) and not self._cr_espera(k, v, cerr)) + ")"
@@ -328,6 +329,7 @@ class Partida:
         fin = [*filas.values(), len(l)][1:]; self.detalle = {n: "\n".join(l[a:b]) for (n, a), b in zip(filas.items(), fin)}
         vetas, otras = self.W.vetas_libres(True)
         if vetas: l.append("Free ore patches known in the explored map (no drills of yours on them): " + "; ".join(vetas) + ". mine uses the nearest one with room.")
+        if (o_ := self.menas(reserva, secas)): l.append(o_)
         if otras: l.append("Other free resources known in the explored map (mine places pumpjacks on fluid wells; no tool sets up fluid-mined ores, so the player has to set those up): " + "; ".join(otras) + ".")
         largo = lambda: sum(map(len, l)) + len(l) > TOPE_ESTADO      # una base grande se pliega por partes, sin ocultar ningún problema: algunos programas no dejan leer a la IA un texto más largo
         ver = ' inspect with the name of one, for example "F1", shows all about it.'
@@ -340,6 +342,7 @@ class Partida:
                     if n in medias: fuera |= set(range(a, b))
                 if medias: cola.append("These work, but not with all their machines: " + "; ".join(medias.values()) + "." + ("" if breves else ver))
                 fuera |= {i for (n, a), b in zip(filas.items(), fin) if n in mal and (n in C or "power" not in self.W.F[n]["conectado"]) for i in range(a, b) if l[i].startswith("  Inside: ")}      # rota o sin luz: que sus máquinas estén paradas no dice nada más
+            fuera |= {i for (n, a), b in zip(filas.items(), fin) if n in secas and n not in mal for i in range(a, b)}      # la línea del mineral ya las nombra
             if breves: cola.append("These others work, with everything connected and nothing stopped: " + "; ".join(breves.values()) + "." + ver)
             l = [q for i, q in enumerate(l) if i not in fuera] + cola
         if largo():
@@ -463,6 +466,23 @@ class Partida:
                     quita = min(sobra, len(msg) - 42); l[i] = f"{cab}: PROBLEM: {msg[:len(msg) - quita - 14]}... (inspect)."; sobra -= quita
         return "\n".join(l)
 
+    def menas(self, reserva, secas):
+        """Cuánto mineral pueden dar los taladros ahora y más adelante, según se agota lo que tienen debajo, qué minas se acaban pronto y cuáles ya no tienen nada."""
+        T, W = {}, self.W
+        for r in reserva.values():
+            for it, L in r.items():
+                if it: T.setdefault(it, []).extend(L)
+        T = {it: [round(W.ritmo_en(L, h)) for h in (0, 2, 10)] for it, L in T.items()}; T = {it: v for it, v in T.items() if v[0]}; t = []
+        if T:
+            t.append("Ore your drills can give per minute without pause, now / in 2 h / in 10 h of game, as the ground under them runs out: " + "; ".join(f"{it} {'/'.join(map(str, v))}" for it, v in sorted(T.items(), key=lambda q: -q[1][0])) + ".")
+            if (p := [f"{it} {q}" for it, v in T.items() if v[2] < v[0] * .85 and (q := (getattr(W, "veta_cerca", None) or {}).get(it))]): t.append("Free patches nearest to the base, of those that drop: " + "; ".join(p) + ".")
+        P = sorted((W.dura(L)[0], n, it) for n, r in reserva.items() if n and n not in secas for it, L in r.items() if it and W.dura(L)[0] < 3 and any(a > 0 for a, _, _ in L))
+        Y = yacimientos.censo(W); M = sorted((k for k, v in Y.items() if 0 < yacimientos.nivel(v) < 3), key=lambda k: -yacimientos.nivel(Y[k]))
+        if M: t.append("ORE SITES RUNNING OUT: " + "; ".join(yacimientos.corto(k, Y[k]) for k in M[:5]) + (f"; and {len(M) - 5} more" if len(M) > 5 else "") + ". ore_left says how long each one lasts.")
+        if P: t.append("Mines that lose half of it in less than 3 h: " + ", ".join(f"{n} {it} ({h:.1f} h)" for h, n, it in P[:8]) + (f" and {len(P) - 8} more" if len(P) > 8 else "") + ".")
+        if secas: t.append("Worked out, nothing left under their drills (dismantle returns their pieces): " + ", ".join(list(secas)[:15]) + (f" and {len(secas) - 15} more" if len(secas) > 15 else "") + ".")
+        return " ".join(t)
+
     @staticmethod
     def _en_fuego(p, L):
         """Cuántas de las piezas caídas quedan al alcance del nido, si no son todas."""
@@ -547,6 +567,7 @@ class Partida:
                 aviso = "enemies have destroyed pieces of" if any(e.get("enemigo") for q in n for e in C[q]) else "pieces are missing from"
                 t += f" WARNING: {aviso} {', '.join(sorted(q or 'the rest of the base' for q in n))}; the status says which."
             self._rotas = set(C)
+            if a.get("action") not in ("answer", "ore_left", "look", "search"): t += yacimientos.aviso(self.W, a.get("action") in ("mine", "dismantle"))
         # el juego está en pausa: unos instantes para que las máquinas se enteren de lo nuevo (la luz, por ejemplo) antes de mirarlas
         if a.get("action") in ("build", "expand", "refinery", "silo", "connect", "power", "labs", "mine", "train", "power_plant", "place_blueprint", "radar", "repair", "defend", "wall", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
@@ -557,6 +578,7 @@ class Partida:
         args_zona = (zona,) if zona else ()
         if k in ("status", "wait") or k == "note": self.avisado = False if k == "wait" else self.avisado
         if k == "status": return self.estado()
+        if k == "ore_left": return yacimientos.tabla(W, a.get("site"))
         if k == "combat_stats": return combate.tabla(W.J(combate.DATOS), l_(W.mod("caidos").get("ataques")))
         if k == "look": return self.T.zona(round(a["x"]), round(a["y"]), 64)[0]
         if k == "note": return "Noted."
@@ -570,7 +592,8 @@ class Partida:
         if k == "dismantle" and str(a["factory"]).strip().lower() == "plan":
             if not self.H.lista: raise NoSePuede("there is no plan in progress")
             x = self.H.lista[-1]["sale"]; self.H.lista, self.H.hechas, self.H.disenos, self.H.cerca = [], set(), {}, None; return f"PLAN DROPPED: the plan for {x} is forgotten; nothing of it was on the map. build now makes the last requirements on its own."
-        if k == "inspect" and (n := str(a["item"]).strip().upper()) in self.W.F: self.estado(); return self.detalle[n]
+        if k == "inspect" and (n := str(a["item"]).strip().upper()) in self.W.F:
+            self.estado(); f = W.F[n]; return self.detalle[n] + (f"\n  {v}" if f["clase"] == "mine" and not (f["sale"] and f["sale"]["tipo"] == "pipe") and (v := W.veta(n)) else "")
         if k == "inspect": return W.ficha(a["item"])
         if k == "blueprints": return W.lista_planos()
         if k == "place_blueprint": return self._g(W.coloca_plano(str(a["name"]), zona=zona) if zona else W.coloca_plano(str(a["name"])))

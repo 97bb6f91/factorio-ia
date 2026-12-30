@@ -535,6 +535,8 @@ remote.add_interface("companero_ia", {
   escaneos = function() return storage.escaneos or 0 end,
   -- El registro de fábricas viaja dentro de la propia partida guardada.
   registro = function(j) if j then storage.registro = j end return storage.registro or "{}" end,
+  -- Los nombres de los yacimientos, y con cuánto mineral se vieron por primera vez.
+  yacimientos = function(j) if j then storage.yacimientos = j end return storage.yacimientos or "{}" end,
   -- Segunda opinión sobre las cuentas, si está instalado el mod de la calculadora.
   calcular = con(function(s, f, d)
     return calculadora and calculadora(s, f, d) or { error = "no calculator" }
