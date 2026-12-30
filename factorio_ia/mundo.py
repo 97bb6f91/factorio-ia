@@ -331,7 +331,8 @@ class Mundo(Planoteca, Trenes):
          local cintas=s.find_entities_filtered{force=f,type="transport-belt",name={%s}} local vis={}
          if p[1] then local b=s.find_entities_filtered{position={p[1]+.5,p[2]+.5},radius=.6,force=f,type={"transport-belt","underground-belt","splitter"}}[1] local cola,i={},1
            local function mete(e) if e and e.valid and e.force==f and not vis[e.unit_number] then cola[#cola+1]=e vis[e.unit_number]=true end end
-           mete(b) while cola[i] and i<6000 do local e=cola[i] i=i+1 for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end end
+           mete(b) while cola[i] and i<6000 do local e=cola[i] i=i+1 for _,q in pairs(e.belt_neighbours.inputs) do mete(q) end if e.type=="underground-belt" and e.belt_to_ground_type=="output" then mete(e.underground_belt_neighbour) end end
+           local e,k=b,0 while e and e.valid and e.force==f and k<6000 do k=k+1 vis[e.unit_number]=true local z if e.type=="underground-belt" and e.belt_to_ground_type=="input" then z=e.underground_belt_neighbour else z=e.belt_neighbours.outputs[1] end e=z and #z.belt_neighbours.inputs<2 and not vis[z.unit_number] and z or nil end end
          for _,b in pairs(cintas) do if not p[1] or vis[b.unit_number] then local v=V[b.direction] local n=0 local puro=true for l=1,2 do local t=b.get_transport_line(l) local k=t.get_item_count(it) n=n+k if k<#t then puro=false end end
            if puro and n>0 and b.belt_shape=="straight" and #b.belt_neighbours.inputs==1 then local function c(k) local z=s.find_entities_filtered{position={b.position.x+k*v[1],b.position.y+k*v[2]},radius=0.3,type="transport-belt",force=f}[1] return z and z.direction==b.direction and z end
             if c(-1) and c(1) then o[#o+1]={math.floor(b.position.x),math.floor(b.position.y),b.direction,n,b.name,math.abs(b.position.x-cx)+math.abs(b.position.y-cy)} end end end end
@@ -339,7 +340,8 @@ class Mundo(Planoteca, Trenes):
         t = t if isinstance(t, list) else []; C = [f["caja"] for f in self.F.values() if not f.get("solar")]      # lo que llevan mis fábricas no es de la base
         if fuente:
             propias = {(math.floor(p[1]), math.floor(p[2])) for p in f["piezas"] if p[0] in SALTO}
-            return [q for q in t if tuple(q[:2]) in propias]
+            suyas = {(math.floor(p[1]), math.floor(p[2])) for q in (f.get("destino"), *(f.get("ramas") or ())) if q in self.F for p in self.F[q]["piezas"] if p[0] in SALTO}      # la línea que va de ella a donde entrega se apuntó a quien la recibe
+            return [q for q in t if tuple(q[:2]) in propias or tuple(q[:2]) in suyas and not any(c[0] <= q[0] <= c[2] and c[1] <= q[1] <= c[3] for c in C)]
         # ni lo que va por el tramo donde se juntan dos materiales, aunque ahora mismo solo pase uno
         X = {tuple(c) for f in self.F.values() for e in f["entra"] if len(set(e["lados"].values())) > 1 for c in e.get("tramo") or ()}
         return [x for x in t if (x[0], x[1]) not in X and not any(c[0] <= x[0] <= c[2] and c[1] <= x[1] <= c[3] for c in C)][:400]
@@ -647,6 +649,9 @@ class Mundo(Planoteca, Trenes):
             otros = (set(f["conectado"]) | set(self.torretas(a).get("fluidos") or ())) - {item}
             if otros: raise NoSePuede(f"{a} already has {', '.join(sorted(otros))}; connecting {item} would mix fluids in its pipe")
         if de in self.F and de != a and a in self.F and item in self.C.d["fluidos"]: ramal = True      # un tubo se ramifica donde sea: que otro fluido (o este) ya vaya a otra parte no lo impide
+        if not ramal and de in self.F and de != a and a in self.F and self.F[a]["clase"] != "labs" and item not in self.F[a]["conectado"] and (self.F[de].get("destino") or "labs" in self.F[de]["conectado"]) and de in (q := self._libres(item, a))[0] and de not in q[1]:      # su cinta ya va a otra parte: se saca un ramal de ella
+            try: return self.conecta(item, a, de, ramal=True)
+            except NoSePuede as e: raise NoSePuede(f"the output of {de} already goes to {self.F[de].get('destino') or 'the labs'}, and no branch of its belt can be made: {e}. Without from, connect looks for a branch of any belt that has {item} to spare")
         if de and ramal:
             C, L = self._libres(item, a)
             if de not in C: raise NoSePuede(f"{de} does not deliver {item}")
@@ -2604,11 +2609,11 @@ class Mundo(Planoteca, Trenes):
                 if not mal or d < mal[0]: mal = (d, r, nom)
         return mal
     def peligro_caidos(self, C):
-        """{construcción: (distancia, alcance, nombre)} para construcciones con piezas caídas dentro del alcance de un nido o gusano."""
+        """{construcción: (distancia, alcance, nombre, cuántas)} para construcciones con piezas caídas dentro del alcance de un nido o gusano."""
         if not C or not any("x" in e and "y" in e for L in C.values() for e in L): return {}
         en = self._enemigos(); r = {}
         for n, L in C.items():
-            if (p := min((q for e in L if "x" in e and "y" in e and (q := self._en_peligro(e["x"], e["y"], en, e.get("tipo") in ("ammo-turret", "electric-turret") or "turret" in e["name"]))), default=None)): r[n] = p
+            if (P := [q for e in L if "x" in e and "y" in e and (q := self._en_peligro(e["x"], e["y"], en, e.get("tipo") in ("ammo-turret", "electric-turret") or "turret" in e["name"]))]): r[n] = (*min(P), len(P))
         return r
     @staticmethod
     def municion(stock, k): return "piercing-rounds-magazine" if stock.get("piercing-rounds-magazine", 0) >= k else "firearm-magazine"
@@ -2665,7 +2670,7 @@ class Mundo(Planoteca, Trenes):
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; lim = 12 if es_def else 9; en = self._enemigos()
         pts = A or [(e["x"], e["y"]) for e in self.caidos().get(n, ()) if "x" in e and "y" in e] or ([p[1:3] for p in f["piezas"]] if es_def and f.get("piezas") else [(cx, cy)])
         if (mal := min((p for q in pts if (p := self._en_peligro(q[0], q[1], en, es_def))), default=None)):
-            d, r, nom = mal; raise NoSePuede(f"{n} is within range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}): turrets placed safely outside its range cannot protect {n}; use clear_nests near {n}" + (f" or dismantle {n}" if es_def else ""))
+            d, r, nom = mal; raise NoSePuede(f"{n} is within range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f} plus a margin of 2.5' if r else ''}): turrets placed safely outside its range cannot protect {n}; use clear_nests near {n}" + (f" or dismantle {n}" if es_def else ""))
         M = self.mapa((x0 - 16, y0 - 16, x1 + 16, y1 + 16)); lleno = self._libre(M)(M.lleno); N = sorted(en, key=lambda q: math.dist(q[:2], (cx, cy)))[:1]
         cerca = [e for e in en if max(x0 - e[0], e[0] - x1, y0 - e[1], e[1] - y1) < e[2] + lim + 2]
         lejos = lambda x, y: max(x0 - x, x - x1, y0 - y, y - y1); C0 = [(x, y) for x in range(x0 - lim, x1 + lim + 1) for y in range(y0 - lim, y1 + lim + 1) if 2 <= lejos(x, y) <= lim and not lleno(x - 2, y - 2, 4, 4)]
@@ -2736,7 +2741,7 @@ class Mundo(Planoteca, Trenes):
         if not E: raise NoSePuede(f"no room for wall pieces around {n}")
         en = self._enemigos()
         if (mal := min((p for e in E if (p := self._en_peligro(e["x"], e["y"], en))), default=None)):
-            d, r, nom = mal; raise NoSePuede(f"the wall around {n} would be within range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''})")
+            d, r, nom = mal; raise NoSePuede(f"the wall around {n} would be within range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f} plus a margin of 2.5' if r else ''})")
         gasto = self.construye(E); m = self.nueva(clase="wall", item="stone-wall", destino=n, caja=[x0, y0, x1, y1], piezas=self._lista(E), huecos=dict(+huecos))
         h = sum(huecos.values()); return f"PLACED: {m}: {self.texto_muro(m)}." + (f" Enemies can walk in through the openings, {100 * h // (h + len(E))}% of the ring." if h else ""), gasto
 
@@ -3032,7 +3037,7 @@ class Mundo(Planoteca, Trenes):
             if riesgo:
                 L = [e for e in L if not self._en_peligro(e["x"], e["y"], en, e.get("tipo") in ("ammo-turret", "electric-turret") or "turret" in e["name"])]
                 d, r, nom = min(p for _, p in riesgo); qr = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e, _ in riesgo).most_common())})"
-                mal.append(f"{qr}: inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f}' if r else ''}); rebuilding there would lose it again at once" + (f" (use clear_nests near {n} or dismantle {n})" if n else " (use clear_nests near a nearby construction)"))
+                mal.append(f"{qr}: inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {r:.0f} plus a margin of 2.5' if r else ''}); rebuilding there would lose it again at once" + (f" (use clear_nests near {n} or dismantle {n})" if n else " (use clear_nests near a nearby construction)"))
                 if not L: continue
             q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
             try:

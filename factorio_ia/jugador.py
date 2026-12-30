@@ -98,7 +98,7 @@ class Partida:
                 self.W.guarda()
             if n in rotas:
                 piez = ", ".join(f"{k} {i}" for i, k in Counter(e["name"] for e in rotas[n]).most_common())
-                if n in pel_c: d, ra, nom = pel_c[n]; r[n] = f"enemies destroyed {piez} of it, inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {ra:.0f}' if ra else ''}): repair will not rebuild them in its fire (use clear_nests near {n}, or dismantle {n})"
+                if n in pel_c: d, ra, nom = pel_c[n][:3]; k_ = self._en_fuego(pel_c[n], rotas[n]); r[n] = f"enemies destroyed {piez} of it, {k_}inside range of an enemy nest or worm ({nom} {d:.0f} tiles away{f', range {ra:.0f} plus a margin of 2.5' if ra else ''}): repair will not rebuild {'those' if k_ else 'them'} in its fire (use clear_nests near {n}, or dismantle {n})"
                 else: r[n] = f"{'enemies' if any(e.get('enemigo') for e in rotas[n]) else 'something, not enemies,'} destroyed {piez} of it: repair puts them back"
                 if sin_luz: r[n] += f". {sin_luz} of its standing laser turrets get no electricity"
                 continue
@@ -343,7 +343,7 @@ class Partida:
                     j = i + 1
                     while j < len(l) and l[j].startswith("  "): j += 1
                     et = n if corto_id else cortos[n] + (" (no electricity)" if n in C and "power" in self.W.F[n]["conectado"] and any(d_(v["otros"]).get("no_power") for v in D[n].values()) and not any(v["w"] for v in D[n].values()) else "")
-                    msg = (f"enemies destroyed {len(C[n])} piece{'s' * (len(C[n]) != 1)}, inside range of {pel_c[n][2]} ({pel_c[n][0]:.0f} tiles away{f', range {pel_c[n][1]:.0f}' if pel_c[n][1] else ''}): repair skips it (use clear_nests or dismantle {n})" if n in pel_c else f"{'enemies' if any(e.get('enemigo') for e in C[n]) else 'something, not enemies,'} destroyed {len(C[n])} piece{'s' * (len(C[n]) != 1)} (repair)") if n in C else mal[n]
+                    msg = (f"enemies destroyed {len(C[n])} piece{'s' * (len(C[n]) != 1)}, {self._en_fuego(pel_c[n], C[n])}inside range of {pel_c[n][2]} ({pel_c[n][0]:.0f} tiles away{f', range {pel_c[n][1]:.0f} plus a margin of 2.5' if pel_c[n][1] else ''}): repair skips {'those' if self._en_fuego(pel_c[n], C[n]) else 'it'} (use clear_nests or dismantle {n})" if n in pel_c else f"{'enemies' if any(e.get('enemigo') for e in C[n]) else 'something, not enemies,'} destroyed {len(C[n])} piece{'s' * (len(C[n]) != 1)} (repair)") if n in C else mal[n]
                     l[i:j] = [f"- {et}: PROBLEM: {msg}."]; plego = True; i += 1
                 else: i += 1
         if largo() and mal and C: pliega_mal(True)
@@ -445,6 +445,11 @@ class Partida:
                     quita = min(sobra, len(msg) - 42); l[i] = f"{cab}: PROBLEM: {msg[:len(msg) - quita - 14]}... (inspect)."; sobra -= quita
         return "\n".join(l)
 
+    @staticmethod
+    def _en_fuego(p, L):
+        """Cuántas de las piezas caídas quedan al alcance del nido, si no son todas."""
+        return f"{p[3]} of them " if len(p) > 3 and p[3] < len(L) else ""
+
     # --- el tiempo
     _rotas = frozenset()
     def corre(self, m, para=None):
@@ -536,7 +541,10 @@ class Partida:
         if k == "defend": return self._g(W.defiende(self.fab(a["factory"]), int(a["turrets"]), a.get("kind")))
         if k == "wall": return self._g(W.amuralla(self.fab(a["factory"]), 1 if a.get("layers") is None else a["layers"]))
         if k == "clear_nests": return W.limpia_nidos(self.fab(a["near"]), a["turrets"], self.corre)
-        if k == "repair": r = self._g(W.repara()); self._rotas = set(W.caidos()); return r
+        if k == "repair":      # lo que rompen mientras se trabaja a mano se dice aquí: si no, parecería que ha pasado en la espera siguiente
+            t0 = int(W.L("rcon.print(game.tick)")); r = self._g(W.repara()); C = W.caidos(); self._rotas = set(C)
+            if (n := {q or "the rest of the base": z for q, L in C.items() if (z := sum((e.get("tick") or 0) > t0 for e in L))}): r += f" WARNING: during this repair, {sum(n.values())} more piece{'s were' if sum(n.values()) != 1 else ' was'} destroyed: {', '.join(f'{q} {z}' for q, z in sorted(n.items(), key=lambda q: -q[1])[:12])}{f' and {len(n) - 12} more' if len(n) > 12 else ''}."
+            return r
         if k == "dismantle": return W.desmonta(self.fab(a["factory"]))
         if k == "mine": return self._g(W.mina(self.item(a["item"]), max(1, a["per_min"])))
         if k == "train": return self._g(W.tren([self.fab(q) for q in str(a["from"]).upper().replace("AND", ",").replace(",", " ").split()] or [self.fab("")], None if a["near"].strip().lower() in ("base", "center", "centre", "") else self.fab(a["near"])))
