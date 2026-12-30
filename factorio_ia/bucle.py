@@ -7,6 +7,11 @@ from .herramientas import accion, guarda_sospecha
 
 INICIO = "Take a look at the base, decide what comes next and try to move it forward. "
 
+def _recuerda(p, tope=1200):
+    """El final de lo que pensó en un turno, para que lo vea en los siguientes. Sin esto, algunos modelos creen que antes no pensaban y dejan de hacerlo."""
+    p = (p or "").strip()
+    return {"reasoning_content": p if len(p) <= tope else "..." + p[-tope:]} if p else {}
+
 def _quedan(n):
     """Cuántas acciones le quedan, contando la que va a mandar ahora."""
     if n == 1: return "\n(LAST ACTION: your next reply is the last one. Send answer now; anything else could not be finished or checked.)"
@@ -46,6 +51,6 @@ def juega(J, M, turnos, nombre, di=print):
             informes.append(a["text"])
             if quedan < 6: break
             msgs = empieza(quedan); continue
-        msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}, {"role": "user", "content": "Result: " + res + _quedan(quedan)}]
-        if sum(len(x["content"]) for x in msgs) > 90000: msgs = [msgs[0], {"role": "user", "content": "Summary of your last moves: " + " | ".join(json.dumps(x["accion"], ensure_ascii=False)[:160] + " -> " + x["resultado"].split("\n")[0][:140] for x in todo[-14:]) + "\nCurrent state:\n" + J.estado() + _quedan(quedan)}]
+        msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False), **_recuerda(m["reasoning_content"])}, {"role": "user", "content": "Result: " + res + _quedan(quedan)}]
+        if sum(len(x["content"]) + len(x.get("reasoning_content", "")) for x in msgs) > 90000: msgs = [msgs[0], {"role": "user", "content": "Summary of your last moves: " + " | ".join(json.dumps(x["accion"], ensure_ascii=False)[:160] + " -> " + x["resultado"].split("\n")[0][:140] for x in todo[-14:]) + "\nCurrent state:\n" + J.estado() + _quedan(quedan)}]
     di(f"FIN: {len(todo)} turnos, {tok} tokens, IA {ia:.0f}s, {sum(bool(x['fallo']) for x in todo)} errores de las herramientas" + (f"\nAVISOS: {dudas} turnos con sospechas sobre las herramientas, guardados en resultados/avisos.jsonl" if dudas else "") + (f"\nCORTES: {cortes} veces se cortó o falló un turno; míralos con: python ia.py avisos" if cortes else "")); return todo

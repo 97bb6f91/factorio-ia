@@ -182,6 +182,23 @@ class Partida:
         if q["todo"] > cap + d.get("sol", 0): t += f" If everything built worked at the same time it would ask for {q['todo']:.0f} MW: what is stopped now will need more when it starts."
         if q["flojas"]: return t + f" PROBLEM: there is not enough electricity now and {q['flojas']} machines and arms work slowly: build another power plant."
         return t + (f" WARNING: that is {100 * pick / cap:.0f} % of what the plants give{noche}: build another power plant before adding more machines." if (pick := min(pico, cap)) > .85 * cap else "")
+    def _abastece_silo(self, n):
+        """Quién le manda cada cosa al silo, o que nadie."""
+        mal = self.fallos(); t = []
+        for i in sorted({v for e in self.W.F[n].get("entra") or () for v in e["lados"].values()}):
+            t.append(q[2:] if (q := self._de_donde(n, i, mal)) else f"Its {i} comes from a belt of the base that is not one of your constructions" if i in self.W.F[n]["conectado"] else f"Nothing sends it {i} yet: use connect")
+        return "\n  " + ". ".join(t) + "." if t else ""
+    def _en_tu_base(self, texto):
+        """Quién hace y quién gasta ese material en la base, para no tener que ir preguntando construcción por construcción."""
+        try: i = self.item(texto)
+        except NoSePuede: return ""
+        F = self.W.F; hacen = [n for n, f in F.items() if f["clase"] in ("factory", "mine", "train") and (f.get("item") == i or i in (f.get("salidas") or {}))]
+        gastan = [n for n, f in F.items() if n not in hacen and i in (f.get("conectado") or ())]
+        if not hacen and not gastan: return "\nNone of your constructions makes it or takes it."
+        mal = self.fallos()
+        def lista(L): return ", ".join(n + (f" ({F[n]['item']})" if F[n].get("item") not in (None, i) else "") + (" STOPPED" if n in mal else "") for n in L[:12]) + (f" and {len(L) - 12} more" if len(L) > 12 else "")
+        pide = [n for n, m in mal.items() if n in gastan and i in m]
+        return f"\nIn your base: made by {lista(hacen) or 'none of your constructions'}; taken by {lista(gastan) or 'none of your constructions'}." + (f" Short of it now: {', '.join(pide[:12])}." if pide else "")
     def _de_donde(self, n, i, mal, llenas=()):
         """Quién le manda esa entrada a la fábrica y cómo está, para saber si hay que arreglar al que la hace o hacer más."""
         L = [k for k, g in self.W.F.items() if n in (g.get("destino"), *g.get("ramas", ())) and (g["item"] == i or i in (g.get("salidas") or {}))]
@@ -275,6 +292,8 @@ class Partida:
     def estado(self):
         if not self.ini: self.W.instante()      # al abrir una partida, lo que muestran las máquinas puede ser viejo
         self.C.refresca(); d = self.W.J(ESTADO); self.ini = self.ini or self.ritmo(d); l = [f"Game time {d['hora']} h."]
+        for n, f in self.W.F.items():
+            if f.get("silo") and self.W.estado_silo(n).get("listo"): l.append(f"ROCKET READY: the rocket of {n} is built and waiting. Use launch with factory {n}.")
         mano = self.W.mod("mano")
         if mano["segundos"] >= 120:
             largos = ", ".join(f"{i} {mano['hechas'][i]:.0f}" for i, _ in Counter(mano["tiempos"]).most_common(4)); l.append(f"Hand crafting in the last hour: {mano['segundos'] / 60:.0f} min ({largos}).")
@@ -656,8 +675,8 @@ class Partida:
             if not self.H.lista: raise NoSePuede("there is no plan in progress")
             x = self.H.lista[-1]["sale"]; self.H.lista, self.H.hechas, self.H.disenos, self.H.cerca = [], set(), {}, None; return f"PLAN DROPPED: the plan for {x} is forgotten; nothing of it was on the map. build now makes the last requirements on its own."
         if k == "inspect" and (n := str(a["item"]).strip().upper()) in self.W.F:
-            self.estado(); f = W.F[n]; return self.detalle[n] + (f"\n  {v}" if f["clase"] == "mine" and not (f["sale"] and f["sale"]["tipo"] == "pipe") and (v := W.veta(n)) else "")
-        if k == "inspect": return W.ficha(a["item"])
+            self.estado(); f = W.F[n]; return self.detalle[n] + (self._abastece_silo(n) if f.get("silo") else "") + (f"\n  {v}" if f["clase"] == "mine" and not (f["sale"] and f["sale"]["tipo"] == "pipe") and (v := W.veta(n)) else "")
+        if k == "inspect": return W.ficha(a["item"]) + self._en_tu_base(a["item"])
         if k == "blueprints": return W.lista_planos()
         if k == "place_blueprint": return self._g(W.coloca_plano(str(a["name"]), zona=zona) if zona else W.coloca_plano(str(a["name"])))
         if k == "radar": return self._g(W.radar(a["toward"]))

@@ -12,11 +12,13 @@ class Falso(http.server.BaseHTTPRequestHandler):
     def do_GET(self): self._r(200, {"default_generation_settings": {}}) if self.path == "/props" and "llama" in self.manias else self._r(404, {})
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); Falso.vistos.append((self.path, self.headers.get("Authorization"), d)); f = (d.get("response_format") or {}).get("type"); m = self.manias
+        if self.path == "/tokenize" and "llama" in m: return self._r(200, {"tokens": [14]})
         if self.path != "/v1/chat/completions": return self._r(404, {"error": "ruta"})
         if "clave" in m and self.headers.get("Authorization") != "Bearer secreta": return self._r(401, {"error": "clave"})
         if "sin_esquema" in m and f == "json_schema" or "sin_formato" in m and f: return self._r(400, {"error": "response_format no soportado"})
         if "completion" in m and "max_tokens" in d: return self._r(400, {"error": "use max_completion_tokens"})
         if "estricto" in m and set(d) - {"messages", "model", "max_tokens", "response_format", "temperature"}: return self._r(400, {"error": "campo desconocido"})
+        if "atasca" in m: m.discard("atasca"); return self._r(200, {"choices": [{"message": {"content": "", "reasoning_content": ""}, "finish_reason": "error"}], "usage": {"completion_tokens": 0}})
         self._r(200, {"choices": [{"message": {"content": 'Claro: {"action":"wait","minutes":2}', "reasoning_content": None}}], "usage": {"completion_tokens": 9}})
 
 def _configura(**m):
@@ -29,6 +31,10 @@ def pasa(mira):
         for nom, manias, extra in (("llama.cpp", {"llama"}, {}), ("API con clave", {"clave"}, {"clave": "secreta"}), ("API sin esquemas", {"sin_esquema", "estricto"}, {}), ("API sin ningún formato", {"sin_formato", "estricto"}, {}), ("API que pide max_completion_tokens", {"completion"}, {})):
             Falso.manias = manias; Falso.vistos.clear(); _configura(url=url, nombre="modelo-x", **extra); m, u = modelo.Modelo().pregunta([{"role": "user", "content": "hola"}]); d = Falso.vistos[-1][2]
             mira(f"modelo: {nom}", accion(m) == {"action": "wait", "minutes": 2} and d["model"] == "modelo-x" and u["completion_tokens"] == 9 and ("thinking_budget_tokens" in d) == ("llama" in manias), d)
+        pen_ = [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b", "reasoning_content": "lo que pensé"}, {"role": "user", "content": "c"}]
+        Falso.manias = {"llama"}; _configura(url=url); modelo.Modelo().pregunta(pen_); d = Falso.vistos[-1][2]; mira("modelo: llama.cpp recibe lo que pensó antes y no puede escribir <tool_call>", d["messages"][1].get("reasoning_content") == "lo que pensé" and d.get("logit_bias") == [[14, False]], d)
+        Falso.manias = {"estricto"}; modelo.Modelo().pregunta(pen_); d = Falso.vistos[-1][2]; mira("modelo: a otras API no se les manda", "reasoning_content" not in d["messages"][1] and "logit_bias" not in d, d)
+        Falso.manias = {"atasca"}; m, u = modelo.Modelo().pregunta(pen_); mira("modelo: si el servidor no entiende la respuesta, se repite sin gastar el turno", accion(m) == {"action": "wait", "minutes": 2} and u.get("repetidas") == 1, (m, u))
         os.environ["CLAVE_DE_PRUEBA"] = "secreta"; Falso.manias = {"clave"}; _configura(url=url, clave="env:CLAVE_DE_PRUEBA"); mira("modelo: clave en variable de entorno", bool(modelo.Modelo().pregunta([])[0]))
         _configura(url=url, clave="mala")
         try: modelo.Modelo().pregunta([]); mira("modelo: clave mala", False)
@@ -150,6 +156,7 @@ def pasa(mira):
     M = N(pregunta=lambda msgs: ({"content": '{"action":"answer","text":"Todo va bien."}', "reasoning_content": ""}, {})); f_ = bucle.RESULTADOS
     with tempfile.TemporaryDirectory() as d_:
         bucle.RESULTADOS = pathlib.Path(d_)
+        mira("bucle: recuerda el final de lo que pensó", bucle._recuerda("") == {} and bucle._recuerda("hola") == {"reasoning_content": "hola"} and bucle._recuerda("x" * 3000 + "FIN")["reasoning_content"].endswith("FIN") and len(bucle._recuerda("x" * 3000)["reasoning_content"]) == 1203)
         try: t = bucle.juega(J, M, 1, "x", di=lambda *_: None)
         finally: bucle.RESULTADOS = f_
     mira("informe: en el último turno sale con la verdad", t[0]["resultado"] == "" and "no funcionan F1" in t[0]["accion"]["text"], t)

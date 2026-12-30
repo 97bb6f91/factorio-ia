@@ -2152,6 +2152,18 @@ def con_juego(J, mira):
         t_ = W.texto_silo({**q_, "ritmo": 0}); mira("quien: parado no inventa un plazo", "none made in the last 10 min" in t_ and "min more" not in t_, t_)
     finally:
         W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-4,%d-8},{%d+20,%d+8}}}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (x, y, x, y)); W.F.clear(); W.F.update(Fw_); W.guarda(); x, y = xy_
+    # TRES: el silo dice quién lo abastece, un material dice quién lo hace y lo gasta, y el cohete listo se anuncia
+    Ft_ = dict(W.F); fa_, es_ = J.fallos, W.estado_silo
+    try:
+        fb_ = {**base, "clase": "factory", "por_min": 20, "conectado": ["power"], "piezas": [], "entra": [], "fluidos": [], "caja": [0, 0, 1, 1]}
+        W.F.clear(); W.F["F81"] = {**fb_, "item": "processing-unit", "destino": "F83"}; W.F["F82"] = {**fb_, "item": "rocket-fuel", "destino": "F83"}
+        W.F["F83"] = {**fb_, "item": "rocket-part", "silo": {"c": [0, 0], "piezas": []}, "conectado": ["power", "processing-unit", "rocket-fuel"], "entra": [{"c": [0, k], "tipo": "transport-belt", "lados": {"1": i}} for k, i in enumerate(("low-density-structure", "processing-unit", "rocket-fuel"))]}
+        J.fallos = lambda *a, **k: {"F82": "it is stopped now", "F83": "missing rocket-fuel"}; W.estado_silo = lambda n, lanza=False: {"partes": 100, "total": 100, "cohete": True, "listo": True, "parado": True, "sin_luz": False}
+        t_ = J._abastece_silo("F83"); mira("tres: el silo dice quién le manda cada cosa", "Its processing-unit comes from F81 (it works" in t_ and "Its rocket-fuel comes from F82 (it has a problem of its own)" in t_ and "Nothing sends it low-density-structure yet: use connect" in t_, t_)
+        t_ = J._en_tu_base("rocket-fuel"); mira("tres: un material dice quién lo hace, quién lo gasta y a quién le falta", "made by F82 STOPPED; taken by F83 (rocket-part) STOPPED" in t_ and "Short of it now: F83" in t_, t_)
+        t_ = J._en_tu_base("battery"); mira("tres: y si nadie lo toca también", "None of your constructions makes it or takes it" in t_ and J._en_tu_base("esto no existe") == "", t_)
+        W.F.pop("F81"); W.F.pop("F82"); J.fallos = fa_; t_ = J.estado(); mira("tres: el estado anuncia el cohete listo", "ROCKET READY: the rocket of F83 is built and waiting. Use launch with factory F83." in t_, t_[:300])
+    finally: J.fallos, W.estado_silo = fa_, es_; W.F.clear(); W.F.update(Ft_); W.guarda()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

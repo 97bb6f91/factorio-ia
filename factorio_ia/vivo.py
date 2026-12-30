@@ -81,6 +81,9 @@ class P(BaseHTTPRequestHandler):
         return msg, {"completion_tokens": n, **uso}, fin, tim
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if not self.path.endswith("/chat/completions"):
+            try: return self._manda(200, urllib.request.urlopen(urllib.request.Request(URL + self.path, json.dumps(d).encode(), {"Content-Type": "application/json"}), timeout=20).read())
+            except Exception as e: return self._manda(503, json.dumps({"error": str(e)}).encode())
         d.update(stream=True, stream_options={"include_usage": True})
         with turno:
             barra.empieza()
