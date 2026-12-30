@@ -8,9 +8,9 @@ local DURO, MENA, BLANDO = 2, 1, 0   -- 2: no se puede construir; 1: se puede, p
 -- Factorio no revela el mapa hasta que entra un jugador. En un mapa nuevo ('storage.explorado') se da por visto el trozo generado al empezar.
 local function conoce(s, f, c, todo) if todo or storage.explorado then return s.is_chunk_generated(c) end return f.is_chunk_charted(s, c) end
 
-local function lee(s, f, cx, cy, r, todo)
+local function lee(s, f, cx, cy, r, todo, aparta_minas)
   local x0, y0, n = math.floor(cx) - r, math.floor(cy) - r, 2 * r
-  local g = {}
+  local g, minas = {}, {}; for _, p in ipairs(aparta_minas or {}) do minas[p[1] .. "," .. p[2]] = true end
   for i = 0, n * n - 1 do g[i] = 0 end
   local function pon(x, y, v) local a, b = x - x0, y - y0 if a >= 0 and b >= 0 and a < n and b < n and g[b * n + a] < v then g[b * n + a] = v end end
   local function caja(b, v) for y = math.floor(b.left_top.y + .01), math.ceil(b.right_bottom.y - .01) - 1 do for x = math.floor(b.left_top.x + .01), math.ceil(b.right_bottom.x - .01) - 1 do pon(x, y, v) end end end
@@ -45,7 +45,8 @@ local function lee(s, f, cx, cy, r, todo)
       elseif t == "entity-ghost" or t == "tile-ghost" then
         if t == "entity-ghost" and e.force == f then     -- lo que ya está planeado también ocupa sitio
           local q = "ghost of " .. e.ghost_name
-          caja(e.bounding_box, 2); o.nombres[#o.nombres + 1] = { n = q, b = e.bounding_box }; o.propios[q] = (o.propios[q] or 0) + 1
+          if not minas[p.x .. "," .. p.y] or e.ghost_type ~= "land-mine" then caja(e.bounding_box, 2) end
+          o.nombres[#o.nombres + 1] = { n = q, b = e.bounding_box }; o.propios[q] = (o.propios[q] or 0) + 1
         end
       elseif t == "cliff" then o.acantilados = o.acantilados + 1; girada(e.bounding_box, 2)
       elseif t == "resource" then
@@ -54,7 +55,7 @@ local function lee(s, f, cx, cy, r, todo)
         m.x1, m.x2, m.y1, m.y2 = math.min(m.x1, p.x), math.max(m.x2, p.x), math.min(m.y1, p.y), math.max(m.y2, p.y)
         o.minerales[e.name] = m; caja(e.bounding_box, 1)     -- un pozo de petróleo ocupa 3x3
       elseif t ~= "character" and t ~= "item-entity" and t ~= "corpse" and t ~= "fish" and t ~= "unit" and e.prototype.collision_mask and next(e.prototype.collision_mask.layers or {}) then
-        caja(e.bounding_box, 2)
+        if t ~= "land-mine" or not minas[p.x .. "," .. p.y] or e.force ~= f then caja(e.bounding_box, 2) end
         local d = (e.force == f) and o.propios or ((t == "unit-spawner" or t == "turret") and o.enemigos) or nil
         if d then d[e.name] = (d[e.name] or 0) + 1 end
         if d == o.enemigos then o.nidos[#o.nidos + 1] = p end
@@ -100,7 +101,7 @@ local function peligro(o, x, y, w, h) local m for _, p in pairs(o.nidos) do
   local a, b = math.max(x - p.x, 0, p.x - x - w), math.max(y - p.y, 0, p.y - y - h); local q = math.floor(math.sqrt(a * a + b * b)) if not m or q < m then m = q end end return m end
 
 function M.zona(s, f, d)
-  local o = lee(s, f, d.x, d.y, math.min(d.radio or 48, 96), d.prueba)
+  local o = lee(s, f, d.x, d.y, math.min(d.radio or 48, 96), d.prueba, d.aparta_minas)
   local hs = huecos(o, 5, d.minimo or 8)
   for _, q in pairs(hs) do q.arboles = dentro(o.arboles, q.x, q.y, q.ancho, q.alto); q.rocas = dentro(o.rocas, q.x, q.y, q.ancho, q.alto); q.enemigo = peligro(o, q.x, q.y, q.ancho, q.alto) end
   return { x0 = o.x0, y0 = o.y0, lado = o.n, sin_explorar = o.sin_explorar, agua = o.agua, agua_cerca = o.agua_cerca, acantilados = o.acantilados,

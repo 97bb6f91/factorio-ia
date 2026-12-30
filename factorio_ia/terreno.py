@@ -17,8 +17,8 @@ class Terreno:
         if d < 2: return "right here"
         v = "south" if dy > 0 else "north"; h = "east" if dx > 0 else "west"
         return f"{d} tiles " + (v if abs(dy) > 2.4 * abs(dx) else h if abs(dx) > 2.4 * abs(dy) else f"{v}-{h}")
-    def zona(self, x, y, radio=48):
-        z = self._l("zona", x=x, y=y, radio=radio); l = [f"Area {z['lado']}x{z['lado']} centered at ({x},{y}); x grows east, y grows south."]
+    def zona(self, x, y, radio=48, aparta_minas=()):
+        z = self._l("zona", x=x, y=y, radio=radio, **({"aparta_minas": aparta_minas} if aparta_minas else {})); l = [f"Area {z['lado']}x{z['lado']} centered at ({x},{y}); x grows east, y grows south."]
         l.append("Free spots (nothing to demolish, not on ore):")
         if not z["huecos"]: l.append("- none in this area; look somewhere else or use a bigger radius")
         for h in z["huecos"] or []:

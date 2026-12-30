@@ -5,7 +5,7 @@ from . import config
 from .consulta import Consulta
 from .herramientas import Herramientas
 from .sandbox import texto_lua
-from .mundo import Mundo, NoCabe, NoSePuede, TOPE_MANO, es_lanzallamas
+from .mundo import Mundo, NoCabe, NoSePuede, TOPE_MANO, es_campo, es_lanzallamas
 from .sandbox import CINTAS, MAQUINAS, compilar
 from .terreno import Terreno
 
@@ -53,7 +53,7 @@ class Partida:
         def ajenas(n, c):      # las máquinas de otra construcción pegada a esta no son suyas
             return [q[1:3] for k, g in self.W.F.items() if k != n for q in g.get("piezas", ()) if c[0] - 3 < q[1] < c[2] + 3 and c[1] - 3 < q[2] < c[3] + 3 and not re.search("belt|pole|inserter|pipe|splitter|rail|chest", q[0])]
         def uno(n, f):
-            if f.get("silo") or f["clase"] == "wall" or es_lanzallamas(f): return {}
+            if f.get("silo") or f["clase"] == "wall" or es_lanzallamas(f) or es_campo(f): return {}
             if self._es_solar(f):
                 P = [p[:3] for p in f.get("piezas", ()) if p[0] in ("solar-panel", "accumulator")]
                 return d_(self.W.J(DENTRO_SOLAR % texto_lua(P))) if P else {}
@@ -78,6 +78,10 @@ class Partida:
         dentro = dentro or self.dentro(); r = {}; rotas = self.W.caidos(); pel_c = self.W.peligro_caidos(rotas) if rotas and hasattr(self.W, "peligro_caidos") else {}; cortes = self.W.sin_cinta(); solas = Counter(q[4] for q in self.W.sin_poste()); largos = self.W.tubos_largos() if hasattr(self.W, "tubos_largos") else {}
         bala = None
         for n, f in self.W.F.items():
+            if es_campo(f):
+                k = self.W.minas_vivas(n)
+                if f['por_min'] and 2 * k <= f['por_min']: r[n] = self.W.texto_minas(n, k)
+                continue
             if f["clase"] == "wall":
                 if n in rotas: r[n] = f"{len(rotas[n])} pieces missing" + (f" within range of {pel_c[n][2]}" if n in pel_c else "; repair puts them back")
                 continue
@@ -265,6 +269,10 @@ class Partida:
             while mas := [k for k, q in self.W.F.items() if q.get("via") in (n, *u) and k not in u]: u += mas
             return u
         for n, f in self.W.F.items():
+            if es_campo(f):
+                filas[n] = len(l); cortos[n] = f"{n} land mine field"
+                l.append(f"- {n}: " + (f"PROBLEM: {mal[n]}" if n in mal else self.W.texto_minas(n)) + ".")
+                continue
             if f["clase"] == "wall":
                 filas[n] = len(l); cortos[n] = f"{n} wall around {f['destino']}"; l.append(f"- {n}: {self.W.texto_muro(n, len(C.get(n, ())))}." + (f" Within range of {pel_c[n][2]}." if n in pel_c else ""))
                 if n not in mal: breves[n] = cortos[n]
@@ -500,13 +508,16 @@ class Partida:
         return mal, m
     def ejecuta(self, a):
         """Hace una acción y devuelve el texto para la IA. Un fallo del programa se cuenta como tal, sin tirar la partida."""
-        self.W.mano_seg = self.W.mano_min = 0.0; self.W.hechas_mano = Counter()
+        self.W.mano_seg = self.W.mano_min = 0.0; self.W.hechas_mano = Counter(); self.W.minas_apartadas = (0, 0)
         n0 = len(self.W.nuevas)
         try: t = self._hace(a)
         except NoSePuede as e: t = f"NOT DONE: {e}."
         if self.W.hechas_mano and "stays in stock" not in t: t = t.rstrip(".") + self.W._aviso_hechas(self.W.hechas_mano) + "."
         self.W.hechas_mano = Counter()
         t += self._cobra_tiempo()
+        k, m = self.W.minas_apartadas
+        if k: t += f" Picked up {k} land mine{'s' * (k != 1)} in the way and returned {'them' if k != 1 else 'it'} to stock."
+        if m: t += f" Cleared {m} spent land mine position{'s' * (m != 1)} in the way."
         if a.get("action") not in ("status", "wait"):
             C = self.W.caidos()
             if (n := set(C) - self._rotas):
@@ -583,6 +594,7 @@ class Partida:
             else: nom = None if todos else self.fab(a["to"]); f = None if todos else W.F[nom]
             labs = todos or f["clase"] == "labs"
             if f and f["clase"] == "wall": raise NoSePuede(f"{nom} is a wall and takes no items")
+            if f and es_campo(f): raise NoSePuede(f"{nom} is a land mine field and takes no ammunition")
             if f and es_lanzallamas(f): raise NoSePuede(f"{nom} takes {W.combustibles(f)} through a pipe, and cannot be fed by hand")
             if f and f["clase"] == "defence" and f["item"] == "laser-turret": raise NoSePuede(f"{nom} has laser turrets that work with electricity")
             it = self.item(a["item"])

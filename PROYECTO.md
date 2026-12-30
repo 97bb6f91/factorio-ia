@@ -63,7 +63,7 @@ Afterwards, for the local AI: MK I mode, which looks, explains and warns.
 
 Later experiment: if the cloud AI completes Nauvis, repeat the same game with the local AI, with the tools and explanations already polished, to see how far it gets. Its problem is that it thinks slowly and does not react in time, so it is measured in two ways: with the game paused while it thinks (whether it knows how to play) and without pausing (whether it is quick enough).
 
-Parked: the computer that switches the AI on; limiting what it sees and reaches, with radars extending its reach as if they were roboports (user's idea); elevated rails; robots; land mines and artillery; placing single buildings; several AIs at once.
+Parked: the computer that switches the AI on; limiting what it sees and reaches, with radars extending its reach as if they were roboports (user's idea); elevated rails; robots; artillery; placing single buildings; several AIs at once.
 
 ## Multiplayer (user's idea, for when it is distributed)
 - It is enough for **one player** to provide the AI, with their own program through MCP or with a key from a provider (OpenRouter or others). It serves the whole game.
