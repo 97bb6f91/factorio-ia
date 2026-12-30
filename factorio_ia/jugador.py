@@ -492,7 +492,8 @@ class Partida:
         if k == "note": return "Noted."
         if k == "wait":      # si atacan algo que estaba entero, no se espera más
             faltan = lambda: {(n, e["name"], e["x"], e["y"], e["tick"]) for n, L in W.caidos().items() for e in L}      # pieza a pieza: también cuenta otra baja de una construcción que ya tenía
-            antes = faltan(); t = self.corre(min(30, max(1, a["minutes"])), lambda: faltan() - antes); n = {q[0] for q in faltan() - antes}
+            antes = faltan(); t = self.corre(min(30, max(1, a["minutes"])), *(() if a.get("keep_waiting") is True else (lambda: faltan() - antes,))); n = {q[0] for q in faltan() - antes}
+            if n and a.get("keep_waiting") is True: return f"{t:.0f} minutes passed. Meanwhile something destroyed pieces of {', '.join(sorted(q or 'the rest of the base' for q in n))}.\n" + self.estado()
             return (f"THE WAIT WAS CUT SHORT after {t:.1f} minutes: something is destroying {', '.join(sorted(q or 'the rest of the base' for q in n))}. Time is stopped now; see below what is missing.\n" if n else f"{t:.0f} minutes passed.\n") + self.estado()
         if k == "power": return self._g(W.luz(self.fab(a["factory"])))
         if k == "dismantle" and str(a["factory"]).strip().lower() == "plan":

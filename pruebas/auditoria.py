@@ -1392,6 +1392,28 @@ def con_juego(J, mira):
     finally:
         W.F.clear(); W.F.update(Fk_); W.guarda(); W.L(S + 'for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % caja_k)
         W.mod("cobra", q={k: n for k, n in W.mod("materiales").items() if k in (gra_, "stone-wall")}); J.C.refresca(); W.caidos()
+    # RESERVA DE OLEADAS: clear_nests lo fabrica todo antes de la primera, y si pierde dice cuántos bichos había y qué munición usó; wait puede seguir aunque ataquen
+    Fn_ = dict(W.F); corn_ = J.corre; consn_ = W.construye; nx_, ny_ = int(x) + 1500, int(y) - 1500; caja_n = (nx_ - 100, ny_ - 80, nx_ + 80, ny_ + 80); olas_n = []
+    tira_n = lambda: W.mod("cobra", q={i: n for i, n in W.mod("materiales").items() if i in ("gun-turret", "firearm-magazine", "piercing-rounds-magazine")})
+    dan_ = W.J(S + 'local o={f.get_ammo_damage_modifier("bullet"),f.get_turret_attack_modifier("gun-turret"),f.get_gun_speed_modifier("bullet")} f.set_ammo_damage_modifier("bullet",0) f.set_turret_attack_modifier("gun-turret",0) f.set_gun_speed_modifier("bullet",0) rcon.print(helpers.table_to_json(o))')
+    try:
+        tira_n(); W.L(S + 'local X,Y=%d,%d s.request_to_generate_chunks({X,Y},7) s.force_generate_chunk_requests() for _,e in pairs(s.find_entities_filtered{force="enemy",position={X,Y},radius=330}) do e.destroy() end for v=1,2 do for _,e in pairs(s.find_entities{{X-100,Y-80},{X+80,Y+80}}) do if e.valid and e.type~="character" then e.destroy() end end end local t={} for i=-100,80 do for j=-80,80 do t[#t+1]={name="grass-1",position={X+i,Y+j}} end end s.set_tiles(t) for i=0,7 do s.create_entity{name="biter-spawner",position={X+(i%%4)*8,Y+math.floor(i/4)*8},force="enemy"} end for i=1,60 do local p=s.find_non_colliding_position("big-biter",{X-6,Y},20,1) if p then s.create_entity{name="big-biter",position=p,force="enemy"} end end s.create_entity{name="iron-chest",position={X-70.5,Y+.5},force=f} f.chart(s,{{X-100,Y-80},{X+80,Y+80}}) local c=s.create_entity{name="steel-chest",position={X-90.5,Y+60.5},force=f} c.insert{name="iron-plate",count=4000} c.insert{name="copper-plate",count=800} rcon.print(1)' % (nx_, ny_))
+        W.F["F993"] = {**base, "clase": "factory", "item": "iron-gear-wheel", "conectado": ["power"], "caja": [nx_ - 71, ny_, nx_ - 70, ny_ + 1], "piezas": [["iron-chest", nx_ - 70.5, ny_ + .5]]}; W.guarda()
+        def espia_o(E, *a, **q):
+            r_ = consn_(E, *a, **q)
+            if q.get("ataque"): olas_n.append(round(W.mano_seg))
+            return r_
+        W.construye = espia_o; rn_ = J.ejecuta({"action": "clear_nests", "near": "F993", "turrets": 4}); W.construye = consn_
+        mira("nidos: lo de varias oleadas se fabrica antes de la primera, sin parar entre una y otra", len(olas_n) >= 2 and olas_n[0] > 60 and olas_n[1] == olas_n[0], (olas_n, rn_[:500]))
+        mira("nidos: si pierde, dice cuántos bichos había, la munición y que caben más torretas", rn_.startswith("STOPPED") and "biters and spitters around the last wave of 4 turrets" in rn_ and "when stock has 40 for a wave (there are 0)" in rn_ and "up to 20" in rn_, rn_[:900])
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{force="enemy",position={%d,%d},radius=330}) do e.destroy() end for i=1,6 do s.create_entity{name="iron-chest",position={%d+i,%d+.5},force=f} end rcon.print(1)' % (nx_, ny_, nx_ - 60, ny_)); W.F["F993"]["piezas"] += [["iron-chest", nx_ - 60 + i + .5, ny_ + .5] for i in range(1, 7)]; W.guarda(); J.corre(.02); W.caidos(); quien_ = [1]
+        def rompe_(m, *a):
+            t_ = corn_(.05); W.L(S + 'local e=s.find_entity("iron-chest",{%d+.5,%d+.5}) if e then e.die("enemy") end rcon.print(1)' % (nx_ - 60 + quien_[0], ny_)); quien_[0] += 1; return t_ + corn_(m - .05, *a)
+        J.corre = rompe_; w1_ = J.ejecuta({"action": "wait", "minutes": 1}); w2_ = J.ejecuta({"action": "wait", "minutes": 1, "keep_waiting": True}); J.corre = corn_
+        mira("wait: se corta si atacan, y con keep_waiting pasa todos los minutos y cuenta lo perdido", w1_.startswith("THE WAIT WAS CUT SHORT") and "F993" in w1_[:200] and w2_.startswith("1 minutes passed. Meanwhile something destroyed pieces of") and "F993" in w2_[:200], (w1_[:200], w2_[:200]))
+    finally:
+        J.corre = corn_; W.construye = consn_; W.F.clear(); W.F.update(Fn_); W.guarda(); tira_n(); W.L(S + 'f.set_ammo_damage_modifier("bullet",%s) f.set_turret_attack_modifier("gun-turret",%s) f.set_gun_speed_modifier("bullet",%s) rcon.print(1)' % tuple(dan_))
+        W.L(S + 'for _,e in pairs(s.find_entities_filtered{force="enemy",position={%d,%d},radius=330}) do e.destroy() end for v=1,2 do for _,e in pairs(s.find_entities{{%d,%d},{%d,%d}}) do if e.valid and e.type~="character" then e.destroy() end end end rcon.print(1)' % (nx_, ny_, *caja_n)); W.caidos(); J._rotas = set(W.caidos()); J.C.refresca()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

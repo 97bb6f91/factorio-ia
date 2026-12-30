@@ -2594,7 +2594,15 @@ class Mundo(Planoteca, Trenes):
         quedan = lambda en: [g for g in grupo if es_de(g, en)]
         MAX_MIN = 6.0; ataque_min = 0.0
         vivos, saltados, olas, sin_baja, perdidas, usadas = list(grupo), set(), 0, 0, 0, Counter()
-        motivo, ult_bala = "", "firearm-magazine"
+        motivo, ult_bala, bichos = "", "firearm-magazine", 0
+        # una reserva para varias oleadas antes de empezar: si se para a fabricar entre una y otra, el nido se rehace y se pierde lo ganado
+        T = self.mod("materiales"); T = T if isinstance(T, dict) else {}
+        for j in range(min(3, 1 + len(grupo) // 4), 1, -1):
+            pide = {"gun-turret": j * k, "firearm-magazine": 0 if T.get("piercing-rounds-magazine", 0) >= 10 * j * k else 10 * j * k}
+            if all(T.get(i, 0) >= n for i, n in pide.items()): break
+            try: _, prepara, _ = self._paga(pide)
+            except NoSePuede: continue
+            prepara(); break
         try:
             while vivos:
                 if MAX_MIN - ataque_min <= .05: motivo = "reached the 6-minute limit"; break
@@ -2617,6 +2625,7 @@ class Mundo(Planoteca, Trenes):
                 if motivo: break
                 if not S: saltados.add(t[:2]); continue
                 olas += 1; m = len(S); cargadas = 0
+                bichos = int(self.L('rcon.print(game.surfaces.nauvis.count_entities_filtered{type="unit",force="enemy",position={%f,%f},radius=50})' % (sum(q[0] for q in S) / m, sum(q[1] for q in S) / m)) or 0)
                 try:
                     cargadas = self.mod("mete", objeto=bala, cantidad=10 * m, tipos=["ammo-turret"], en=[list(q) for q in S], pagado=True)["n"]
                     st = {"v": m, "cb": m, "r": 1, "u": 0}
@@ -2645,7 +2654,11 @@ class Mundo(Planoteca, Trenes):
         mas = f" ({len(otros)} more known enemy nests or worms remain within 150 tiles of {n}.)" if otros else ""
         if not vivos:
             return f"CLEARED: destroyed {quienes(grupo)} near {n} in {olas} wave{'s' * (olas != 1)} ({el:.1f} min). Lost {perdidas} gun-turret, used {bal_txt}.{mas}"
-        return f"STOPPED: {motivo or 'attack ended'}; destroyed {len(grupo) - len(vivos)} of {len(grupo)} near {n} in {olas} wave{'s' * (olas != 1)} ({el:.1f} min). Still standing: {quienes(vivos)}. Lost {perdidas} gun-turret, used {bal_txt}.{mas}"
+        pocas = ""
+        if perdidas and olas and bichos:
+            hay_p = (self.mod("materiales") or {}).get("piercing-rounds-magazine", 0)
+            pocas = f" There were {bichos} biters and spitters around the last wave of {k} turrets: they destroy a wave that cannot kill them fast enough." + (f" It used {ult_bala}; piercing-rounds-magazine hits much harder and is used by itself when stock has {10 * k} for a wave (there are {hay_p})." if ult_bala != "piercing-rounds-magazine" else "") + (" More turrets per wave (up to 20) also kill faster." if k < 20 else "")
+        return f"STOPPED: {motivo or 'attack ended'}; destroyed {len(grupo) - len(vivos)} of {len(grupo)} near {n} in {olas} wave{'s' * (olas != 1)} ({el:.1f} min). Still standing: {quienes(vivos)}. Lost {perdidas} gun-turret, used {bal_txt}.{pocas}{mas}"
     def _conocidos(self, chunks):
         """{(cx, cy): cuántos de los 841 bloques (29x29) alrededor de cada bloque ya son conocidos}."""
         L = sorted(set(chunks))
