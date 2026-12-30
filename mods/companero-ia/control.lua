@@ -536,6 +536,7 @@ remote.add_interface("companero_ia", {
     return { tick = game.tick, trabajo = t, frascos = q }
   end),
   explorado = function() return storage.explorado or false end,
+  hecho = function() return storage.hecho or {} end,
   escaneos = function() return storage.escaneos or 0 end,
   -- El registro de fábricas viaja dentro de la propia partida guardada.
   registro = function(j) if j then storage.registro = j end return storage.registro or "{}" end,

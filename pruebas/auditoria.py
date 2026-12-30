@@ -2061,6 +2061,31 @@ def con_juego(J, mira):
         k_ = int(W.L(S + 'local n=0 for _,b in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}},type="transport-belt"}) do n=n+b.get_item_count("iron-plate") end rcon.print(n)' % (X_ + 36, Y_ - 6, X_ + 47, Y_ + 6))); mira("tierra: la placa llega a la otra orilla", k_ > 0, k_)
     finally:
         W.C.d["recetas"]["landfill"]["ok"] = ok_; W.L(S + 'f.recipes["landfill"].enabled=%s for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}},force=f}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (pre_, X_ - 40, Y_ - 110, X_ + 80, Y_ + 110)); W.margen, W.tierra = 45, False
+    # ABRE: lo que se desbloquea haciendo algo dice qué hay que hacer y cuánto falta
+    es_ = W.L('local t=game.forces.player.technologies["steam-power"] rcon.print(tostring(t.researched))')
+    try:
+        W.L('local t=game.forces.player.technologies["steam-power"] t.researched=false rcon.print(1)'); h0_ = int(dict(W.J('rcon.print(helpers.table_to_json(remote.call("companero_ia","hecho")))') or {}).get("craft-item:iron-plate", 0)); q_ = W.abre_haciendo("steam-power")
+        mira("abre: dice qué hacer en vez de investigar", "takes no science, it unlocks by itself when you craft 50 iron-plate" in q_ and ("more" in q_) == (0 < h0_ < 50), (h0_, q_))
+        t_ = W._sin_abrir("offshore-pump"); mira("abre: la central rechazada explica cómo se abre", t_.startswith("offshore-pump is not unlocked yet: steam-power takes no science") and "craft 50 iron-plate" in t_, t_)
+    finally: W.L('local t=game.forces.player.technologies["steam-power"] t.researched=%s rcon.print(1)' % es_)
+    mira("abre: lo que pide ciencia sigue igual", W.abre_haciendo("rocket-silo") == "" and W._sin_abrir("rocket-silo") == "rocket-silo is not unlocked yet (technology rocket-silo)", W._sin_abrir("rocket-silo"))
+    # POSTES: sin madera, los postes pequeños se reponen con medianos
+    Fp_ = dict(W.F); X_, Y_ = 1300, 1300
+    W.L(S + 's.request_to_generate_chunks({%d,%d},2) s.force_generate_chunk_requests() local t={} for x=%d,%d do for y=%d,%d do t[#t+1]={name="grass-1",position={x,y}} end end s.set_tiles(t) for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}}}) do if e.valid and e.type~="character" then e.destroy() end end rcon.print(1)' % (X_, Y_, X_ - 20, X_ + 20, Y_ - 20, Y_ + 20, X_ - 20, Y_ - 20, X_ + 20, Y_ + 20))
+    ac_ = W.cuentas; falta_ = {"q": True}
+    def cu_(c, *a, **k):      # como si no hubiera madera ni postes pequeños, haya lo que haya en la partida de prueba
+        r = ac_(c, *a, **k); n = c.get("small-electric-pole", 0)
+        return (*r[:3], {**r[3], "wood": n}, *r[4:]) if n and falta_["q"] else r
+    try:
+        W.L(S + 'local c=s.create_entity{name="steel-chest",position={%d.5,%d.5},force=f} c.insert{name="medium-electric-pole",count=20} c.insert{name="small-electric-pole",count=20} c.insert{name="transport-belt",count=20} rcon.print(1)' % (X_ - 10, Y_ - 10)); W.cuentas = cu_
+        E_ = [{"name": "small-electric-pole", "x": X_ + .5, "y": Y_ + .5, "dir": 0}, {"name": "transport-belt", "x": X_ + 2.5, "y": Y_ + .5, "dir": 4}]
+        g_ = W.construye([dict(e) for e in E_]); q_ = W.L(S + 'local e=s.find_entities_filtered{position={%d.5,%d.5},radius=.3,force=f}[1] rcon.print(e and e.name or "nada")' % (X_, Y_)); mira("postes: sin madera van medianos en el mismo sitio", q_ == "medium-electric-pole" and g_.get("medium-electric-pole") == 1, (q_, dict(g_)))
+        falta_["q"] = False; E2_ = [{**E_[0], "x": X_ + 5.5}]; W.construye(E2_); mira("postes: con madera van los de siempre", E2_[0]["name"] == "small-electric-pole", E2_)
+        falta_["q"] = True; W.F["F985"] = {**base, "clase": "factory", "item": "pipe", "por_min": 1, "sale": None, "conectado": ["power"], "caja": [X_ - 3, Y_ - 3, X_ + 9, Y_ + 3], "piezas": [["small-electric-pole", X_ + 5.5, Y_ + .5]]}
+        W.L(S + 'local e=s.find_entity("small-electric-pole",{%s,%s}) e.die("enemy") rcon.print(1)' % (X_ + 5.5, Y_ + .5)); L_ = W.caidos().get("F985"); t_, g_ = W._repone(); q_ = W.L(S + 'local e=s.find_entities_filtered{position={%s,%s},radius=.3,force=f,type="electric-pole"}[1] rcon.print(e and e.name or "nada")' % (X_ + 5.5, Y_ + .5))
+        mira("postes: repair repone con medianos, lo dice y lo apunta", bool(L_) and q_ == "medium-electric-pole" and "medium-electric-pole took their places" in t_ and W.F["F985"]["piezas"][0][0] == "medium-electric-pole", (L_, q_, t_[:300], W.F["F985"]["piezas"])); mira("postes: ya no falta nada ahí", "F985" not in W.caidos(), W.caidos().get("F985"))
+    finally:
+        W.cuentas = ac_; W.F.clear(); W.F.update(Fp_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}},force=f}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % (X_ - 20, Y_ - 20, X_ + 20, Y_ + 20))
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

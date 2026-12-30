@@ -354,7 +354,19 @@ class Mundo(Planoteca, Trenes):
     def _bloqueado(self, item):
         """Si la receta aún no está desbloqueada, con qué se desbloquea."""
         t = self.L('''local f=game.forces.player local o,o2="","" for _,r in pairs(f.recipes) do if not r.enabled then for _,p in pairs(r.products) do if p.name=="%s" then for n,t in pairs(f.technologies) do if o=="" then for _,e in pairs(t.prototype.effects) do if e.type=="unlock-recipe" and e.recipe==r.name then if not t.researched then o=n elseif o2=="" then o2=n end end end end end end end elseif r.enabled then for _,p in pairs(r.products) do if p.name=="%s" then rcon.print("") return end end end end rcon.print(o~="" and o or o2)''' % (item, item)).strip()
+        if t and (q := self.abre_haciendo(t)): return f" [LOCKED: {q}]"
         return f" [LOCKED: research {t} first]" if t else ""
+    def abre_haciendo(self, tec):
+        """Cómo se abre una tecnología que no pide ciencia sino hacer algo, con lo que llevas; "" si se investiga con ciencia."""
+        d = self.J('''local t=game.forces.player.technologies["%s"] local o={} if t and not t.researched and t.prototype.research_trigger then local g=t.prototype.research_trigger local h=remote.call("companero_ia","hecho") o={tipo=g.type,n=g.count or 1,que={},van=0,antes={}} for _,x in pairs(g.entities or {g.item or g.entity or g.fluid}) do local k=type(x)=="table" and x.name or tostring(x) o.que[#o.que+1]=k o.van=math.max(o.van,h[g.type..":"..k] or 0) end for p,q in pairs(t.prerequisites) do if not q.researched then o.antes[#o.antes+1]=p end end end rcon.print(helpers.table_to_json(o))''' % tec)
+        if not isinstance(d, dict) or not d.get("tipo"): return ""
+        que = " or ".join(d["que"]) if isinstance(d["que"], list) else ""; van, n = int(d["van"]), d["n"]; hace = {"craft-item": "craft", "mine-entity": "mine", "build-entity": "build", "craft-fluid": "make"}.get(d["tipo"], d["tipo"].replace("-", " "))
+        antes = d["antes"] if isinstance(d["antes"], list) else []
+        return f"{tec} takes no science, it unlocks by itself when you {hace} {n} {que}" + (f" in all, and you have made {van}: {n - van} more" if hace == "craft" and 0 < van < n else "") + (f", once {' and '.join(antes)} {'are' if len(antes) > 1 else 'is'} unlocked" if antes else "")
+    def _sin_abrir(self, item):
+        """Por qué no se puede usar todavía una cosa y qué hay que hacer."""
+        t = self.C.tec.get(item); q = self.abre_haciendo(t) if t else ""
+        return f"{item} is not unlocked yet" + (f": {q}" if q else f" (technology {t})" if t else "")
     def a_mano(self, cuenta, para="this"):
         """La lista entera de lo que hay que recoger para hacerlo todo a mano, o "" si hay algo que no se recoge."""
         if (b := [i for i in self.cuentas(cuenta, fundir=True, forzar=False)[3] if self._bloqueado(i)]): return f". {', '.join(b)} cannot be made until that research is done, whatever you gather"
@@ -368,13 +380,21 @@ class Mundo(Planoteca, Trenes):
         largo = "; what takes longest is " + ", ".join(f"{h_[i]:g} {i} ({m:.0f} min)" for i, m in lento.most_common(3) if m >= .5) + ": craft some of it first in separate actions, or take it from a factory"
         tarde = f"; however, making it by hand would take {s_ / 60:.0f} minutes (over the {TOPE_MANO // 60}-minute limit per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" + largo if s_ > TOPE_MANO else ""
         return (f". Everything still to gather by hand for {para}: " + ", ".join(f"{n} {i}" for i, n in falta.items()) if falta else ". The ore for it is in stock") + ((f"; there is no furnace left to smelt {qu}: craft 1 stone-furnace, and then try this again" + tarde) if not horno else tarde if tarde else "" if not funde else f"; {qu} {'are' if pl else 'is'} then smelted on the spot, no need to craft {'them' if pl else 'it'}")
+    def _sin_madera(self, ents):
+        """Si no hay madera para los postes pequeños y los medianos se pueden pagar, van medianos en el mismo sitio: ocupan igual y llegan más lejos. Cambia las piezas que recibe."""
+        P = [e for e in ents if e["name"] == "small-electric-pole"]
+        if not P or not {"wood", "small-electric-pole"} & set(self.cuentas(self._cuesta(ents), fundir=True, forzar=False)[3]): return 0
+        c = Counter(self._cuesta(ents)); del c["small-electric-pole"]; c["medium-electric-pole"] += len(P); f = self.cuentas(c, fundir=True, forzar=False)[3]
+        if {"wood", "medium-electric-pole", "steel-plate"} & set(f): return 0
+        for e in P: e["name"] = "medium-electric-pole"
+        return len(P)
     def _con_tierra(self, ents):
         """Lo que cuestan unas piezas, con la tierra que haya que echar debajo."""
         n = sum(len(e.get("tierra", ())) for e in ents); self.echada = n or self.echada
         return Counter(self._cuesta(ents)) + Counter({"landfill": n}) if n else self._cuesta(ents)
     def construye(self, ents, quita=(), de=None, extra=None, ataque=False, antes=None, stock_de=None, al_colocar=False):
         """Fabrica a mano lo que falte (dejando pasar el tiempo), pone las piezas, o ninguna, y las cobra. 'de': la fábrica a la que pertenecen, para poder desmontarlas."""
-        c = self._cuesta(ents); tierra = [q for e in ents for q in e.get("tierra", ())]
+        self._sin_madera(ents); c = self._cuesta(ents); tierra = [q for e in ents for q in e.get("tierra", ())]
         if tierra: c = Counter(c) + Counter({"landfill": len(tierra)}); self.echada = len(tierra)
         if extra: c.update(extra)
         gasto, prepara, cobra = self._paga(c, al_colocar=al_colocar); hechas = prepara()
@@ -2562,7 +2582,7 @@ class Mundo(Planoteca, Trenes):
         if tipo == "solar": return self._solar(mw, zona) if zona else self._solar(mw)
         if tipo != "steam": raise NoSePuede('kind must be "steam" or "solar"')
         for t in ("offshore-pump", "boiler", "steam-engine"):
-            if not self.C.d["recetas"].get(t, {}).get("ok") and not self.mod("materiales").get(t): raise NoSePuede(f"{t} is not unlocked yet (technology {self.C.tec.get(t)})")
+            if not self.C.d["recetas"].get(t, {}).get("ok") and not self.mod("materiales").get(t): raise NoSePuede(self._sin_abrir(t))
         k = max(1, min(20, math.ceil(mw / 1.8))); an_de = lambda j: j * 3 + (j + 1) // 2 + 2
         ancho, alto = an_de(k), 15; cx, cy = self.centro(); en = self._enemigos()
         tope = int(self.L("rcon.print(prototypes.utility_constants.default_pipeline_extent)") or 320)
@@ -2770,7 +2790,7 @@ class Mundo(Planoteca, Trenes):
 
     def laboratorios(self, cuantos, corre=None, zona_obra=None):
         """Más laboratorios encadenados a los que hay, o un bloque propio con sitio para las ciencias de la base."""
-        if not self.C.d["recetas"].get("lab", {}).get("ok") and not self.mod("materiales").get("lab"): raise NoSePuede("lab is not unlocked yet")
+        if not self.C.d["recetas"].get("lab", {}).get("ok") and not self.mod("materiales").get("lab"): raise NoSePuede(self._sin_abrir("lab"))
         cuantos = max(1, min(20, int(cuantos))); L = self.J('''local o={} for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force="player",name="lab"}) do local k={} for _,c in pairs(e.get_inventory(defines.inventory.lab_input).get_contents()) do k[#k+1]=c.name end o[#o+1]={e.position.x,e.position.y,k} end rcon.print(helpers.table_to_json(o))''')
         L = L if isinstance(L, list) else []; nom, cable, zona = self.poste()
         args_zona = (zona_obra,) if zona_obra else ()
@@ -3555,7 +3575,7 @@ class Mundo(Planoteca, Trenes):
                     es_def = n in self.F and self.F[n]["clase"] == "defence"
                     avisos.append(f"rebuilt turrets of {n or 'the rest of the base'} " + (f"got only {p} of {m} {bala}" if p else f"have 0 magazines (not enough materials for {bala})") + (f": feed {bala} to {n}" if es_def else ""))
             torr.clear()
-        ini = self.mano_seg; antes = {(q["name"], q["x"], q["y"], q.get("tick")) for L in C.values() for q in L}
+        ini = self.mano_seg; medianos = []; antes = {(q["name"], q["x"], q["y"], q.get("tick")) for L in C.values() for q in L}
         cola = sorted(C.items(), key=lambda q: (self.F.get(q[0], {}).get("clase") != "defence" and not hay_t[q[0]], self.F.get(q[0], {}).get("clase") == "wall", q[0] is None, orden.get(q[0], False), not hay_t[q[0]], len(q[1])))      # las defensas van antes que los muros
         for i_, (n, L) in enumerate(cola):
             if not hay_t[n]: carga()
@@ -3569,7 +3589,15 @@ class Mundo(Planoteca, Trenes):
                 if not L: continue
             q = f"{n or 'the rest of the base'} ({', '.join(f'{k} {i}' for i, k in Counter(e['name'] for e in L).most_common())})"
             try:
-                minas = es_campo(self.F.get(n, {})); pon = lambda L: gasto.update(self.construye([{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L], **({"al_colocar": True} if minas else {})))
+                minas = es_campo(self.F.get(n, {})); 
+                def pon(L):
+                    P = [{**{k: v for k, v in e.items() if k not in ("tipo", "tick", "enemigo", "id", "calidad")}, **({"cambia": True} if e.get("tipo") == "splitter" or e["name"].endswith("splitter") else {})} for e in L]
+                    gasto.update(self.construye(P, **({"al_colocar": True} if minas else {})))
+                    M = {(p["x"], p["y"]) for p, e in zip(P, L) if p["name"] == "medium-electric-pole" != e["name"]}
+                    for f in self.F.values() if M else ():      # van medianos donde había pequeños: apuntado, para poder quitarlos o reponerlos después
+                        for z in f["piezas"]:
+                            if z[0] == "small-electric-pole" and (z[1], z[2]) in M: z[0] = "medium-electric-pole"
+                    if M: self.guarda(); medianos.append(len(M))
                 try: pon(L)
                 except NoSePuede as e:      # unas piezas que no caben no dejan sin reponer a las demás
                     import re; no = {(m[1], float(m[2]), float(m[3])) for t in e.mal if (m := re.match(r"(\S+) (-?[\d.]+),(-?[\d.]+) \(", t))}; caben = [q_ for q_ in L if (q_["name"], q_["x"], q_["y"]) not in no]
@@ -3596,7 +3624,7 @@ class Mundo(Planoteca, Trenes):
             import re; mal = [re.sub(r" \(not in the chests and it cannot be made by hand from what there is\)|\. Everything still to gather by hand for this: [^.;]*", "", t) for t in mal]
         if not bien: raise NoSePuede("; ".join(mal) + tot)
         self._cablea_refineria()
-        return "REPAIRED: " + "; ".join(bien) + "." + (" WARNING: " + "; ".join(avisos) + "." if avisos else "") + (" Still missing: " + "; ".join(mal) + tot + "." if mal else ""), gasto
+        return "REPAIRED: " + "; ".join(bien) + "." + (f" There was no wood for {sum(medianos)} small-electric-pole, so medium-electric-pole took their places." if medianos else "") + (" WARNING: " + "; ".join(avisos) + "." if avisos else "") + (" Still missing: " + "; ".join(mal) + tot + "." if mal else ""), gasto
     def alimenta(self, n, item):
         """Las construcciones nuestras que le llevan ese material."""
         return [k for k, q in self.F.items() if q.get("clase") not in ("wall", "defence") and (q.get("item") == item or item in (q.get("salidas") or ())) and (q.get("destino") == n or n in q.get("ramas", ()))]
