@@ -646,6 +646,7 @@ class Mundo(Planoteca, Trenes):
             if not any(x["fluido"] == item for x in f["fluidos"]): raise NoSePuede(f"{a} takes {self.combustibles(f)} through a pipe")
             otros = (set(f["conectado"]) | set(self.torretas(a).get("fluidos") or ())) - {item}
             if otros: raise NoSePuede(f"{a} already has {', '.join(sorted(otros))}; connecting {item} would mix fluids in its pipe")
+        if de in self.F and de != a and a in self.F and item in self.C.d["fluidos"]: ramal = True      # un tubo se ramifica donde sea: que otro fluido (o este) ya vaya a otra parte no lo impide
         if de and ramal:
             C, L = self._libres(item, a)
             if de not in C: raise NoSePuede(f"{de} does not deliver {item}")
