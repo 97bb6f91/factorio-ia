@@ -2205,6 +2205,28 @@ def con_juego(J, mira):
         mira("reparto: y en el simulador entrega lo pedido", "FACTORY DONE" in r2_ or "ORDER COMPLETE" in r2_, r2_[:900]); J.H.hecho = False
         r_ = J.ejecuta({"action": "requirements", "item": "lab", "per_min": 1, "available": []}); mira("reparto: explica que no es por la cantidad", "the rate is not the problem" in r_, r_)
     finally: J.ejecuta({"action": "dismantle", "factory": "plan"})
+    # lo que costará terminar una obra: se anuncia sin tocar nada, y es lo que luego se cobra
+    FO_ = 'local s=game.surfaces.nauvis local n,c=0,0 for _,e in pairs(s.find_entities_filtered{force="player"}) do n=n+1 c=(c+math.floor(e.position.x*2)*31+math.floor(e.position.y*2)*17+#e.name*7)%1000003 end rcon.print(n.." "..c)'
+    r_ = J.ejecuta({"action": "mine", "item": "coal", "per_min": 30}); n_ = [*W.F][-1]; mira("precio: la mina se pone", r_.startswith("PLACED"), r_)
+    r2_ = J.ejecuta({"action": "mine", "item": "coal", "per_min": 30}); n2_ = [*W.F][-1]
+    q_ = W.F[n_]["caja"]; pp0_ = W.L('local s=game.surfaces.nauvis local p=s.find_non_colliding_position("solar-panel",{%d,%d},40,1) local a=s.create_entity{name="solar-panel",position=p,force="player"} local b=s.create_entity{name="small-electric-pole",position=s.find_non_colliding_position("small-electric-pole",{p.x+2,p.y},4,.5),force="player"} rcon.print(p.x..","..p.y)' % (q_[0] - 45, q_[1] - 10)); J.corre(.02)
+    a_ = (W.L(FO_), json.dumps(W.mod("materiales"), sort_keys=True), json.dumps(W.F, sort_keys=True, default=str), W.F); t0_ = time.time(); P_ = W.por_pagar(n_); t0_ = time.time() - t0_
+    mira("precio: mirar no toca nada", a_[:3] == (W.L(FO_), json.dumps(W.mod("materiales"), sort_keys=True), json.dumps(W.F, sort_keys=True, default=str)) and a_[3] is W.F and W.presu is None)
+    mira("precio: es rápido", t0_ < 4, t0_)
+    d_ = dict(P_).get("power") or Counter(); r_, g_ = W.luz(n_); mira("precio: la luz cuesta lo anunciado", sum(d_.values()) > 2 and f"with {sum(d_.values())} new poles" in r_, (P_, r_))
+    mira("precio: lo ya hecho no se anuncia", not W.por_pagar(n_), W.por_pagar(n_))
+    cu_, pp_, am_ = W.cuentas, W.por_pagar, W.a_mano
+    try:
+        mira("precio: si el almacén llega no se dice nada", J._lo_que_falta_pagar({"action": "mine"}, "PLACED", set(W.F) - {n2_}) == "")
+        W.por_pagar = lambda n: [("power", Counter({"small-electric-pole": 11})), ("connect coal", Counter({"transport-belt": 24}))]; W.cuentas = lambda *q, **z: ({}, {}, 0, {"iron-ore": 40}); W.a_mano = lambda c, p: f". Everything still to gather by hand for {p}: 40 iron-ore"
+        t_ = J._lo_que_falta_pagar({"action": "mine"}, "PLACED", set(W.F) - {n2_}); mira("precio: se anuncia todo junto al colocar", f"To get {n2_} working you still have to pay for: power: 11 small-electric-pole; connect coal: 24 transport-belt" in t_ and "for all of it: 40 iron-ore" in t_, t_)
+        t_ = J._lo_que_falta_pagar({"action": "power", "factory": n2_}, "NOT DONE: not enough materials: missing 5 copper-plate", set(W.F)); mira("precio: y también cuando falta material", "24 transport-belt" in t_, t_)
+        mira("precio: otros fallos no lo repiten", J._lo_que_falta_pagar({"action": "power", "factory": n2_}, "NOT DONE: no electric network", set(W.F)) == "")
+        W.por_pagar = lambda n: [("power", Counter({"small-electric-pole": 11}))]; mira("precio: si solo falta eso, el rechazo ya lo dijo", J._lo_que_falta_pagar({"action": "power", "factory": n2_}, "NOT DONE: not enough materials", set(W.F)) == "")
+    finally: W.cuentas, W.por_pagar, W.a_mano = cu_, pp_, am_
+    t_ = J._cunde_carbon({"iron-plate": 80, "pipe": 3}); mira("precio: dice cuánto cunde el carbón", t_ == "; 1 coal smelts about 14 iron-plate" and J._cunde_carbon({"pipe": 3}) == "", t_)
+    for k_ in (n_, n2_): J.ejecuta({"action": "dismantle", "factory": k_})
+    W.L('for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{position={%s},radius=5,name={"solar-panel","small-electric-pole"}}) do e.destroy() end' % pp0_)
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

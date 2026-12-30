@@ -1,5 +1,5 @@
 """Manos en la partida: traza cintas, tubos y postes por el mapa real sin tocar lo que ya hay, y lo paga todo con materiales de la partida."""
-import heapq, json, math, time
+import copy, heapq, json, math, time
 from collections import Counter
 from . import config
 from .sandbox import Rcon, texto_lua
@@ -12,6 +12,7 @@ l_ = lambda x: x if isinstance(x, list) else []
 POSTES = (("medium-electric-pole", 9, 3.5), ("small-electric-pole", 7.5, 2.5))      # nombre, largo del cable, zona que cubre
 LANZALLAMAS = "flamethrower-turret"
 TOPE_MANO = 900      # segundos máximos de trabajo a mano en una sola acción (15 min): evita bloqueos largos y timeouts
+class Precio(Exception): pass      # corta una obra justo antes de pagarla, cuando solo se quiere saber lo que cuesta
 class NoCabe(Exception): pass      # no hay sitio en esa cinta, pero puede haberlo en otra
 class NoSePuede(Exception): mal = ()      # mal: las piezas que el juego no deja poner, si es por eso
 def es_lanzallamas(f): return f.get("clase") == "defence" and f.get("item") == LANZALLAMAS
@@ -199,6 +200,7 @@ class Mundo(Planoteca, Trenes):
         """C: Consulta de la partida; T: Terreno de la partida."""
         self.r = Rcon(config.puerto("partida_rcon")); self.r.lua("rcon.print(1)"); self.C, self.T = C, T; self.F = json.loads(self.r.lua('rcon.print(remote.call("companero_ia","registro"))')); self.hechas_mano = Counter(); self.hechas_todo = Counter()
     def mod(self, f, **d):
+        if self.presu is not None and f in self.CAMBIAN: raise Precio      # mirar precios no toca la partida
         t = self.r.lua(f'rcon.print(remote.call("companero_ia","{f}",{texto_lua(d)}))')
         if not t.startswith(("{", "[")): raise RuntimeError(t[:500])
         return json.loads(t)
@@ -233,7 +235,8 @@ class Mundo(Planoteca, Trenes):
             if f["sale"] and f["sale"].get("tipo") != "pipe" and tuple(f["sale"]["c"]) != self.usa_sale and not f.get("destino") and "labs" not in f["conectado"]:
                 dx, dy = PASO[f["sale"].get("d", E)]; M.lleno |= {(f["sale"]["c"][0] + dx * i, f["sale"]["c"][1] + dy * i) for i in (1, 2)}
         return M
-    def guarda(self): self.r.lua(f'remote.call("companero_ia","registro",{texto_lua(self.F)})')
+    def guarda(self):
+        if self.presu is None: self.r.lua(f'remote.call("companero_ia","registro",{texto_lua(self.F)})')
     def nueva(self, **f):
         """Apunta una construcción y le da nombre. Los nombres no se reutilizan."""
         n = f"F{max([int(k[1:]) for k in self.F] + [int(self.C.d.get('ultima', 0))]) + 1}"; self.C.d["ultima"] = int(n[1:])
@@ -287,7 +290,40 @@ class Mundo(Planoteca, Trenes):
     @staticmethod
     def _aviso_hechas(hechas):
         return ". What was crafted stays in stock: " + ", ".join(f"{n:g} {i}" for i, n in hechas.items()) if hechas else ""
+    presu = None      # un contador mientras solo se mira lo que costaría una obra
+    CAMBIAN = {"piezas", "cobra", "desmonta"}
+    def precio(self, obra):
+        """Lo que costaría una obra, con el plano de verdad pero sin poner ni cobrar nada. None si no se puede hacer o si no hay nada que pagar."""
+        antes, self.F, self.presu = self.F, copy.deepcopy(self.F), Counter(); seg, echada = (self.segundos, self.mano_seg, self.mano_min), self.echada
+        try: obra()
+        except Precio: return +self.presu or None
+        except (NoSePuede, NoCabe): return None
+        finally: self.F, self.presu, self.usa_plano, self.usa, self.usa_sale = antes, None, None, None, None; (self.segundos, self.mano_seg, self.mano_min), self.echada = seg, echada
+        return None
+    def por_pagar(self, n, tope=4):
+        """[(qué, lo que cuesta)] de todo lo que le falta a una construcción para funcionar y se puede hacer ya."""
+        f = self.F[n]; R = []; fin = time.time() + tope; flu = self.C.d["fluidos"]
+        def mira(que, obra):
+            if time.time() < fin and (c := self.precio(obra)): R.append((que, c))
+        if "power" not in f["conectado"] and f["clase"] in ("factory", "mine", "labs", "power"): mira("power", lambda: self.luz(n))
+        for i in self.entradas(f):
+            if i not in f["conectado"] and i not in flu and f["clase"] in ("factory", "power"): mira(f"connect {i}", lambda: self.conecta(i, n))
+        if f["clase"] in ("mine", "factory") and f["sale"] and f["item"] not in flu and not f.get("destino") and not f.get("ramas") and "labs" not in f["conectado"]:
+            for k in [k for k, q in self.F.items() if k != n and q["clase"] in ("factory", "power") and f["item"] in self.entradas(q) and f["item"] not in q["conectado"]][:2]: mira(f"connect {f['item']} to {k}", lambda: self.conecta(f["item"], k, n))
+            if f["item"].endswith("-science-pack") and any(q["clase"] == "labs" for q in self.F.values()): mira(f"connect {f['item']} to labs", lambda: self.conecta(f["item"], "labs", n))
+        return R
+    def texto_por_pagar(self, n, fallo=False):
+        """Para recogerlo todo en un viaje en vez de descubrirlo paso a paso. Nada si el almacén ya llega, o si es lo mismo que acaba de decir el rechazo."""
+        P = self.por_pagar(n)
+        if not P or fallo and len(P) == 1: return ""
+        tot = sum((c for _, c in P), Counter())
+        if not self.cuentas(tot, fundir=True, forzar=False)[3]: return ""
+        falta = self.a_mano(tot, "all of it").removeprefix(". ")
+        return f" To get {n} working you still have to pay for: " + "; ".join(f"{q}: {', '.join(f'{v} {i}' for i, v in c.most_common(5))}" for q, c in P) + "." + (f" {falta}." if falta else "")
     def _paga(self, cuenta, tope=True, al_colocar=False, tanques=False, vuelta=0):
+        if self.presu is not None:
+            def nada(): return {}
+            nada.hecho = False; return {}, nada, nada
         if self.debe: self.debe = self.mod("cobra", q=self.debe).get("falta") or {}
         if self.debe: raise NoSePuede("something already placed is not fully paid: first get " + ", ".join(f"{n} {i}" for i, n in self.debe.items()))
         c = {i: n for i, n in cuenta.items() if n > 0}
@@ -397,6 +433,10 @@ class Mundo(Planoteca, Trenes):
         self._sin_madera(ents); c = self._cuesta(ents); tierra = [q for e in ents for q in e.get("tierra", ())]
         if tierra: c = Counter(c) + Counter({"landfill": len(tierra)}); self.echada = len(tierra)
         if extra: c.update(extra)
+        if self.presu is not None:
+            self.presu.update({i: v for i, v in c.items() if v > 0})
+            if ents and all(e.get("id") == "mezcla" for e in ents): return dict(c)      # el tramo de la entrada: detrás viene la línea
+            raise Precio
         gasto, prepara, cobra = self._paga(c, al_colocar=al_colocar); hechas = prepara()
         if antes: antes()
         if stock_de: self._quita_stock(stock_de)
@@ -2897,7 +2937,7 @@ class Mundo(Planoteca, Trenes):
                 ult = e; continue
             res = [[[X - 17, Y + b] for b in q] for q in ((3, 2, 1), (5, 6, 7))] + ([[[X + a, Y + 11] for a in q] for q in ((-9, -10, -11), (-7, -6, -5))] if largo else [])
             n = self.nueva(clase="labs", item="research", por_min=cuantos, reserva=res, caja=self._caja_de(ents), piezas=self._lista(ents))
-            return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n, zona)} with {'two belts for up to 4 sciences' if largo else 'one belt for up to 2 sciences (long-handed-inserter is not unlocked)'}. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
+            return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n, zona)} with {'two belts for up to 4 sciences' if largo else 'one belt for up to 2 sciences (long-handed-inserter is not unlocked)'}. Use power on {n}; then connect science packs to labs, or put them in by hand with feed: labs do not make science packs, they use them up to research.", g
         raise NoSePuede(str(ult) if "ult" in locals() else "no free ground for the labs")
 
     def _bloque_labs_ancho(self, cuantos, nom, zona=None):
@@ -2937,7 +2977,7 @@ class Mundo(Planoteca, Trenes):
                 ult = e; continue
             lineas = {"research": [[math.floor(e["x"]), math.floor(e["y"]), e["dir"]] for e in ents if e["name"] == "transport-belt"]}
             n = self.nueva(clase="labs", item="research", por_min=cuantos, reserva=res, bocas_labs=bocas, lineas=lineas, caja=self._caja_de(ents), piezas=self._lista(ents))
-            return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n, zona)} with {len(cintas)} belts for up to {2 * len(cintas)} sciences. Use power on {n}; then connect science packs to labs, or put them in by hand with feed.", g
+            return f"PLACED: {n} is a block of {cuantos} labs {self.donde(n, zona)} with {len(cintas)} belts for up to {2 * len(cintas)} sciences. Use power on {n}; then connect science packs to labs, or put them in by hand with feed: labs do not make science packs, they use them up to research.", g
         if zona: zona.comprueba()
         raise NoSePuede(str(ult) if "ult" in locals() else "no free ground for a lab block with at least three belts")
 

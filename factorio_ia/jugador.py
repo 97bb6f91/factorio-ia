@@ -660,6 +660,7 @@ class Partida:
         """Hace una acción y devuelve el texto para la IA. Un fallo del programa se cuenta como tal, sin tirar la partida."""
         self.W.mano_seg = self.W.mano_min = 0.0; self.W.hechas_mano = Counter(); self.W.hechas_todo = Counter(); self.W.minas_apartadas = (0, 0)
         n0 = len(self.W.nuevas)
+        F0 = set(self.W.F)
         try: t = self._hace(a)
         except NoSePuede as e: t = f"NOT DONE: {e}."
         if t.startswith("NOT DONE") and self.W.hechas_todo:      # lo que se puso y se quitó al no poder acabar también vuelve al almacén, y se fabricó de verdad
@@ -679,8 +680,21 @@ class Partida:
             if a.get("action") not in ("answer", "ore_left", "look", "search"): t += yacimientos.aviso(self.W, a.get("action") in ("mine", "dismantle"))
         # el juego está en pausa: unos instantes para que las máquinas se enteren de lo nuevo (la luz, por ejemplo) antes de mirarlas
         if a.get("action") in ("build", "expand", "refinery", "silo", "connect", "power", "labs", "mine", "train", "power_plant", "place_blueprint", "radar", "repair", "defend", "wall", "dismantle") and not t.startswith("NOT"): self.W.instante(); self.obra = int(self.W.L("rcon.print(game.tick)"))
+        t += self._lo_que_falta_pagar(a, t, F0)
         if (k := self.W.nuevas[n0:]): t += " Technologies unlocked: " + ", ".join(dict.fromkeys(k)) + "."; self.C.refresca()
         return t
+    def _lo_que_falta_pagar(self, a, t, F0):
+        k = a.get("action"); mal = t.startswith("NOT"); F = self.W.F
+        if k not in ("build", "mine", "labs", "power_plant", "connect", "power") or mal and not any(q in t for q in ("not enough materials", "not enough ready materials", "by hand would take")): return ""
+        n = next((q for q in F if q not in F0), None) if k in ("build", "mine", "labs", "power_plant") else str(a.get("to" if k == "connect" else "factory") or "").strip().upper()
+        if n not in F: return ""
+        s = ""
+        if mal and k == "connect" and a.get("from") and F[n]["clase"] in ("factory", "power"):      # se empeña en sacarlo de un sitio y de otro sale más barato
+            i = self.C.id(a["item"]); de = str(a["from"]).strip().upper(); una, otra = (self.W.precio(lambda: self.W.conecta(i, n, *q)) for q in ((de,), ()))
+            caro = lambda q: sum(self.W.cuentas(q, fundir=True, forzar=False)[3].values())
+            if una and otra and caro(otra) < .8 * caro(una): s = " Without from, the same connection is cheaper: " + ", ".join(f"{v} {x}" for x, v in otra.most_common(4)) + "."
+        try: return s + self.W.texto_por_pagar(n, mal)
+        except (NoSePuede, NoCabe): return s
     def _hace(self, a):
         k, W = a.get("action"), self.W
         zona = self._zona_obra(a.get("near")) if k in ("build", "mine", "labs", "refinery", "silo", "power_plant", "place_blueprint") else None
@@ -894,6 +908,10 @@ class Partida:
         bien = [re.sub(rf" {n} (?:still needs: [^.]*|has all its inputs and power, but its output goes nowhere yet: [^.]*)\.", "", t) for t in bien]      # lo de en medio ya no es verdad al acabar
         return (f"PLACED: {resumen} Missing: {'; '.join(falta)}." if falta else "EXPANDED: " + resumen) + aviso + " " + " ".join(bien)
 
+    def _cunde_carbon(self, hecho):
+        """Quien no lo sabe cuenta un carbón por placa y recoge diez veces más del que hace falta."""
+        R = self.C.d["recetas"]; F = [(i, R[r]) for i in hecho if (r := self.C.receta(i)) in R and "smelting" in R[r]["cat"]]
+        return "; 1 coal smelts about " + " or ".join(f"{r['p'][i] / (r['s'] * .0225):.0f} {i}" for i, r in F[:2]) if F else ""
     def _fabrica(self, it, n):
         tiempos = {}; g, hecho, seg, falta = self.W.cuentas({it: n}, fundir=True, tiempos=tiempos)
         if falta or not hecho: raise NoSePuede(f"cannot make {n} {it} by hand: " + ("missing " + ", ".join(f"{b} {a}" for a, b in falta.items()) if falta and it not in falta else self._por_que_no_a_mano(it)) + (": gather it first" if falta and it not in falta and all(i in self.C.d["crudos"] for i in falta) else ""))
@@ -902,7 +920,7 @@ class Partida:
             caben = int(n * max(0, TOPE_MANO - self.W.mano_seg - self.W.segundos) / seg) if seg > 0 else 0
             raise NoSePuede(f"crafting {n} {it} by hand would take {(self.W.mano_seg + self.W.segundos + seg) / 60:.0f} minutes (limit is {TOPE_MANO // 60} minutes per action" + (f" with {hornos} furnace{'s' * (hornos != 1)} in stock; up to 8 stone/steel furnaces work in parallel" if funde and hornos < 8 else "") + ")" + (f": craft at most {caben} at once" if caben else ""))
         # lo que se fabrica de más se queda en la bolsa
-        sobra = getattr(self.W, "sobra", {}); fund = f" Smelted in {hornos} furnace{'s' * (hornos != 1)} at once, all you have in stock (8 at most): with more it takes less." if funde else ""
+        sobra = getattr(self.W, "sobra", {}); fund = f" Smelted in {hornos} furnace{'s' * (hornos != 1)} at once, all you have in stock (8 at most): with more it takes less{self._cunde_carbon(hecho)}." if funde else ""
         sale = {**sobra, it: hecho.get(it, n)}
         if self.W.mod("fabrica", sale=sale, mira=True).get("llena"): raise NoSePuede(f"there is no room for {sale[it]:g} {it} in your bag; nothing was spent")
         self.W.mod("cobra", q=g); self.W._avanza(seg); r = self.W.mod("cobra", q={}, sale=sale, cuenta=hecho, tiempos=tiempos)
