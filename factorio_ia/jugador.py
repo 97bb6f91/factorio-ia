@@ -163,18 +163,19 @@ class Partida:
         P = l_(d.get("plan")); vel = d.get("vel") or 0
         if not P: return "", ["the research queue is empty, so the labs do nothing"], 0
         if not vel: return "", [], 0
-        hecho = {a.replace("-science-pack", ""): b for a, b, _ in l_(d["flujo"]) if a.endswith("-science-pack")}; hay = d_(d.get("hay")); t = 0; pide = Counter(); antes = {}; filas = []; pocos = {}; G = d.get("grupos")
+        hecho = {a.replace("-science-pack", ""): b for a, b, _ in l_(d["flujo"]) if a.endswith("-science-pack")}; hay = d_(d.get("hay")); t = 0; pide = Counter(); antes = {}; para = None; filas = []; pocos = {}; G = d.get("grupos")
         tot = sum(d_(d.get("labs")).values()); packs = d.get("packs"); w = d_(d.get("labs")).get("working", 0); tiene = lambda k: d_(packs).get(k, 0) if packs is not None else tot          # laboratorios que tienen ahora esa ciencia
         for n, u, e, c in P:
             k0 = min(c, key=tiene, default=None); n0 = tiene(k0) if k0 else tot; f0 = n0 / tot if tot else 0          # solo investigan los que tienen todas sus ciencias a la vez
             if isinstance(G, list): B = [q for q in G if set(c) <= set(l_(q[1]))]; n0 = len(B); f0 = sum(q[0] for q in B) / vel
             m = u * e / vel / (f0 or 1)
+            if not n0 and tot and not para: para = (n, not filas)      # aquí se para: ningún laboratorio las tiene todas
             if n0 < tot and k0 not in pocos: pocos[k0] = (n, t, n0)
             t0, t = t, t + m; pide.update({k: u * v for k, v in c.items()}); filas.append(f"{n} {m:.0f} min ({', '.join(f'{u * v:.0f} {k}' for k, v in c.items())}" + (f"; {f'ONLY {n0} of {tot} labs have' if n0 else 'NO lab has'} {k0 if n0 == tiene(k0) else 'all its sciences together'} now, {'the others cannot work on it' if n0 else f'and the {w} that work now are using up the last packs they took: they stop unless more arrive; this is the time once all labs have them' if w and not filas else 'so it does not advance; this is the time once all labs have them'}" if n0 < tot else "") + ")")
             for k in c:
                 if k not in antes and pide[k] > hay.get(k, 0) + hecho.get(k, 0) * t: antes[k] = (n, t0)      # cuándo empieza, no cuándo acaba
-        s = "Forecast of the queue at the full speed of the labs you have that hold its sciences (each technology spends a different time per pack): " + "; ".join(filas) + f". Total {t:.0f} min, then research stops unless you queue more.\nPacks for the whole queue: " + "; ".join(f"{k} needs {v:.0f}, there are {hay.get(k, 0)} on belts, in chests and in labs, made {hecho.get(k, 0)}/min" + (f" -> NOT ENOUGH, it slows down or stops at {antes[k][0]}" if k in antes else "") for k, v in pide.items()) + "."
-        mal = [f"the research queue lasts only {t:.0f} minutes, then the labs stop: queue more technologies"] if t < PREVISION else []
+        s = "Forecast of the queue at the full speed of the labs you have that hold its sciences (each technology spends a different time per pack): " + "; ".join(filas) + (f". Total {t:.0f} min, then research stops unless you queue more." if not para else f". Total unknown: no lab holds all the sciences of {para[0]} together now, so research " + ((f"stops when the {w} labs that still work use up their last packs" if w else "is stopped") if para[1] else f"stops when it gets to {para[0]}") + f", until those sciences reach the same labs (it would then take {t:.0f} min).") + "\nPacks for the whole queue: " + "; ".join(f"{k} needs {v:.0f}, there are {hay.get(k, 0)} on belts, in chests and in labs, made {hecho.get(k, 0)}/min" + (f" -> NOT ENOUGH, it slows down or stops at {antes[k][0]}" if k in antes else "") for k, v in pide.items()) + "."
+        mal = [f"the research queue lasts only {t:.0f} minutes, then the labs stop: queue more technologies"] if t < PREVISION and not para else []
         # una ciencia que frena algo que empieza dentro de la previsión
         mal += [f"{k} science is not enough for {n} ({hay.get(k, 0)} left, {hecho.get(k, 0)}/min made), so the labs will slow down or stop there: make more of it, or queue first technologies that do not need it" for k, (n, m) in antes.items() if m < PREVISION]
         sin = set(l_(d.get("sin_sitio")))
@@ -796,7 +797,9 @@ class Partida:
                 if not any(q in str(e) for q in ("not enough", "by hand would take")) or it in getattr(self.C, "d", {}).get("fluidos", ()) or not set(self.W.cintas_pagables()) - {"transport-belt"}: raise
                 self.W.solo_normal = True
                 try: t, g = pide()
-                except NoSePuede: raise e from None
+                except NoSePuede as e2:
+                    if str(e2) == str(e): raise e from None
+                    x = NoSePuede(f"{e}. With plain transport-belt it cannot be done either: {str(e2).split(' (not in the chests')[0].split('; however')[0][:300]}"); x.mal = e.mal; raise x from None
                 finally: self.W.solo_normal = False
                 return t + (" It is laid with transport-belt because faster belts could not be paid or made in time." if "It is laid with transport-belt" not in t else ""), g
         try: return self._g(conecta())

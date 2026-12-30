@@ -1829,6 +1829,24 @@ def con_juego(J, mira):
     try: r_t = J.ejecuta({"action": "research", "names": ["electronics", "steam-power"]})
     finally: W.L('local f=game.forces.player for _,n in ipairs{"steam-power","electronics"} do f.technologies[n].researched=true end rcon.print(1)') if e_t["h"] and s_t["h"] else None
     mira("research: dice qué desbloquea lo que no va con ciencia", f"craft item {e_t['c']} copper-plate" in r_t and re.search(r"steam-power: [^;]*craft item \d+ iron-plate", r_t) and "doing something" not in r_t, r_t)
+    # CLARAS: la previsión no promete minutos con todo parado, el plan de cinta normal cuenta por qué tampoco, y defend pone las que caben
+    from factorio_ia.jugador import Partida as Pa_; from factorio_ia.mundo import NoSePuede as NS_
+    pv_ = lambda G_, w_: Pa_.prevision({"vel": 105, "flujo": [], "hay": {"A": 999, "B": 999}, "labs": {"working": w_, "missing_science_packs": 105 - w_}, "packs": {"A": 90, "B": 36}, "grupos": G_, "plan": [["t", 1000, 1, {"A": 1, "B": 1}]]})
+    a_, m_, _ = pv_([[1, ["A"], "missing_science_packs"]] * 69 + [[1, ["B"], "missing_science_packs"]] * 36, 0); b_, n_, _ = pv_([[1, ["A", "B"], "working"]] * 105, 105)
+    mira("previsión: parada no es un minuto", "research is stopped" in a_ and "then research stops unless" not in a_ and not any("queue more technologies" in q for q in m_) and "then research stops unless" in b_ and any("queue more technologies" in q for q in n_), (a_[:900], m_, b_[:300]))
+    cw_ = W.conecta; cp_ = W.cintas_pagables; Fk_ = dict(W.F); W.F["F958"] = {**base, "clase": "factory", "item": "x", "conectado": [], "caja": [int(x), int(y), int(x) + 1, int(y) + 1], "piezas": []}; k_ = "F958"
+    def falla_(*q, **z): raise NS_("not enough materials: missing " + ("99 iron-plate" if W.solo_normal else "3137 iron-gear-wheel") + " (not in the chests and it cannot be made by hand from what there is)")
+    try: W.conecta = falla_; W.cintas_pagables = lambda: ("transport-belt", "fast-transport-belt"); rt_ = J.ejecuta({"action": "connect", "item": "iron-plate", "to": k_})
+    finally: W.__dict__.pop("conecta", None); W.__dict__.pop("cintas_pagables", None); W.F.clear(); W.F.update(Fk_); W.guarda()
+    mira("connect: dice que con cinta normal tampoco, y qué falta", rt_.startswith("NOT DONE") and "3137 iron-gear-wheel" in rt_ and "With plain transport-belt it cannot be done either" in rt_ and "99 iron-plate" in rt_, rt_[:700])
+    wx_, wy_ = int(x) + 900, int(y) + 900; Fw_ = dict(W.F)
+    try:
+        W.F.clear(); W.L(S + 's.request_to_generate_chunks({%d,%d},2) s.force_generate_chunk_requests() for v=1,2 do for _,e in pairs(s.find_entities{{%d-40,%d-40},{%d+40,%d+40}}) do if e.valid and e.type~="character" then e.destroy() end end end local t={} for i=-40,40 do for j=-40,40 do t[#t+1]={name=(math.abs(i)<=9 and math.abs(j)<=4) and "grass-1" or "deepwater",position={%d+i,%d+j}} end end s.set_tiles(t) local c=s.create_entity{name="steel-chest",position={%d.5,%d.5},force=f} c.insert{name="gun-turret",count=20} c.insert{name="firearm-magazine",count=400} f.chart(s,{{%d-40,%d-40},{%d+40,%d+40}}) rcon.print(1)' % (wx_, wy_, *([wx_, wy_] * 6)))
+        W.F["F957"] = {**base, "clase": "factory", "item": "x", "conectado": ["power"], "caja": [wx_ - 1, wy_ - 1, wx_ + 2, wy_ + 2], "piezas": [["steel-chest", wx_ + .5, wy_ + .5]]}; W.guarda()
+        rd_ = J.ejecuta({"action": "defend", "factory": "F957", "turrets": 12, "kind": "gun-turret"}); dn_ = next((q for k, q in W.F.items() if k != "F957"), None); hay_ = len(dn_["piezas"]) if dn_ else 0
+        mira("defend: pone las que caben y lo dice", 0 < hay_ < 12 and dn_["por_min"] == hay_ and f"You asked for 12: there is room for only {hay_} there" in rd_, (hay_, rd_[:500]))
+    finally:
+        W.F.clear(); W.F.update(Fw_); W.guarda(); W.L(S + 'for _,e in pairs(s.find_entities_filtered{area={{%d-40,%d-40},{%d+40,%d+40}},force="player"}) do if e.type~="character" then e.destroy() end end rcon.print(1)' % ((wx_, wy_) * 2)); J.C.refresca()
     # torretas sin balas y sin balas en la bolsa: las hace a mano y las mete
     W.L(S + 's.create_entity{name="gun-turret",position={%d,%d},force=f} s.find_entities_filtered{name="steel-chest"}[1].insert{name="iron-plate",count=100} rcon.print(1)' % (lx, ly)); W.F["F963"] = {**base, "clase": "defence", "item": "defence", "conectado": ["power"], "caja": [lx - 3, ly - 3, lx + 3, ly + 3]}
     if (k := W.mod("materiales").get("firearm-magazine", 0)): W.mod("cobra", q={"firearm-magazine": k})

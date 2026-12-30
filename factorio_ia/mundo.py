@@ -2985,7 +2985,8 @@ class Mundo(Planoteca, Trenes):
         for q in C:
             if all(math.dist(q, p) >= 4 for p in S): S.append(q)
             if len(S) == k: break
-        if len(S) < k: raise NoSePuede(f"only {len(S)} safe spots for turrets next to {n}: the rest are within range of an enemy nest or worm (turrets placed there would be destroyed at once)" if peligro else f"there is room for only {len(S)} turrets next to {n}")
+        pedidas = k; k = min(k, len(S)); corto = "" if k == pedidas else f" You asked for {pedidas}: there is room for only {k} there" + (", because the rest is within range of an enemy nest or worm." if peligro else ".")
+        if not S: raise NoSePuede(f"no safe spot for turrets next to {n}: the rest are within range of an enemy nest or worm (turrets placed there would be destroyed at once)" if peligro else f"there is no room for turrets next to {n}")
         bala = None if laser else self.municion(T, 10 * k)
         kw = float(self.L('rcon.print(prototypes.entity["laser-turret"].electric_energy_source_prototype.drain * 60 / 1000)')) if laser else 0
         E = [{"name": tipo, "x": x, "y": y, "dir": 0} for x, y in S]; gasto = Counter(self.construye(E, extra={bala: 10 * k} if bala else None))
@@ -2999,7 +3000,7 @@ class Mundo(Planoteca, Trenes):
         else:
             r = self.mod("mete", objeto=bala, cantidad=10 * k, tipos=["ammo-turret"], en=[list(q) for q in S], pagado=True)
             nota = f"Loaded {r['n']} {bala} ({r['n'] // k} each). They need no power."
-        return f"PLACED: {t} is a group of {k} {tipo.replace('-', ' ')}s next to {n}, {self.donde(t)}, " + ("on the safe side of where enemies attacked it in the last 20 minutes" if A and es_def and N else "where enemies attacked it or its belts in the last 20 minutes" if A else "reinforcing it on the safe side (away from the nearest known enemy nest)" if N and es_def else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + ". " + nota, gasto
+        return f"PLACED: {t} is a group of {k} {tipo.replace('-', ' ')}s next to {n}, {self.donde(t)}, " + ("on the safe side of where enemies attacked it in the last 20 minutes" if A and es_def and N else "where enemies attacked it or its belts in the last 20 minutes" if A else "reinforcing it on the safe side (away from the nearest known enemy nest)" if N and es_def else "on the side of the nearest known enemy nest" if N else "there is no known enemy nest") + ". " + nota + corto, gasto
     def amuralla(self, n, capas):
         if type(capas) is not int or not 1 <= capas <= 3: raise NoSePuede("layers must be an integer from 1 to 3")
         if es_campo(self.F[n]): raise NoSePuede(f"{n} is a land mine field and needs an open approach")
